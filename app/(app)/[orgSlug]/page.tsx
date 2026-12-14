@@ -132,10 +132,10 @@ export default async function OrgHomePage({
         {isHR && (
           <div className="flex flex-wrap gap-2.5">
             <Link
-              href={`${base}/import`}
+              href={`${base}/people`}
               className="h-10 px-4 inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white text-sm font-semibold text-ink hover:bg-page"
             >
-              <Upload className="h-4 w-4" aria-hidden /> Import
+              <Upload className="h-4 w-4" aria-hidden /> Add or import employees
             </Link>
             <Link
               href={`${base}/people?add=1`}
