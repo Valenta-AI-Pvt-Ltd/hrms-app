@@ -9,7 +9,9 @@ const enabled = Boolean(url) && process.env.DATABASE_URL === url
 // The app's client, with a query counter and a switch that makes one operation fail.
 // lib/prisma.ts picks it up from globalThis outside production.
 let queries = 0
+// Fails the operations it matches: "Model.operation", optionally only when the select has a field
 let failOn: string | null = null
+let failOnlyWithField: string | null = null
 const base = enabled ? new PrismaClient({ datasourceUrl: url, log: [{ emit: "event", level: "query" }] }) : null
 base?.$on("query", () => {
   queries++
@@ -18,7 +20,9 @@ const app = base?.$extends({
   query: {
     $allModels: {
       async $allOperations({ model, operation, args, query }) {
-        if (failOn === `${model}.${operation}`) throw new Error(`forced failure: ${failOn}`)
+        const select = (args as { select?: Record<string, unknown> }).select
+        if (failOn === `${model}.${operation}` && (!failOnlyWithField || select?.[failOnlyWithField]))
+          throw new Error(`forced failure: ${failOn}`)
         return query(args)
       },
     },
@@ -122,12 +126,13 @@ describe.skipIf(!enabled)("getHomeData", () => {
 
   it("counts the same approvals as the Approvals page lists, for each role", async () => {
     const { getHomeData } = await import("@/server/home")
-    const { getApprovalRows, canApprove } = await import("@/server/employees-people")
+    const { getApprovalRows } = await import("@/server/employees-people")
     for (const [k, role] of [["emp", "EMPLOYEE"], ["mgr", "MANAGER"], ["hr", "HR_ADMIN"]] as const) {
       const a = actor(k, role)
       signIn(a)
       const home = await getHomeData(a)
-      const rows = canApprove(role) ? await getApprovalRows(slug, {}) : [] // the page is "not found" for an employee
+      // The page is "not found" for someone with no reports who is not HR
+      const rows = await getApprovalRows(slug, {}).catch(() => [])
       const count = (kind: string) => home.attention.find((i) => i.kind === kind)?.count ?? 0
       expect(count("leave_approvals"), `${k} leave`).toBe(rows.filter((r) => r.kind === "Leave").length)
       expect(count("timesheet_approvals"), `${k} timesheets`).toBe(rows.filter((r) => r.kind === "Timesheet").length)
@@ -203,7 +208,9 @@ describe.skipIf(!enabled)("getHomeData", () => {
     const { getHomeData } = await import("@/server/home")
     const spy = vi.spyOn(console, "error").mockImplementation(() => {})
     try {
-      failOn = "LeaveRequest.findMany" // the Today block's "who is on leave" query
+      // The Today block's "who is on leave" query (the only one selecting toDate)
+      failOn = "LeaveRequest.findMany"
+      failOnlyWithField = "toDate"
       const home = await getHomeData(actor("hr", "HR_ADMIN"))
       expect(home.unavailable).toEqual(["today"])
       expect(home.today).toBeNull()
@@ -212,12 +219,14 @@ describe.skipIf(!enabled)("getHomeData", () => {
       expect(home.attendance).not.toBeNull()
 
       failOn = "Notification.groupBy"
+      failOnlyWithField = null
       const home2 = await getHomeData(actor("emp", "EMPLOYEE"))
       expect(home2.unavailable).toEqual(["attention"])
       expect(home2.attention).toEqual([])
       expect(home2.today).not.toBeNull()
     } finally {
       failOn = null
+      failOnlyWithField = null
       spy.mockRestore()
     }
   })

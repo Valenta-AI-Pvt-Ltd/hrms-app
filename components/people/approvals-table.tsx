@@ -104,7 +104,12 @@ export function ApprovalsTable({ rows, orgSlug }: { rows: ApprovalRow[]; orgSlug
                   </td>
                   <td className="p-3 font-medium">{r.employeeName}</td>
                   <td className="p-3">{r.request}</td>
-                  <td className="p-3 text-gray-500">{r.details}</td>
+                  <td className="p-3 text-gray-500">
+                    {r.details}
+                    <span className={`block text-xs ${r.overdue ? "font-medium text-amber-700" : "text-gray-400"}`}>
+                      {r.waiting}
+                    </span>
+                  </td>
                   <td className="p-3">
                     <span
                       className={`rounded-lg border px-3 py-1 text-xs ${

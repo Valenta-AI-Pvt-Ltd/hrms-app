@@ -5,11 +5,11 @@ import { LeaveDashboard } from "@/components/leave/leave-dashboard"
 import { getOrgSettings } from "@/lib/settings"
 import { orgYear } from "@/lib/dates"
 import { ensureBalances } from "@/lib/leave-balances"
+import { approvalsFor, canSeeApprovals } from "@/server/approvals"
 import { loadCalendar } from "@/lib/holidays"
 
 export const metadata = { title: "Leave" }
 
-const APPROVER_ROLES = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER", "MANAGER"]
 
 export default async function LeavePage({
   params,
@@ -42,13 +42,14 @@ export default async function LeavePage({
   }
 
   const orgId = actor.orgId
-  const isManager = APPROVER_ROLES.includes(actor.role)
   const { timezone } = await getOrgSettings(orgId)
   const currentYear = orgYear(timezone)
 
-  // A plain manager only sees requests from their direct reports
-  const pendingScope =
-    actor.role === "MANAGER" ? { employee: { managerId: actor.employeeId } } : {}
+  // Requests waiting for this person, by the workspace's approval routing (the same rule the
+  // approve and reject actions check). HR roles and anyone with reports get the approvals view.
+  const approvals = await approvalsFor(actor)
+  const isManager = canSeeApprovals(approvals.routing, actor)
+  const pendingIds = approvals.mine.leave.slice(0, 100).map((p) => p.id)
 
   // Creates this year's balance rows (with any carry forward) if they do not exist yet.
   // The same function runs when applying, on the profile page and in the chat.
@@ -80,7 +81,7 @@ export default async function LeavePage({
 
     isManager
       ? unscopedPrisma.leaveRequest.findMany({
-          where: { orgId, status: "PENDING", ...pendingScope },
+          where: { orgId, status: "PENDING", id: { in: pendingIds } },
           include: {
             leaveType: { select: { name: true, code: true } },
             employee: {

@@ -1,5 +1,6 @@
 import { unscopedPrisma as prisma } from "@/lib/prisma"
-import { daysOffToday, approvalScope, canApprove as canApproveRole } from "@/server/employees-people"
+import { daysOffToday } from "@/server/employees-people"
+import { approvalsFor } from "@/server/approvals"
 import { recentJoiners, upcomingBirthdays } from "@/lib/celebrations"
 import { requireActor } from "@/lib/access"
 import type { Prisma } from "@prisma/client"
@@ -37,9 +38,10 @@ export async function getEmployeesDashboard(
   const org = await prisma.organization.findUnique({ where: { id: actor.orgId } })
   if (!org) throw new Error("Not found")
 
-  const canApprove = canApproveRole(actor.role)
-  // The same scope as the Approvals page: a plain manager only sees their direct reports
-  const scope = approvalScope(actor)
+  // The same routing as the Approvals page: only requests this person may act on
+  const { mine } = await approvalsFor(actor)
+  const leaveIds = mine.leave.slice(0, 10).map((p) => p.id)
+  const sheetIds = mine.timesheet.slice(0, 10).map((p) => p.id)
 
   const { timezone } = await getOrgSettings(org.id)
   const now = new Date()
@@ -104,17 +106,17 @@ export async function getEmployeesDashboard(
           where: { ...onLeaveWhere, employee: { ...empWhere, managerId: me.id } },
         })
       : Promise.resolve(0),
-    canApprove
+    leaveIds.length
       ? prisma.leaveRequest.findMany({
-          where: { orgId: org.id, status: "PENDING", ...scope },
+          where: { orgId: org.id, status: "PENDING", id: { in: leaveIds } },
           include: { employee: true },
           orderBy: { createdAt: "asc" },
           take: 10,
         })
       : Promise.resolve([]),
-    canApprove
+    sheetIds.length
       ? prisma.timesheet.findMany({
-          where: { orgId: org.id, status: SUBMITTED, ...scope },
+          where: { orgId: org.id, status: SUBMITTED, id: { in: sheetIds } },
           include: { employee: true },
           orderBy: { createdAt: "asc" },
           take: 10,

@@ -14,17 +14,17 @@ import { rejectTimesheet } from "@/server/actions/timesheet-review"
 
 /* ---------- Tabs (used by people/layout.tsx) ---------- */
 
-export function PeopleTabs({ orgSlug, canManage }: { orgSlug: string; canManage: boolean }) {
+export function PeopleTabs({ orgSlug, canManage, canApprove }: { orgSlug: string; canManage: boolean; canApprove: boolean }) {
   const pathname = usePathname()
   const base = `/${orgSlug}/people`
   const all = [
-    { label: "Dashboard", href: base, manage: true },
-    { label: "Directory", href: `${base}/directory`, manage: false },
-    { label: "Org chart", href: `${base}/org-chart`, manage: false },
-    { label: "Approvals", href: `${base}/approvals`, manage: true },
-    { label: "Reports", href: `${base}/reports`, manage: true },
+    { label: "Dashboard", href: base, show: canManage },
+    { label: "Directory", href: `${base}/directory`, show: true },
+    { label: "Org chart", href: `${base}/org-chart`, show: true },
+    { label: "Approvals", href: `${base}/approvals`, show: canApprove },
+    { label: "Reports", href: `${base}/reports`, show: canManage },
   ]
-  const tabs = all.filter((t) => canManage || !t.manage)
+  const tabs = all.filter((t) => t.show)
 
   // Profile pages (/people/<id>) do not show the tab bar
   if (!all.some((t) => t.href === pathname)) return null

@@ -2,10 +2,13 @@ import { unscopedPrisma as prisma } from "@/lib/prisma"
 import { entitled } from "@/lib/leave-math"
 import { loadCalendar, contextFor, dayOff } from "@/lib/holidays"
 import type { Prisma } from "@prisma/client"
-import { requireActor, type Actor } from "@/lib/access"
+import { requireActor } from "@/lib/access"
+import { approvalsFor, canSeeApprovals, remindOverdue } from "@/server/approvals"
+import { daysWaiting } from "@/lib/approval-routing"
 import type { Role } from "@prisma/client"
 import { getOrgSettings } from "@/lib/settings"
 import { orgToday } from "@/lib/dates"
+import { onLeaveTodayWhere } from "@/lib/leave-today"
 
 export type Viewer = { userId?: string | null; orgId?: string | null }
 export type LiveStatus = "office" | "wfh" | "leave" | "pending" | "off" | "exited"
@@ -100,15 +103,7 @@ export async function daysOffToday(orgId: string, today: Date) {
   }
 }
 
-/** Leave that has someone off today: approved and covering today's date. */
-export function onLeaveTodayWhere(orgId: string, today: Date): Prisma.LeaveRequestWhereInput {
-  return {
-    orgId,
-    status: { in: ["APPROVED", "AUTO_APPROVED"] },
-    fromDate: { lte: today },
-    toDate: { gte: today },
-  }
-}
+export { onLeaveTodayWhere }
 
 export async function liveStatus(orgId: string, today: Date) {
   const [leaves, att, off] = await Promise.all([
@@ -264,45 +259,48 @@ export type ApprovalRow = {
   details: string
   safe: boolean
   checkLabel: string
-}
-
-// Who may open the Approvals page
-export const APPROVER_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER", "MANAGER"]
-export const canApprove = (role: string) => (APPROVER_ROLES as string[]).includes(role)
-
-/**
- * Which requests an approver sees: HR roles see every request in the workspace, a plain
- * manager only those from their direct reports. Home counts with the same rule.
- */
-export function approvalScope(actor: Pick<Actor, "role" | "employeeId">): { employee?: Prisma.EmployeeWhereInput } {
-  return actor.role === "MANAGER" ? { employee: { managerId: actor.employeeId ?? "none" } } : {}
+  waiting: string // "Waiting 4 days"
+  overdue: boolean // waiting longer than the workspace's reminder days
 }
 
 // The Approvals page lists up to this many of each kind
 export const APPROVAL_PAGE_LIMIT = 50
 
+/**
+ * The requests this person may approve, as rows for the Approvals page. Who sees what is decided
+ * by the workspace's approval routing (server/approvals.ts), the same rule the actions check.
+ * The page is "not found" for someone who is not HR and has nobody reporting to them.
+ */
 export async function getApprovalRows(orgSlug: string, viewer: Viewer, type?: string) {
-  const actor = await requireActor(orgSlug, APPROVER_ROLES)
+  const actor = await requireActor(orgSlug)
   const org = await prisma.organization.findUnique({ where: { id: actor.orgId } })
   if (!org) throw new Error("Not found")
-  const scope = approvalScope(actor)
+  const now = new Date()
+  const { routing, pending, mine } = await approvalsFor(actor, now)
+  if (!canSeeApprovals(routing, actor)) throw new Error("Not found")
+  // Reminders go out when anyone with approvals opens this page or Home
+  await remindOverdue(org.id, org.slug, routing, pending, now)
+
   const today = await todayFor(org.id)
   const year = today.getUTCFullYear()
+  const ids = (list: { id: string }[]) => list.slice(0, APPROVAL_PAGE_LIMIT).map((p) => p.id)
 
   const [leaves, sheets] = await Promise.all([
     prisma.leaveRequest.findMany({
-      where: { orgId: org.id, status: "PENDING", ...scope },
+      where: { orgId: org.id, status: "PENDING", id: { in: ids(mine.leave) } },
       include: { employee: true, leaveType: { select: { name: true } } },
       orderBy: { createdAt: "asc" },
-      take: APPROVAL_PAGE_LIMIT,
     }),
     prisma.timesheet.findMany({
-      where: { orgId: org.id, status: SUBMITTED, ...scope },
+      where: { orgId: org.id, status: SUBMITTED, id: { in: ids(mine.timesheet) } },
       include: { employee: true },
-      orderBy: { createdAt: "asc" },
-      take: APPROVAL_PAGE_LIMIT,
+      orderBy: { updatedAt: "asc" },
     }),
   ])
+  const waitingLabel = (since: Date) => {
+    const d = daysWaiting(since, now)
+    return { waiting: d === 0 ? "Sent today" : `Waiting ${d} day${d === 1 ? "" : "s"}`, overdue: d > routing.reminderDays }
+  }
 
   const [clashes, balances] = await Promise.all([
     clashMap(org.id, today, leaves),
@@ -326,6 +324,7 @@ export async function getApprovalRows(orgSlug: string, viewer: Viewer, type?: st
         : `${t.totalHours} hrs, ${Math.abs(diff)} ${diff < 0 ? "under" : "over"} schedule`,
       safe,
       checkLabel: safe ? "Safe to approve" : "Check hours",
+      ...waitingLabel(t.updatedAt),
     })
   }
 
@@ -358,6 +357,7 @@ export async function getApprovalRows(orgSlug: string, viewer: Viewer, type?: st
       details,
       safe,
       checkLabel,
+      ...waitingLabel(l.createdAt),
     })
   }
 

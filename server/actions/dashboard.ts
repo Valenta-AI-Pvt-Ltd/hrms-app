@@ -2,11 +2,10 @@
 
 import { unscopedPrisma } from "@/lib/prisma"
 import { requireActor } from "@/lib/access"
+import { canAct, loadRouting } from "@/server/approvals"
 import { notifyEmployee } from "@/lib/notify"
 import { revalidatePath } from "next/cache"
-import type { Role } from "@prisma/client"
 
-const APPROVER_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER", "MANAGER"]
 
 export type ApproveResult = { ok: boolean; message?: string }
 
@@ -42,20 +41,20 @@ export async function approveItem(
   orgSlug: string
 ): Promise<ApproveResult> {
   try {
-    const actor = await requireActor(orgSlug, APPROVER_ROLES)
+    const actor = await requireActor(orgSlug)
     const out: { notice?: Notice } = {}
 
     await withRetry(() => unscopedPrisma.$transaction(async (tx) => {
       if (kind === "Leave") {
         const req = await tx.leaveRequest.findFirst({
           where: { id, orgId: actor.orgId, status: "PENDING" },
-          include: { employee: { select: { managerId: true } } },
-        })
+                  })
         if (!req) throw new UserError("Request not found or already handled")
         if (actor.employeeId && req.employeeId === actor.employeeId)
           throw new UserError("You cannot approve your own request")
-        if (actor.role === "MANAGER" && req.employee.managerId !== actor.employeeId)
-          throw new UserError("You can only approve requests from your direct reports")
+        // Approval routing decides who may act: the routed approver, or HR
+        if (!canAct(await loadRouting(tx, actor.orgId), actor, "leave", req.employeeId))
+          throw new UserError("This request is not waiting for you")
 
         const res = await tx.leaveRequest.updateMany({
           where: { id, orgId: actor.orgId, status: "PENDING" },
@@ -97,13 +96,13 @@ export async function approveItem(
       } else {
         const sheet = await tx.timesheet.findFirst({
           where: { id, orgId: actor.orgId, status: "submitted" },
-          include: { employee: { select: { managerId: true } } },
-        })
+                  })
         if (!sheet) throw new UserError("Timesheet not found or already handled")
         if (actor.employeeId && sheet.employeeId === actor.employeeId)
           throw new UserError("You cannot approve your own timesheet")
-        if (actor.role === "MANAGER" && sheet.employee.managerId !== actor.employeeId)
-          throw new UserError("You can only approve timesheets from your direct reports")
+        // Approval routing decides who may act: the routed approver, or HR
+        if (!canAct(await loadRouting(tx, actor.orgId), actor, "timesheet", sheet.employeeId))
+          throw new UserError("This timesheet is not waiting for you")
 
         const res = await tx.timesheet.updateMany({
           where: { id, orgId: actor.orgId, status: "submitted" },
