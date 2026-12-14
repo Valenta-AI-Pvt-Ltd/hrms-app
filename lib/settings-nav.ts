@@ -18,6 +18,7 @@ export const SETTINGS_NAV: SettingsGroup[] = [
   {
     title: "Workspace",
     items: [
+      { label: "Company", href: "/company", roles: ADMINS },
       { label: "Users and roles", href: "/users", roles: ADMINS },
       { label: "Leave policy", href: "/leave", roles: ADMINS },
       { label: "Holidays and working week", href: "/holidays", roles: ADMINS },
