@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { ChevronRight, Building2, MapPin } from "lucide-react"
 import { notFound } from "next/navigation"
 import { auth } from "@/lib/auth"
 import { getDirectory, type PersonCard } from "@/server/employees-people"
@@ -6,45 +7,181 @@ import { FilterBar } from "@/components/people/dashboard"
 import { DirectorySearch } from "@/components/people/directory-search"
 import { canExport } from "@/lib/export"
 import { ExportButton } from "@/components/people/export-button"
+import { LoadMore } from "@/components/people/load-more"
+import { displayName } from "@/components/people/person-card"
 import { requireActor } from "@/lib/access"
 
-type SP = { q?: string; view?: string; department?: string; location?: string; status?: string }
+type SP = { q?: string; view?: string; department?: string; location?: string; status?: string; show?: string }
 
+// People are sent to the browser in batches of this size ("Load more" / scroll for the next batch)
+const PAGE = 50
+
+// Grouped views list everyone so no group is cut short
+const GROUPED = ["designation", "location"]
+
+// Status: dot colour on the avatar, and the filter chips (green = in, amber = leave, red = not checked in, grey = off)
 const DOT: Record<string, string> = {
-  office: "bg-green-500",
-  wfh: "bg-green-500",
+  office: "bg-emerald-500",
+  wfh: "bg-emerald-500",
   leave: "bg-amber-500",
-  pending: "bg-red-500",
-  off: "bg-sky-300",
-  exited: "bg-gray-400",
+  pending: "bg-green-700",
+  off: "bg-gray-300",
+  exited: "bg-gray-300",
 }
+const STATUS_CHIPS = [
+  { key: "office", label: "In office" },
+  { key: "wfh", label: "Working from home" },
+  { key: "leave", label: "On leave" },
+  { key: "pending", label: "Yet to check in" },
+  { key: "off", label: "Off today" },
+] as const
 
-function Cards({ cards, orgSlug }: { cards: PersonCard[]; orgSlug: string }) {
+/* ---------------- People list ---------------- */
+
+// Shared column layout for the heading row and every person row (md and up)
+const COLS = "md:grid md:grid-cols-[minmax(0,2.4fr)_minmax(0,1.4fr)_minmax(0,1fr)_1rem] md:items-center md:gap-4"
+
+function PersonRow({ p, orgSlug }: { p: PersonCard; orgSlug: string }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {cards.map((p) => (
-        <Link
-          key={p.id}
-          href={`/${orgSlug}/people/${p.id}`}
-          className="flex items-center gap-3 rounded-2xl border border-line bg-white p-4 hover:border-brand"
-        >
-          <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full border-2 border-brand bg-brand-tint text-sm font-semibold">
-            {p.initials}
-          </div>
-          <div className="min-w-0">
-            <div className="truncate font-semibold">{p.name}</div>
-            <div className="truncate text-sm text-gray-500">{p.designation}</div>
-            <div className="mt-1 flex items-center gap-2 text-sm">
-              <span className={`h-2.5 w-2.5 rounded-full ${DOT[p.status]}`} />
-              {p.statusLabel}
-            </div>
-          </div>
-        </Link>
-      ))}
-      {cards.length === 0 && <div className="text-sm text-gray-500">No people found</div>}
-    </div>
+    <li>
+      <Link
+        href={`/${orgSlug}/people/${p.id}`}
+        className={`group flex items-center gap-3 px-4 py-3 hover:bg-brand-tint/40 transition-colors ${COLS}`}
+      >
+        <span className="flex min-w-0 flex-1 items-center gap-3">
+          <span className="relative flex-shrink-0" title={p.statusLabel}>
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-tint text-xs font-semibold text-brand">
+              {p.initials}
+            </span>
+            <span className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white ${DOT[p.status] ?? "bg-gray-300"}`} aria-hidden />
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-semibold text-ink group-hover:text-brand">{displayName(p.name)}</span>
+            <span className="block truncate text-xs text-muted">
+              <span className="tabular-nums text-gray-400">{p.code}</span>
+              <span className="text-gray-300"> · </span>
+              {p.designation}
+            </span>
+          </span>
+          <span className="sr-only">, {p.statusLabel}</span>
+        </span>
+        <span className="hidden md:block truncate text-sm text-ink">{p.department}</span>
+        <span className="hidden md:block truncate text-sm text-muted">{p.location}</span>
+        <ChevronRight className="hidden md:block h-4 w-4 text-gray-300 group-hover:text-brand" aria-hidden />
+      </Link>
+    </li>
   )
 }
+
+function PeopleList({ people, orgSlug, groupBy }: { people: PersonCard[]; orgSlug: string; groupBy?: "designation" | "location" }) {
+  if (people.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-gray-300 px-6 py-14 text-center">
+        <p className="text-[15px] font-semibold text-ink">No people match these filters</p>
+        <p className="mt-1 text-sm text-muted">Try a different name, or pick All departments and All locations.</p>
+      </div>
+    )
+  }
+
+  const groups = groupBy
+    ? Object.entries(
+        people.reduce<Record<string, PersonCard[]>>((acc, p) => {
+          ;(acc[p[groupBy]] ??= []).push(p)
+          return acc
+        }, {})
+      ).sort(([, a], [, b]) => b.length - a.length)
+    : [["", people] as const]
+
+  return (
+    <section aria-label="People" className="overflow-hidden rounded-xl border border-line bg-white">
+      <div className={`hidden ${COLS} border-b border-line bg-page/60 px-4 py-2 text-xs font-medium text-muted`} aria-hidden>
+        <span>Person</span>
+        <span>Department</span>
+        <span>Location</span>
+        <span />
+      </div>
+      {groups.map(([name, list]) => (
+        <div key={name || "all"}>
+          {name && (
+            <h2 className="flex items-center justify-between border-b border-line bg-page/40 px-4 py-2 text-[13px] font-semibold text-ink">
+              {name}
+              <span className="text-xs font-medium text-muted tabular-nums">{list.length}</span>
+            </h2>
+          )}
+          <ul className="divide-y divide-line border-b border-line last:border-b-0">
+            {list.map((p) => (
+              <PersonRow key={p.id} p={p} orgSlug={orgSlug} />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  )
+}
+
+/* ---------------- Sidebar: departments and locations ---------------- */
+
+function SideLink({ href, active, label, count }: { href: string; active: boolean; label: string; count?: number }) {
+  return (
+    <li>
+      <Link
+        href={href}
+        aria-current={active ? "page" : undefined}
+        className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm transition-colors ${
+          active ? "bg-brand-tint font-semibold text-brand" : "text-ink hover:bg-page"
+        }`}
+      >
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {count !== undefined && (
+          <span className={`text-xs tabular-nums ${active ? "text-brand" : "text-muted"}`}>{count.toLocaleString("en-IN")}</span>
+        )}
+      </Link>
+    </li>
+  )
+}
+
+/* ---------------- Department summary (when one is picked) ---------------- */
+
+function DepartmentBar({
+  department,
+  members,
+  orgSlug,
+}: {
+  department: { name: string; head: { id: string; name: string; code: string; initials: string } | null }
+  members: number
+  orgSlug: string
+}) {
+  return (
+    <section aria-label={`${department.name} department`} className="flex flex-col sm:flex-row sm:items-center gap-4 rounded-xl border border-line bg-white px-5 py-4">
+      <div className="min-w-0 flex-1">
+        <p className="text-xs text-muted">Department</p>
+        <p className="text-[17px] font-semibold text-ink truncate">{department.name}</p>
+      </div>
+      {department.head ? (
+        <Link href={`/${orgSlug}/people/${department.head.id}`} className="group flex items-center gap-3 min-w-0">
+          <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-brand text-sm font-semibold text-white">
+            {department.head.initials}
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-semibold text-ink group-hover:text-brand">
+              {displayName(department.head.name)}
+              <span className="ml-1.5 font-normal text-muted tabular-nums">{department.head.code}</span>
+            </span>
+            <span className="block text-xs text-muted">Department head</span>
+          </span>
+        </Link>
+      ) : (
+        <p className="text-sm text-muted">No department head set</p>
+      )}
+      <div className="sm:pl-6 sm:border-l sm:border-line sm:text-right">
+        <p className="text-2xl font-semibold text-ink leading-none tabular-nums">{members.toLocaleString("en-IN")}</p>
+        <p className="mt-1 text-xs text-muted">Members</p>
+      </div>
+    </section>
+  )
+}
+
+/* ---------------- Page ---------------- */
 
 export default async function DirectoryPage({
   params,
@@ -57,35 +194,35 @@ export default async function DirectoryPage({
   const sp = await searchParams
   const session = await auth()
 
+  const view = sp.view ?? "all"
+  const show = Math.min(5000, Math.max(PAGE, Math.round(Number(sp.show) / PAGE) * PAGE || PAGE))
+
   let data
   try {
-    data = await getDirectory(orgSlug, { userId: session?.user?.id, orgId: session?.user?.orgId }, sp)
+    data = await getDirectory(
+      orgSlug,
+      { userId: session?.user?.id, orgId: session?.user?.orgId },
+      sp,
+      { show: GROUPED.includes(view) ? undefined : show }
+    )
   } catch {
     notFound()
   }
 
-  const view = sp.view ?? "all"
+  // Same page with some filters changed; always back to the first batch
   const link = (changes: Record<string, string | undefined>) => {
     const p = new URLSearchParams()
-    for (const [k, v] of Object.entries({ ...sp, ...changes })) if (v) p.set(k, v)
+    for (const [k, v] of Object.entries({ ...sp, show: undefined, ...changes })) if (v) p.set(k, v)
     const s = p.toString()
     return `/${orgSlug}/people/directory${s ? "?" + s : ""}`
   }
 
   const subTabs = [
-    { key: "all", label: `All (${data.activeCount})` },
+    { key: "all", label: `All (${sp.department ? data.total : data.activeCount})` },
     { key: "designation", label: "By designation" },
     { key: "location", label: "By location" },
     { key: "ex", label: `Ex-employees (${data.exCount})` },
   ]
-
-  const groups: Record<string, PersonCard[]> = {}
-  if (view === "designation" || view === "location") {
-    for (const c of data.cards) {
-      const key = view === "designation" ? c.designation : c.location
-      ;(groups[key] ??= []).push(c)
-    }
-  }
 
   let showExport = false
   try {
@@ -101,60 +238,128 @@ export default async function DirectoryPage({
   }
   const exportHref = `/api/export/directory?${exportParams.toString()}`
 
+  const total = view === "ex" ? data.exCount : data.activeCount
+  const allCount = data.departmentCounts.reduce((n, d) => n + d.count, 0)
+
   return (
-    <div className="space-y-4">
-      <FilterBar departments={data.departments} locations={data.locations} />
-
-      {showExport && (
-        <div className="flex justify-end">
-          <ExportButton href={exportHref} />
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-semibold text-ink leading-tight">Directory</h1>
+          <p className="text-sm text-muted mt-1">
+            {total.toLocaleString("en-IN")} {view === "ex" ? "former employees" : "people in your workspace"}
+          </p>
         </div>
-      )}
-
-      <DirectorySearch
-        orgSlug={orgSlug}
-        defaultValue={sp.q ?? ""}
-        view={sp.view}
-        department={sp.department}
-        location={sp.location}
-      />
-
-      <div className="flex gap-6 text-sm">
-        {subTabs.map((t) => (
-          <Link
-            key={t.key}
-            href={link({ view: t.key === "all" ? undefined : t.key, status: undefined })}
-            className={view === t.key ? "font-medium text-brand" : "text-gray-500"}
-          >
-            {t.label}
-          </Link>
-        ))}
-        <Link href={`/${orgSlug}/people/org-chart`} className="text-gray-500">Org chart</Link>
+        {showExport && <ExportButton href={exportHref} />}
       </div>
 
-      {view !== "ex" && data.pendingCount > 0 && (
-        <div className="rounded-lg border border-brand bg-brand-tint px-4 py-2 text-sm">
-          {data.pendingCount} {data.pendingCount === 1 ? "person is" : "people are"} yet to check in.{" "}
-          {sp.status === "pending" ? (
-            <Link href={link({ status: undefined })} className="font-medium underline">Show all</Link>
+      <div className="grid grid-cols-1 lg:grid-cols-[15rem_minmax(0,1fr)] gap-5 items-start">
+        {/* Sidebar (laptop and up): departments and locations, like folders */}
+        <aside className="hidden lg:block sticky top-20 max-h-[calc(100dvh-6.5rem)] overflow-y-auto rounded-xl border border-line bg-white p-3 [scrollbar-width:thin]">
+          <nav aria-label="Departments">
+            <h2 className="flex items-center gap-2 px-2.5 pb-2 pt-1 text-xs font-semibold text-muted">
+              <Building2 className="h-3.5 w-3.5" aria-hidden /> Departments
+            </h2>
+            <ul className="space-y-0.5">
+              <SideLink href={link({ department: undefined })} active={!sp.department} label="All departments" count={allCount} />
+              {data.departmentCounts.map((d) => (
+                <SideLink key={d.name} href={link({ department: d.name })} active={sp.department === d.name} label={d.name} count={d.count} />
+              ))}
+            </ul>
+          </nav>
+          {data.locations.length > 0 && (
+            <nav aria-label="Locations" className="mt-4 border-t border-line pt-3">
+              <h2 className="flex items-center gap-2 px-2.5 pb-2 text-xs font-semibold text-muted">
+                <MapPin className="h-3.5 w-3.5" aria-hidden /> Locations
+              </h2>
+              <ul className="space-y-0.5">
+                <SideLink href={link({ location: undefined })} active={!sp.location} label="All locations" />
+                {data.locations.map((l) => (
+                  <SideLink key={l} href={link({ location: l })} active={sp.location === l} label={l} />
+                ))}
+              </ul>
+            </nav>
+          )}
+        </aside>
+
+        {/* Main: search, tabs, status chips and the people list */}
+        <div className="min-w-0 space-y-4">
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="min-w-0 flex-1">
+              <DirectorySearch orgSlug={orgSlug} defaultValue={sp.q ?? ""} view={sp.view} department={sp.department} location={sp.location} />
+            </div>
+            {/* On phones and tablets the sidebar becomes these dropdowns */}
+            <div className="lg:hidden">
+              <FilterBar departments={data.departments} locations={data.locations} />
+            </div>
+          </div>
+
+          {data.department && view !== "ex" && (
+            <DepartmentBar department={data.department} members={data.total} orgSlug={orgSlug} />
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <nav aria-label="Directory view" className="max-w-full overflow-x-auto [scrollbar-width:none]">
+              <ul className="inline-flex rounded-lg bg-page p-1">
+                {subTabs.map((t) => {
+                  const on = view === t.key
+                  return (
+                    <li key={t.key}>
+                      <Link
+                        href={link({ view: t.key === "all" ? undefined : t.key, status: undefined })}
+                        aria-current={on ? "page" : undefined}
+                        className={`block whitespace-nowrap rounded-md px-3 py-1.5 text-sm transition-colors ${
+                          on ? "bg-white font-semibold text-ink shadow-sm" : "text-muted hover:text-ink"
+                        }`}
+                      >
+                        {t.label}
+                      </Link>
+                    </li>
+                  )
+                })}
+              </ul>
+            </nav>
+
+            {view !== "ex" && (
+              <ul aria-label="Filter by status" className="flex flex-wrap items-center gap-2">
+                {STATUS_CHIPS.filter((st) => (data.statusCounts[st.key] ?? 0) > 0).map((st) => {
+                  const on = sp.status === st.key
+                  return (
+                    <li key={st.key}>
+                      <Link
+                        href={link({ status: on ? undefined : st.key })}
+                        aria-pressed={on}
+                        className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[13px] font-medium transition-colors ${
+                          on ? "border-brand bg-brand text-white" : "border-line bg-white text-ink hover:border-brand/50"
+                        }`}
+                      >
+                        <span className={`h-2 w-2 rounded-full ${on ? "bg-white" : DOT[st.key]}`} aria-hidden />
+                        {st.label}
+                        <span className={`tabular-nums ${on ? "text-white/80" : "text-muted"}`}>{data.statusCounts[st.key]}</span>
+                      </Link>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+
+          <PeopleList
+            people={data.cards}
+            orgSlug={orgSlug}
+            groupBy={view === "designation" ? "designation" : view === "location" ? "location" : undefined}
+          />
+
+          {data.hasMore ? (
+            <LoadMore href={link({ show: String(show + PAGE) })} shown={data.cards.length} total={data.total} step={PAGE} />
           ) : (
-            <Link href={link({ status: "pending" })} className="font-medium underline">View list</Link>
+            data.total > PAGE && (
+              <p className="py-2 text-center text-sm text-muted">Showing all {data.total.toLocaleString("en-IN")}</p>
+            )
           )}
         </div>
-      )}
-
-      {view === "designation" || view === "location" ? (
-        Object.entries(groups)
-          .sort(([a], [b]) => a.localeCompare(b))
-          .map(([name, cards]) => (
-            <div key={name}>
-              <div className="mb-2 text-sm font-semibold">{name} ({cards.length})</div>
-              <Cards cards={cards} orgSlug={orgSlug} />
-            </div>
-          ))
-      ) : (
-        <Cards cards={data.cards} orgSlug={orgSlug} />
-      )}
+      </div>
     </div>
   )
 }

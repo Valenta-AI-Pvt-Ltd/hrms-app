@@ -102,6 +102,7 @@ type Ctx = {
   weekStart: Date
   monthStart: Date
   base: string
+  listLimit: number // how many people each Today list returns
 }
 
 /* ---------------- Attendance: my check-in today ---------------- */
@@ -279,11 +280,11 @@ async function todayBlock(c: Ctx): Promise<HomeToday> {
   const newJoiners = teamFirst(recentJoiners(people, c.today).map((p) => ({ ...toPerson(p), joined: isoDay(p.joinDate!) })))
 
   return {
-    onLeave: onLeave.slice(0, HOME_LIST_LIMIT),
+    onLeave: onLeave.slice(0, c.listLimit),
     onLeaveCount: onLeave.length,
-    birthdays: birthdays.slice(0, HOME_LIST_LIMIT),
-    anniversaries: anniversaries.slice(0, HOME_LIST_LIMIT),
-    newJoiners: newJoiners.slice(0, HOME_LIST_LIMIT),
+    birthdays: birthdays.slice(0, c.listLimit),
+    anniversaries: anniversaries.slice(0, c.listLimit),
+    newJoiners: newJoiners.slice(0, c.listLimit),
     headcount: HR_ROLES.includes(role)
       ? {
           active: people.length,
@@ -312,7 +313,9 @@ async function settle<T>(name: HomeBlock, unavailable: HomeBlock[], run: () => P
  */
 export async function getHomeData(
   actor: Pick<Actor, "userId" | "orgId" | "orgSlug" | "role" | "employeeId">,
-  now: Date = new Date()
+  now: Date = new Date(),
+  // listLimit: the Celebrations page asks for everyone; Home keeps the short default
+  opts: { listLimit?: number } = {}
 ): Promise<HomeData> {
   // Settings only give the time zone here. If they cannot be read, use the default zone
   // rather than failing the whole page.
@@ -331,6 +334,7 @@ export async function getHomeData(
     weekStart: mondayOf(today),
     monthStart: orgMonthStart(timezone, now),
     base: `/${actor.orgSlug}`,
+    listLimit: opts.listLimit ?? HOME_LIST_LIMIT,
   }
 
   const unavailable: HomeBlock[] = []

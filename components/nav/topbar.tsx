@@ -2,13 +2,15 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Bell, Menu } from "lucide-react"
+import { Bell, Menu, ChevronRight, Home as HomeIcon } from "lucide-react"
+import { QuickAdd } from "./quick-add"
 
 const ROUTE_LABELS: Record<string, string> = {
   "": "Home",
   agent: "AI Agent",
   me: "My profile",
   notifications: "Notifications",
+  celebrations: "Celebrations",
   people: "Employees",
   recruitment: "Recruitment",
   onboarding: "Onboarding",
@@ -30,18 +32,37 @@ const ROUTE_LABELS: Record<string, string> = {
   settings: "Settings",
 }
 
+const SUB_LABELS: Record<string, string> = {
+  directory: "Directory",
+  "org-chart": "Org chart",
+  approvals: "Approvals",
+  reports: "Reports",
+  users: "Users and roles",
+  holidays: "Holidays",
+  security: "Password and security",
+}
+
 type Props = {
   orgSlug: string
   orgName: string
+  role?: string
   unread?: number
   menuOpen?: boolean
   onMenu?: () => void
 }
 
-export function Topbar({ orgSlug, orgName, unread = 0, menuOpen = false, onMenu }: Props) {
+export function Topbar({ orgSlug, orgName, role = "EMPLOYEE", unread = 0, menuOpen = false, onMenu }: Props) {
   const pathname = usePathname()
-  const segment = pathname.replace(`/${orgSlug}`, "").replace(/^\//, "").split("/")[0]
-  const pageTitle = ROUTE_LABELS[segment] ?? segment
+  const parts = pathname.replace(`/${orgSlug}`, "").split("/").filter(Boolean)
+
+  // Breadcrumb trail: Home > Section > Sub page. Unknown ids (e.g. an employee) show as "Details".
+  const crumbs: { label: string; href: string }[] = [{ label: "Home", href: `/${orgSlug}` }]
+  parts.forEach((p, i) => {
+    const label = i === 0
+      ? ROUTE_LABELS[p] ?? p
+      : SUB_LABELS[p] ?? (/^[a-z0-9]{12,}$/i.test(p) ? "Details" : p.replace(/-/g, " "))
+    crumbs.push({ label, href: `/${orgSlug}/${parts.slice(0, i + 1).join("/")}` })
+  })
 
   return (
     <header className="fixed top-0 right-0 left-0 lg:left-60 h-14 border-b border-line bg-white flex items-center gap-2 sm:gap-4 px-3 sm:px-6 z-10">
@@ -55,13 +76,32 @@ export function Topbar({ orgSlug, orgName, unread = 0, menuOpen = false, onMenu 
       >
         <Menu className="h-5 w-5" />
       </button>
-      <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm min-w-0">
-        <span className="hidden sm:inline text-muted truncate">{orgName}</span>
-        <span className="hidden sm:inline text-gray-300" aria-hidden>/</span>
-        <span className="font-semibold text-ink truncate text-[15px] sm:text-sm">{pageTitle}</span>
+      <nav aria-label="Breadcrumb" className="min-w-0">
+        <ol className="flex items-center gap-1.5 text-sm min-w-0">
+          <li className="hidden sm:flex items-center gap-1.5 text-muted">
+            <HomeIcon className="h-4 w-4" aria-hidden />
+            <span className="truncate max-w-[10rem]">{orgName}</span>
+          </li>
+          {crumbs.map((c, i) => {
+            const last = i === crumbs.length - 1
+            // Home is already shown by the workspace name, except when it is the current page
+            if (i === 0 && !last) return null
+            return (
+              <li key={c.href} className={`flex items-center gap-1.5 min-w-0 ${last ? "" : "hidden sm:flex"}`}>
+                <ChevronRight className="hidden sm:block h-3.5 w-3.5 text-gray-400 flex-shrink-0" aria-hidden />
+                {last ? (
+                  <span aria-current="page" className="font-semibold text-ink truncate text-[15px] sm:text-sm">{c.label}</span>
+                ) : (
+                  <Link href={c.href} className="text-muted hover:text-brand truncate">{c.label}</Link>
+                )}
+              </li>
+            )
+          })}
+        </ol>
       </nav>
 
       <div className="ml-auto flex items-center gap-2">
+        <QuickAdd orgSlug={orgSlug} role={role} />
         <Link
           href={`/${orgSlug}/notifications`}
           aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}

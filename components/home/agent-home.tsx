@@ -26,6 +26,8 @@ type Props = {
   recent: ConversationSummary[]
   initialConversationId: string | null
   initialMessages: StoredMessage[]
+  /** Height of the chat card. Default fills the screen on Home. */
+  heightClass?: string
 }
 
 const PROMPT_ICONS = [Users, Calendar, BarChart2, Search]
@@ -53,7 +55,10 @@ const TOOL_LABELS: Record<string, string> = {
   get_holidays: "Checking holidays",
 }
 
-export function AgentHome({ orgName, orgSlug, enabled, prompts, recent, initialConversationId, initialMessages }: Props) {
+export function AgentHome({
+  orgName, orgSlug, enabled, prompts, recent, initialConversationId, initialMessages,
+  heightClass = "h-[calc(100dvh-9rem)] min-h-[420px] sm:h-[520px] xl:h-[calc(100dvh-17.5rem)] xl:min-h-[380px]",
+}: Props) {
   const [messages, setMessages] = useState<Message[]>(initialMessages)
   const [conversationId, setConversationId] = useState<string | null>(initialConversationId)
   const [chats, setChats] = useState<ConversationSummary[]>(recent)
@@ -253,16 +258,13 @@ export function AgentHome({ orgName, orgSlug, enabled, prompts, recent, initialC
   return (
     <section
       aria-label="HR assistant"
-      className="flex flex-col h-[calc(100dvh-9rem)] min-h-[460px] sm:h-[560px] bg-white border border-line rounded-2xl overflow-hidden"
+      className={cn("flex flex-col bg-white border border-line rounded-2xl overflow-hidden", heightClass)}
     >
-      <div className="flex items-center gap-3 px-5 py-4 border-b border-line">
-        <span className="h-9 w-9 rounded-lg bg-brand-tint text-brand flex items-center justify-center flex-shrink-0">
-          <Sparkles className="h-[18px] w-[18px]" aria-hidden />
+      <div className={cn("flex items-center gap-2.5 px-5 py-3.5", (hasMessages || showHistory) && "border-b border-line")}>
+        <span className="h-8 w-8 rounded-lg bg-brand-tint text-brand flex items-center justify-center flex-shrink-0">
+          <Sparkles className="h-4 w-4" aria-hidden />
         </span>
-        <div className="min-w-0">
-          <h2 className="text-[15px] font-semibold text-ink">HR assistant</h2>
-          <p className="text-xs text-muted truncate">Ask anything about {orgName}&apos;s people and HR data</p>
-        </div>
+        <h2 className="text-sm font-semibold text-ink">HR assistant</h2>
         {enabled && (
           <div className="ml-auto flex items-center gap-2">
             {chats.length > 0 && (
@@ -323,23 +325,26 @@ export function AgentHome({ orgName, orgSlug, enabled, prompts, recent, initialC
       )}
 
       {enabled && !showHistory && !hasMessages && (
-        <div className="flex-1 flex flex-col justify-center px-5 py-6">
-          <p className="text-xs font-bold uppercase tracking-[0.12em] text-muted mb-3">Try asking</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {SUGGESTIONS.map((s) => (
-              <button
-                key={s.text}
-                onClick={() => sendMessage(s.text)}
-                className="flex items-center gap-3 p-4 rounded-xl border border-line bg-white hover:border-brand hover:bg-brand-tint text-left transition-colors group"
-              >
-                <span className="text-brand flex-shrink-0">
-                  {s.icon}
-                </span>
-                <span className="text-sm text-ink">
+        <div className="flex-1 flex flex-col justify-center px-5 sm:px-6 py-6 overflow-y-auto">
+          <div className="max-w-2xl w-full mx-auto text-center">
+            <span className="mx-auto mb-4 h-12 w-12 rounded-2xl bg-brand text-white flex items-center justify-center shadow-sm" aria-hidden>
+              <Sparkles className="h-6 w-6" />
+            </span>
+            <p className="text-xl sm:text-2xl font-semibold text-ink leading-snug">What would you like to know?</p>
+            <p className="mt-1.5 text-sm text-muted">Answers come from {orgName}&apos;s live HR data. Pick a question or type your own.</p>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              {SUGGESTIONS.map((s) => (
+                <button
+                  key={s.text}
+                  type="button"
+                  onClick={() => sendMessage(s.text)}
+                  className="inline-flex items-center gap-2 min-h-10 rounded-full border border-line bg-white pl-3 pr-4 py-2 text-sm text-ink hover:border-brand hover:bg-brand-tint hover:text-brand transition-colors"
+                >
+                  <span className="text-brand [&_svg]:h-4 [&_svg]:w-4" aria-hidden>{s.icon}</span>
                   {s.text}
-                </span>
-              </button>
-            ))}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -414,11 +419,11 @@ export function AgentHome({ orgName, orgSlug, enabled, prompts, recent, initialC
       )}
 
       {enabled && (
-      <div className="border-t border-line bg-white px-3 sm:px-5 pt-3 pb-3 sm:pb-4">
+      <div className={cn("bg-white px-3 sm:px-5 pt-2 pb-3 sm:pb-4", hasMessages && "border-t border-line pt-3")}>
         <div className="max-w-3xl mx-auto">
           <div className={cn(
-            "flex items-end gap-2 rounded-2xl border bg-page p-1.5 transition-all",
-            "border-line focus-within:bg-white focus-within:border-brand focus-within:ring-4 focus-within:ring-brand/10"
+            "flex items-end gap-2 rounded-2xl border bg-white p-1.5 shadow-sm transition-all",
+            "border-gray-300 focus-within:border-brand focus-within:ring-4 focus-within:ring-brand/10"
           )}>
             <textarea
               ref={textareaRef}
@@ -456,7 +461,7 @@ export function AgentHome({ orgName, orgSlug, enabled, prompts, recent, initialC
             </div>
           </div>
           <p className="hidden sm:block text-center text-xs text-muted mt-2">
-            Press Enter to send · Shift + Enter for a new line
+            Enter to send, Shift + Enter for a new line
           </p>
         </div>
       </div>

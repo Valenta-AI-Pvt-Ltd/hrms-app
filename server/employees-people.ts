@@ -185,6 +185,7 @@ async function clashMap(
 
 export type PersonCard = {
   id: string
+  code: string
   name: string
   initials: string
   designation: string
@@ -198,7 +199,8 @@ export async function getDirectory(
   orgSlug: string,
   viewer: Viewer,
   f: { q?: string; view?: string; department?: string; location?: string; status?: string },
-  opts: { limit?: number } = {}
+  // limit: most rows read from the database. show: how many matching people to send back (paging).
+  opts: { limit?: number; show?: number } = {}
 ) {
   const org = await requireOrg(orgSlug, viewer)
   const today = await todayFor(org.id)
@@ -211,18 +213,34 @@ export async function getDirectory(
     ...(f.q ? searchWhere(f.q) : {}),
   }
 
-  const [people, statusOf, depts, locs, exCount, activeCount] = await Promise.all([
+  const [people, statusOf, depts, locs, exCount, activeCount, dept, perDept] = await Promise.all([
     prisma.employee.findMany({
       where,
       include: { department: { select: { name: true } }, location: { select: { name: true } } },
       orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
-      take: opts.limit ?? 300,
+      take: opts.limit ?? 5000,
     }),
     liveStatus(org.id, today),
-    prisma.department.findMany({ where: { orgId: org.id }, select: { name: true } }),
+    prisma.department.findMany({ where: { orgId: org.id }, select: { id: true, name: true } }),
     prisma.location.findMany({ where: { orgId: org.id }, select: { name: true } }),
     prisma.employee.count({ where: { orgId: org.id, status: "SEPARATED" } }),
     prisma.employee.count({ where: { orgId: org.id, status: { in: [...ACTIVE_STATUSES] } } }),
+    // The chosen department and its head, for the header bar
+    f.department
+      ? prisma.department.findFirst({
+          where: { orgId: org.id, name: f.department },
+          select: {
+            name: true,
+            head: { select: { id: true, firstName: true, lastName: true, displayName: true, employeeCode: true, designation: true } },
+          },
+        })
+      : Promise.resolve(null),
+    // Active people per department, whatever filter is on (for the sidebar)
+    prisma.employee.groupBy({
+      by: ["departmentId"],
+      where: { orgId: org.id, status: ex ? "SEPARATED" : { in: [...ACTIVE_STATUSES] } },
+      _count: { _all: true },
+    }),
   ])
 
   const all: PersonCard[] = people.map((p) => {
@@ -231,6 +249,7 @@ export async function getDirectory(
       : statusOf(p.id)
     return {
       id: p.id,
+      code: p.employeeCode,
       name: fullName(p),
       initials: `${p.firstName[0] ?? ""}${p.lastName[0] ?? ""}`.toUpperCase(),
       designation: p.designation ?? "No designation",
@@ -242,14 +261,37 @@ export async function getDirectory(
   })
 
   const pendingCount = all.filter((c) => c.status === "pending").length
-  const cards = f.status && !ex ? all.filter((c) => c.status === f.status) : all
+  // How many people have each live status (before any status filter), for the filter chips
+  const statusCounts: Partial<Record<LiveStatus, number>> = {}
+  for (const card of all) statusCounts[card.status] = (statusCounts[card.status] ?? 0) + 1
+  const matching = f.status && !ex ? all.filter((c) => c.status === f.status) : all
+  const cards = opts.show ? matching.slice(0, opts.show) : matching
 
   return {
     cards,
+    total: matching.length,
+    hasMore: cards.length < matching.length,
     pendingCount,
+    statusCounts,
     activeCount,
     exCount,
+    department: dept
+      ? {
+          name: dept.name,
+          head: dept.head
+            ? {
+                id: dept.head.id,
+                name: fullName(dept.head),
+                code: dept.head.employeeCode,
+                initials: `${dept.head.firstName[0] ?? ""}${dept.head.lastName[0] ?? ""}`.toUpperCase(),
+              }
+            : null,
+        }
+      : null,
     departments: depts.map((d) => d.name).sort(),
+    departmentCounts: perDept
+      .map((g) => ({ name: depts.find((d) => d.id === g.departmentId)?.name ?? "No department", count: g._count._all }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
     locations: locs.map((l) => l.name).sort(),
   }
 }
@@ -448,9 +490,12 @@ export type OrgCard = {
   id: string
   name: string
   designation: string
+  department: string
+  location: string
   status: LiveStatus
   statusLabel: string
-  size: number
+  size: number // everyone under this person, at any depth
+  direct: number // people reporting straight to this person
 }
 
 export type OrgColumn = { title: string; selectedId: string | null; cards: OrgCard[] }
@@ -469,6 +514,8 @@ export async function getOrgChart(
       select: {
         id: true, firstName: true, lastName: true, displayName: true,
         designation: true, managerId: true,
+        department: { select: { name: true } },
+        location: { select: { name: true } },
       },
     }),
     liveStatus(org.id, today),
@@ -494,9 +541,12 @@ export async function getOrgChart(
       id: e.id,
       name: fullName(e),
       designation: e.designation ?? "No designation",
+      department: e.department?.name ?? "",
+      location: e.location?.name ?? "",
       status: s.status,
       statusLabel: s.label,
       size: size(e.id),
+      direct: (kids.get(e.id) ?? []).length,
     }
   }
   const sorted = (list: typeof emps) =>
@@ -525,8 +575,8 @@ export async function getOrgChart(
     path.push(id)
     parent = id
   }
-  // Nothing chosen yet: open the first manager who has a team
-  if (path.length === 0) {
+  // Nothing chosen yet: open the first manager who has a team (path=top keeps the top person open instead)
+  if (path.length === 0 && sel.path !== "top") {
     const first = sorted(kids.get(root.id) ?? []).find((r) => r.size > 0)
     if (first) path.push(first.id)
   }
@@ -562,5 +612,7 @@ export async function getOrgChart(
     path,
     summary,
     otherRoots: roots.filter((r) => r.id !== root.id),
+    // The next level down for each person in the shown team (for "expand" on their card)
+    teamOf: Object.fromEntries(last.cards.map((m) => [m.id, sorted(kids.get(m.id) ?? [])])) as Record<string, OrgCard[]>,
   }
 }

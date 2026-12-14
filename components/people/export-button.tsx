@@ -1,12 +1,14 @@
+import { Download } from "lucide-react"
+
 // A plain link, not a Next link, so the browser downloads the file.
 export function ExportButton({ href }: { href: string }) {
   return (
     <a
       href={href}
       download
-      className="rounded-lg border bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+      className="h-10 px-4 inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white text-sm font-semibold text-ink hover:bg-page"
     >
-      Download CSV
+      <Download className="h-4 w-4" aria-hidden /> Download CSV
     </a>
   )
 }

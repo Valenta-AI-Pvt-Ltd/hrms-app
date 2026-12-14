@@ -3,10 +3,8 @@
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useState, useTransition } from "react"
-import ReactMarkdown from "react-markdown"
-import remarkGfm from "remark-gfm"
 import {
-  Users, Briefcase, CalendarOff, Clock, Check, Cake, PartyPopper, Sparkles, ArrowUp, Inbox, ChevronDown, X,
+  Users, Briefcase, CalendarOff, Clock, Check, Cake, PartyPopper, Inbox, ChevronDown, X, SlidersHorizontal,
 } from "lucide-react"
 import type { DashboardData } from "@/server/employees-dashboard"
 import { approveItem } from "@/server/actions/dashboard"
@@ -86,9 +84,12 @@ function Select({
 export function FilterBar({
   departments,
   locations,
+  toolbar = false,
 }: {
   departments: string[]
   locations: string[]
+  /** true: left-aligned toolbar with a label, a summary and Clear filters (People overview) */
+  toolbar?: boolean
 }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -101,9 +102,20 @@ export function FilterBar({
     router.push(`${pathname}?${p.toString()}`)
   }
 
-  return (
-    <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
-      <Select label="Department" value={sp.get("department") ?? ""} onChange={(v) => set("department", v)}>
+  const dept = sp.get("department") ?? ""
+  const loc = sp.get("location") ?? ""
+
+  function clearAll() {
+    const p = new URLSearchParams(sp.toString())
+    p.delete("department")
+    p.delete("location")
+    const q = p.toString()
+    router.push(q ? `${pathname}?${q}` : pathname)
+  }
+
+  const selects = (
+    <>
+      <Select label="Department" value={dept} onChange={(v) => set("department", v)}>
         <option value="">All departments</option>
         {departments.map((d) => (
           <option key={d} value={d}>{d}</option>
@@ -115,6 +127,28 @@ export function FilterBar({
           <option key={l} value={l}>{l}</option>
         ))}
       </Select>
+    </>
+  )
+
+  if (!toolbar) {
+    return <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">{selects}</div>
+  }
+
+  const active = [dept, loc].filter(Boolean)
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+      <span className="inline-flex items-center gap-2 text-sm font-medium text-ink flex-shrink-0">
+        <SlidersHorizontal className="h-4 w-4 text-brand" aria-hidden /> Filter by
+      </span>
+      <div className="grid grid-cols-2 sm:flex gap-2">{selects}</div>
+      <p className="text-sm text-muted sm:ml-auto" aria-live="polite">
+        {active.length === 0 ? "Showing everyone" : <>Showing <span className="font-medium text-ink">{active.join(", ")}</span></>}
+        {active.length > 0 && (
+          <button type="button" onClick={clearAll} className="ml-3 font-semibold text-brand hover:text-brand-dark">
+            Clear filters
+          </button>
+        )}
+      </p>
     </div>
   )
 }
@@ -133,49 +167,66 @@ function Panel({
   children: React.ReactNode
 }) {
   return (
-    <section className="bg-white border border-line rounded-2xl flex flex-col">
-      <div className="flex items-center gap-3 px-5 py-4 border-b border-line">
-        <span className="h-9 w-9 rounded-lg bg-brand-tint text-brand flex items-center justify-center flex-shrink-0">
-          <Icon className="h-[18px] w-[18px]" />
-        </span>
-        <h2 className="text-base font-semibold text-ink flex-1 min-w-0 truncate">{title}</h2>
+    <section className="bg-white border border-line rounded-xl flex flex-col">
+      <div className="flex items-center gap-2.5 px-5 pt-4 pb-2">
+        <Icon className="h-[18px] w-[18px] text-brand flex-shrink-0" />
+        <h2 className="text-[15px] font-semibold text-ink flex-1 min-w-0 truncate">{title}</h2>
         {aside}
       </div>
-      <div className="px-5 py-4 flex-1">{children}</div>
+      <div className="px-5 pb-4 pt-1 flex-1 min-h-0 overflow-y-auto">{children}</div>
     </section>
   )
 }
 
 function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="py-4 text-sm text-muted text-center">{children}</p>
+  return <p className="py-3 text-sm text-muted">{children}</p>
 }
 
-/* ---------- KPI card ---------- */
+/* ---------- Key figures: one strip, split by thin lines (same as Home) ---------- */
 
-function StatCard({
-  label,
-  value,
-  sub,
-  icon: Icon,
-}: {
+type Figure = {
   label: string
   value: number
   sub: string
   icon: React.ComponentType<{ className?: string }>
-}) {
+  attention?: boolean
+  /** part of the headcount (0..1): shows a thin bar and a percentage */
+  share?: number
+}
+
+function FigureStrip({ figures }: { figures: Figure[] }) {
   return (
-    <div className="rounded-2xl border border-line bg-white p-4 sm:p-5">
-      <div className="flex items-start justify-between gap-2">
-        <span className="text-sm font-medium text-muted">{label}</span>
-        <span className="h-9 w-9 rounded-lg bg-brand-tint text-brand flex items-center justify-center flex-shrink-0">
-          <Icon className="h-[18px] w-[18px]" />
-        </span>
-      </div>
-      <p className="mt-2 text-[26px] sm:text-[30px] font-semibold text-ink leading-none tabular-nums">
-        {value.toLocaleString("en-IN")}
-      </p>
-      <p className="mt-1.5 text-xs text-muted">{sub}</p>
-    </div>
+    <section
+      aria-label="Key figures"
+      className="grid grid-cols-2 xl:grid-cols-4 rounded-xl border border-line overflow-hidden bg-line gap-px"
+    >
+      {figures.map(({ label, value, sub, icon: Icon, attention, share }) => (
+        <div key={label} className="relative flex flex-col bg-white px-5 py-4">
+          <span
+            className={`absolute right-4 top-4 h-9 w-9 rounded-lg flex items-center justify-center ${attention ? "bg-brand text-white" : "bg-brand-tint text-brand"}`}
+            aria-hidden
+          >
+            <Icon className="h-[18px] w-[18px]" />
+          </span>
+          <span className={`block text-[28px] font-semibold leading-none tabular-nums ${attention ? "text-brand" : "text-ink"}`}>
+            {value.toLocaleString("en-IN")}
+          </span>
+          <span className="mt-2 block text-sm font-medium text-ink">{label}</span>
+          <span className="block text-xs text-muted">{sub}</span>
+          {share !== undefined && (
+            <span className="mt-3 flex items-center gap-2">
+              <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-page" aria-hidden>
+                <span
+                  className={`block h-full rounded-full ${attention ? "bg-brand" : "bg-brand/60"}`}
+                  style={{ width: `${Math.round(Math.min(1, Math.max(0, share)) * 100)}%` }}
+                />
+              </span>
+              <span className="text-xs font-medium text-muted tabular-nums">{Math.round(share * 100)}%</span>
+            </span>
+          )}
+        </div>
+      ))}
+    </section>
   )
 }
 
@@ -184,36 +235,32 @@ function StatCard({
 export function DashboardView({
   data,
   orgSlug,
+  assistant,
 }: {
   data: DashboardData
   orgSlug: string
+  /** The HR assistant chat, built on the server (same component as Home). */
+  assistant?: React.ReactNode
 }) {
   return (
-    <div className="space-y-5 sm:space-y-6">
-      <FilterBar departments={data.departments} locations={data.locations} />
+    <div className="space-y-5">
+      <FigureStrip
+        figures={[
+          { label: "Headcount", value: data.headcount, sub: `${data.newThisMonth} new this month`, icon: Users },
+          { label: "Working today", value: data.workingToday, sub: `${data.workingFromHome} from home`, icon: Briefcase, share: data.headcount ? data.workingToday / data.headcount : 0 },
+          { label: "On leave", value: data.onLeave, sub: `${data.onLeaveInMyTeam} in your team`, icon: CalendarOff, share: data.headcount ? data.onLeave / data.headcount : 0 },
+          { label: "Yet to check in", value: data.yetToCheckIn, sub: `As of ${data.asOf}`, icon: Clock, attention: data.yetToCheckIn > 0, share: data.headcount ? data.yetToCheckIn / data.headcount : 0 },
+        ]}
+      />
 
-      <section aria-label="Key figures" className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
-        <StatCard label="Headcount" value={data.headcount} sub={`${data.newThisMonth} new this month`} icon={Users} />
-        <StatCard label="Working today" value={data.workingToday} sub={`${data.workingFromHome} from home`} icon={Briefcase} />
-        <StatCard label="On leave" value={data.onLeave} sub={`${data.onLeaveInMyTeam} in your team`} icon={CalendarOff} />
-        <StatCard label="Yet to check in" value={data.yetToCheckIn} sub={`as of ${data.asOf}`} icon={Clock} />
-      </section>
-
-      <div className="grid gap-5 sm:gap-6 lg:grid-cols-5">
-        <div className="lg:col-span-3">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 xl:items-stretch">
+        <div className="xl:col-span-2 space-y-5">
           <ApprovalsInbox items={data.approvals} orgSlug={orgSlug} />
-        </div>
-        <div className="lg:col-span-2">
-          <HeadcountByDepartment rows={data.headcountByDepartment} />
-        </div>
-      </div>
-
-      <div className="grid gap-5 sm:gap-6 lg:grid-cols-5">
-        <div className="lg:col-span-2">
+          {assistant}
           <Celebrations {...data.celebrations} />
         </div>
-        <div className="lg:col-span-3">
-          <AskHrAi orgSlug={orgSlug} />
+        <div className="relative xl:min-h-[24rem] xl:[&>section]:absolute xl:[&>section]:inset-0">
+          <HeadcountByDepartment rows={data.headcountByDepartment} />
         </div>
       </div>
     </div>
@@ -275,7 +322,7 @@ function ApprovalsInbox({
         </div>
       )}
       {items.length === 0 ? (
-        <Empty>Nothing pending. You&apos;re all caught up.</Empty>
+        <Empty>Nothing to approve. New requests will show here.</Empty>
       ) : (
         <ul className="-my-1 divide-y divide-line">
           {items.map((a) => {
@@ -301,7 +348,7 @@ function ApprovalsInbox({
                           setRejectingKey(rejectingKey === k ? null : k)
                           setReason("")
                         }}
-                        className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+                        className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white text-[13px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
                       >
                         {rejectingKey === k ? <X className="h-4 w-4" aria-hidden /> : null}
                         <span className={rejectingKey === k ? "hidden sm:inline" : ""}>
@@ -314,7 +361,7 @@ function ApprovalsInbox({
                       type="button"
                       disabled={pending}
                       onClick={() => approve(a)}
-                      className="h-9 px-3 sm:px-4 inline-flex items-center gap-1.5 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-brand-dark disabled:opacity-60"
+                      className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 text-white text-[13px] font-semibold hover:bg-emerald-700 disabled:opacity-60"
                     >
                       <Check className="h-4 w-4" aria-hidden />
                       <span className="hidden sm:inline">Approve</span>
@@ -355,30 +402,66 @@ function ApprovalsInbox({
 
 /* ---------- Headcount by department ---------- */
 
+// Steel blue shades for the composition bar, darkest = biggest
+const SHADES = ["#2e4a75", "#3a5a8c", "#6b86b3", "#9db8e0", "#c9d8ee"]
+
 function HeadcountByDepartment({
   rows,
 }: {
   rows: DashboardData["headcountByDepartment"]
 }) {
   const max = Math.max(1, ...rows.map((r) => r.count))
+  const total = Math.max(1, rows.reduce((n, r) => n + r.count, 0))
+  const shown = rows
   return (
-    <Panel title="Headcount by department" icon={Users}>
+    <Panel
+      title="Headcount by department"
+      icon={Users}
+      aside={rows.length > 0 ? <span className="text-xs text-muted">{rows.length} departments</span> : undefined}
+    >
       {rows.length === 0 ? (
         <Empty>No employees yet.</Empty>
       ) : (
-        <ul className="space-y-3.5">
-          {rows.map((r) => (
+        <>
+        {/* How the company splits: top departments as one bar */}
+        <div className="mb-4">
+          <div className="flex h-2.5 overflow-hidden rounded-full bg-page" role="img" aria-label="Share of headcount by department">
+            {rows.slice(0, 5).map((r, i) => (
+              <span
+                key={r.name}
+                title={`${r.name}: ${r.count}`}
+                className="h-full border-r-2 border-white last:border-r-0"
+                style={{ width: `${(r.count / total) * 100}%`, backgroundColor: SHADES[i] }}
+              />
+            ))}
+          </div>
+          <ul className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1">
+            {rows.slice(0, 5).map((r, i) => (
+              <li key={r.name} className="flex items-center gap-1.5 text-xs text-muted">
+                <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: SHADES[i] }} aria-hidden />
+                <span className="max-w-[9rem] truncate">{r.name}</span>
+                <span className="font-medium text-ink tabular-nums">{Math.round((r.count / total) * 100)}%</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <ul className="space-y-3 max-h-96 xl:max-h-none overflow-y-auto xl:overflow-visible pr-1">
+          {shown.map((r) => (
             <li key={r.name}>
-              <div className="flex items-baseline justify-between gap-3 mb-1.5">
+              <div className="flex items-baseline justify-between gap-3 mb-1">
                 <span className="text-sm text-ink truncate">{r.name}</span>
-                <span className="text-sm font-semibold text-ink tabular-nums">{r.count}</span>
+                <span className="text-sm text-ink tabular-nums">
+                  <span className="font-semibold">{r.count}</span>
+                  <span className="ml-1.5 text-xs text-muted">{Math.round((r.count / total) * 100)}%</span>
+                </span>
               </div>
-              <div className="h-2 rounded-full bg-page overflow-hidden" aria-hidden>
+              <div className="h-1.5 rounded-full bg-page overflow-hidden" aria-hidden>
                 <div className="h-full rounded-full bg-brand" style={{ width: `${Math.round((r.count / max) * 100)}%` }} />
               </div>
             </li>
           ))}
         </ul>
+        </>
       )}
     </Panel>
   )
@@ -387,14 +470,29 @@ function HeadcountByDepartment({
 /* ---------- Celebrations ---------- */
 
 function NameChips({ names, empty }: { names: string[]; empty: string }) {
+  const [showAll, setShowAll] = useState(false)
+  const LIMIT = 6
   if (names.length === 0) return <p className="text-sm text-muted">{empty}</p>
+  const shown = showAll ? names : names.slice(0, LIMIT)
   return (
-    <ul className="flex flex-wrap gap-2">
-      {names.map((n) => (
-        <li key={n} className="text-sm font-medium text-ink bg-page rounded-full px-3 py-1">
+    <ul className="flex flex-wrap gap-1.5">
+      {shown.map((n) => (
+        <li key={n} className="text-[13px] text-ink bg-page rounded-full px-2.5 py-1">
           {n}
         </li>
       ))}
+      {names.length > LIMIT && (
+        <li>
+          <button
+            type="button"
+            onClick={() => setShowAll((v) => !v)}
+            aria-expanded={showAll}
+            className="text-[13px] font-semibold text-brand rounded-full px-2.5 py-1 hover:bg-brand-tint"
+          >
+            {showAll ? "Show fewer" : `+${names.length - LIMIT} more`}
+          </button>
+        </li>
+      )}
     </ul>
   )
 }
@@ -405,154 +503,20 @@ function Celebrations({
 }: DashboardData["celebrations"]) {
   return (
     <Panel title="Celebrations" icon={PartyPopper}>
-      <div className="space-y-5">
+      <div className="space-y-4">
         <div>
-          <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.08em] text-muted mb-2">
+          <p className="flex items-center gap-2 text-sm font-semibold text-ink mb-2">
             <Cake className="h-4 w-4 text-brand" aria-hidden /> Birthdays this week
           </p>
           <NameChips names={birthdays} empty="No birthdays this week." />
         </div>
         <div>
-          <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.08em] text-muted mb-2">
+          <p className="flex items-center gap-2 text-sm font-semibold text-ink mb-2">
             <Users className="h-4 w-4 text-brand" aria-hidden /> New hires
           </p>
           <NameChips names={newHires} empty="No new hires recently." />
         </div>
       </div>
-    </Panel>
-  )
-}
-
-/* ---------- Ask HR AI ---------- */
-
-const QUICK = ["Who is on leave this week?", "Headcount by department", "Who joined this month?"]
-
-function AskHrAi({ orgSlug }: { orgSlug: string }) {
-  const [q, setQ] = useState("")
-  const [answer, setAnswer] = useState("")
-  const [status, setStatus] = useState("")
-  const [loading, setLoading] = useState(false)
-
-  async function ask(text?: string) {
-    const question = (text ?? q).trim()
-    if (!question || loading) return
-    if (text) setQ(text)
-    setLoading(true)
-    setAnswer("")
-    setStatus("Thinking…")
-
-    try {
-      const res = await fetch("/api/agent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: question, orgSlug, history: [] }),
-      })
-      if (!res.ok || !res.body) throw new Error("HTTP " + res.status)
-
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ""
-      let full = ""
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-
-        // events end with a blank line; keep any partial event in the buffer
-        const parts = buffer.split("\n\n")
-        buffer = parts.pop() ?? ""
-
-        for (const part of parts) {
-          const line = part.trim()
-          if (!line.startsWith("data: ")) continue
-          try {
-            const event = JSON.parse(line.slice(6))
-            if (event.type === "text") {
-              full += event.text
-              setAnswer(full)
-              setStatus("")
-            } else if (event.type === "tool_start") {
-              setStatus("Looking up data…")
-            } else if (event.type === "error") {
-              setAnswer(event.message ?? "The assistant failed.")
-              setStatus("")
-            }
-          } catch {
-            // ignore malformed events
-          }
-        }
-      }
-    } catch {
-      setAnswer("Something went wrong. Please try again.")
-    } finally {
-      setLoading(false)
-      setStatus("")
-    }
-  }
-
-  return (
-    <Panel title="Ask HR AI" icon={Sparkles}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          ask()
-        }}
-        className="flex items-center gap-2 rounded-xl border border-line bg-page p-1.5 focus-within:bg-white focus-within:border-brand focus-within:ring-4 focus-within:ring-brand/10 transition-all"
-      >
-        <label htmlFor="people-ask" className="sr-only">Ask a question about your people</label>
-        <input
-          id="people-ask"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          disabled={loading}
-          placeholder="Who in my team is on leave this week?"
-          className="flex-1 min-w-0 bg-transparent px-2.5 py-2 text-[15px] text-ink placeholder:text-gray-400 outline-none focus:outline-none focus-visible:outline-none disabled:opacity-60"
-        />
-        <button
-          type="submit"
-          disabled={loading || !q.trim()}
-          aria-label="Ask"
-          className="h-10 w-10 rounded-lg bg-brand text-white flex items-center justify-center hover:bg-brand-dark disabled:bg-gray-200 disabled:text-gray-500 flex-shrink-0"
-        >
-          <ArrowUp className="h-5 w-5" />
-        </button>
-      </form>
-
-      {!answer && !status && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {QUICK.map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => ask(s)}
-              disabled={loading}
-              className="min-h-9 px-3 py-1.5 rounded-full border border-line text-sm text-ink hover:border-brand hover:bg-brand-tint transition-colors"
-            >
-              {s}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {status && (
-        <p className="mt-3 flex items-center gap-2 text-sm text-muted">
-          <span className="h-1.5 w-1.5 rounded-full bg-brand animate-pulse" /> {status}
-        </p>
-      )}
-      {answer && (
-        <div className="prose prose-sm mt-3 max-h-72 max-w-none overflow-y-auto rounded-xl border border-line p-4 text-ink [&_table]:w-full [&_table]:text-xs [&_td]:border [&_td]:border-line [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-line [&_th]:px-2 [&_th]:py-1 [&_th]:text-left">
-          <ReactMarkdown
-            remarkPlugins={[remarkGfm]}
-            components={{
-              img: () => null,
-              a: ({ children }) => <span>{children}</span>,
-            }}
-          >
-            {answer}
-          </ReactMarkdown>
-        </div>
-      )}
     </Panel>
   )
 }

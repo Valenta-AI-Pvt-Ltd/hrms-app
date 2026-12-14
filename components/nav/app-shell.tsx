@@ -45,7 +45,7 @@ export function AppShell({ children, unread, ...user }: Props) {
   }, [menuOpen])
 
   return (
-    <div className="min-h-screen bg-page">
+    <div className="min-h-screen bg-white">
       <Sidebar {...user} unread={unread} open={menuOpen} onClose={() => setMenuOpen(false)} />
 
       {menuOpen && (
@@ -59,13 +59,14 @@ export function AppShell({ children, unread, ...user }: Props) {
       <Topbar
         orgSlug={user.orgSlug}
         orgName={user.orgName}
+        role={user.role}
         unread={unread}
         menuOpen={menuOpen}
         onMenu={() => setMenuOpen(true)}
       />
 
       <main className="lg:pl-60 pt-14">
-        <div className="px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-7 max-w-7xl">
+        <div className="w-full max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
           {children}
         </div>
       </main>
