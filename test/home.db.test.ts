@@ -158,7 +158,7 @@ describe.skipIf(!enabled)("getHomeData", () => {
     expect(json).not.toContain("99999")
     expect(json).not.toContain("@example.test")
     // emp2 shows as on leave, by name only
-    expect(home.today!.onLeave).toEqual([{ id: people.emp2.emp, name: "emp2 Test", designation: null, inTeam: false, until: expect.any(String) }])
+    expect(home.today!.onLeave).toEqual([{ id: people.emp2.emp, name: "emp2 Test", image: null, designation: null, inTeam: false, until: expect.any(String) }])
     // The only balances are the employee's own (one row per active type), and no leave type
     // appears anywhere else in the payload
     const own = await db.leaveBalance.findMany({ where: { orgId, employeeId: people.emp.emp } })

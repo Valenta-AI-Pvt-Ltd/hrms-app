@@ -64,7 +64,7 @@ export type HomeSnapshot = {
   daysPresentThisMonth: number
 }
 
-export type HomePerson = { id: string; name: string; designation: string | null; inTeam: boolean }
+export type HomePerson = { id: string; name: string; image: string | null; designation: string | null; inTeam: boolean }
 
 export type HomeToday = {
   onLeave: (HomePerson & { until: string })[]
@@ -239,7 +239,7 @@ async function snapshotBlock(c: Ctx): Promise<HomeSnapshot | null> {
 async function todayBlock(c: Ctx): Promise<HomeToday> {
   const { orgId, role, employeeId } = c.actor
   const active: Prisma.EmployeeWhereInput = { orgId, status: { in: [...ACTIVE_STATUSES] } }
-  const person = { id: true, firstName: true, lastName: true, displayName: true, designation: true, managerId: true } as const
+  const person = { id: true, firstName: true, lastName: true, displayName: true, designation: true, managerId: true, user: { select: { image: true } } } as const
 
   const [leaves, people] = await Promise.all([
     // Who is off today: names only, never the leave type or reason
@@ -254,9 +254,10 @@ async function todayBlock(c: Ctx): Promise<HomeToday> {
   ])
 
   const inTeam = (managerId: string | null) => !!employeeId && managerId === employeeId
-  const toPerson = (e: { id: string; firstName: string; lastName: string; displayName: string | null; designation: string | null; managerId: string | null }): HomePerson => ({
+  const toPerson = (e: { id: string; firstName: string; lastName: string; displayName: string | null; designation: string | null; managerId: string | null; user: { image: string | null } }): HomePerson => ({
     id: e.id,
     name: nameOf(e),
+    image: e.user.image,
     designation: e.designation,
     inTeam: inTeam(e.managerId),
   })

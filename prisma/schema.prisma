@@ -273,6 +273,7 @@ model Employee {
   offboarding       OffboardingCase[]    @relation("EmployeeOffboarding")
   onboarding        OnboardingTask[]
   performance       PerformanceReview[]
+  photo             EmployeePhoto?
   reviews2          PerformanceReview2[] @relation("Emp2Reviews")
   timesheets        Timesheet[]
 
@@ -280,6 +281,24 @@ model Employee {
   @@index([orgId, status])
   @@index([managerId])
   @@map("employees")
+}
+
+// A person's profile photo. The pictures live in their own table so that loading people
+// never loads pictures; User.image holds the link that lists use.
+model EmployeePhoto {
+  id         String   @id @default(cuid())
+  orgId      String
+  employeeId String   @unique
+  version    String // changes on every save, and is part of the link, so browsers can cache a photo
+  original   Bytes // the uploaded picture, resized; kept so it can be cropped again
+  cropped    Bytes // the square that is shown
+  crop       Json // { x, y, size }, see lib/photo-crop.ts
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@map("employee_photos")
 }
 
 model LeaveType {

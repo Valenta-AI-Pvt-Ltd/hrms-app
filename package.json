@@ -31,6 +31,7 @@
     "read-excel-file": "^5.8.8",
     "remark-gfm": "^4.0.1",
     "resend": "^6.12.2",
+    "sharp": "^0.35.6",
     "stripe": "^22.1.0",
     "tailwind-merge": "^3.5.0",
     "zod": "^4.4.3",

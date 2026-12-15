@@ -13,6 +13,7 @@ export type GoalRow = {
   dueDate: string | null // YYYY-MM-DD
   status: string
   ownerName: string | null
+  ownerImage: string | null
 }
 
 type GoalRecord = {
@@ -29,7 +30,7 @@ type GoalRecord = {
 const nameOf = (e: { firstName: string; lastName: string; displayName: string | null }) =>
   e.displayName ?? `${e.firstName} ${e.lastName}`.trim()
 
-function toRow(g: GoalRecord, ownerName: string | null = null): GoalRow {
+function toRow(g: GoalRecord, ownerName: string | null = null, ownerImage: string | null = null): GoalRow {
   return {
     id: g.id,
     title: g.title,
@@ -40,6 +41,7 @@ function toRow(g: GoalRecord, ownerName: string | null = null): GoalRow {
     dueDate: g.dueDate ? g.dueDate.toISOString().slice(0, 10) : null,
     status: g.status,
     ownerName,
+    ownerImage,
   }
 }
 
@@ -74,13 +76,13 @@ export async function getTeamGoals(actor: Actor) {
 
   const goals = await unscopedPrisma.goal.findMany({
     where,
-    include: { employee: { select: { firstName: true, lastName: true, displayName: true } } },
+    include: { employee: { select: { firstName: true, lastName: true, displayName: true, user: { select: { image: true } } } } },
     orderBy: { createdAt: "desc" },
     take: 201,
   })
   return {
     show: true,
-    goals: goals.slice(0, 200).map((g) => toRow(g, nameOf(g.employee))),
+    goals: goals.slice(0, 200).map((g) => toRow(g, nameOf(g.employee), g.employee.user.image)),
     capped: goals.length > 200,
   }
 }

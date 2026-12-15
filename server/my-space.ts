@@ -8,7 +8,7 @@ import { parseShift, type Shift } from "@/lib/shift"
 /** How someone's day is going, for the coloured status line under their name. */
 export type DayStatus = "office" | "wfh" | "leave" | "pending" | "off" | "done"
 
-export type SpacePerson = { id: string; code: string; name: string; designation: string | null; status: DayStatus }
+export type SpacePerson = { id: string; code: string; name: string; image: string | null; designation: string | null; status: DayStatus }
 
 export type SpaceDay = {
   date: string
@@ -25,6 +25,7 @@ export type MySpace = {
     id: string
     code: string
     name: string
+    image: string | null
     designation: string | null
     email: string
     phone: string | null
@@ -58,7 +59,7 @@ export async function getMySpace(orgId: string, employeeId: string, timezone: st
   const today = orgToday(timezone)
   const monday = new Date(today.getTime() - ((today.getUTCDay() + 6) % 7) * DAY_MS)
   const sunday = new Date(monday.getTime() + 6 * DAY_MS)
-  const person = { id: true, employeeCode: true, firstName: true, lastName: true, displayName: true, designation: true }
+  const person = { id: true, employeeCode: true, firstName: true, lastName: true, displayName: true, designation: true, user: { select: { image: true } } }
 
   const me = await unscopedPrisma.employee.findFirst({
     where: { id: employeeId, orgId },
@@ -74,7 +75,7 @@ export async function getMySpace(orgId: string, employeeId: string, timezone: st
       joinDate: true,
       aboutMe: true,
       employeeRole: true,
-      user: { select: { email: true } },
+      user: { select: { email: true, image: true } },
       department: { select: { name: true } },
       location: { select: { name: true } },
       manager: { select: person },
@@ -140,6 +141,7 @@ export async function getMySpace(orgId: string, employeeId: string, timezone: st
     id: e.id,
     code: e.employeeCode,
     name: nameOf(e),
+    image: e.user.image,
     designation: e.designation,
     status: statusOf(e.id),
   })
@@ -180,6 +182,7 @@ export async function getMySpace(orgId: string, employeeId: string, timezone: st
       id: me.id,
       code: me.employeeCode,
       name: nameOf(me),
+      image: me.user.image,
       designation: me.designation,
       email: me.user.email,
       phone: me.phone,

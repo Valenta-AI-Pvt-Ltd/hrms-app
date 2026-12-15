@@ -2,15 +2,12 @@ import Link from "next/link"
 import { ChevronRight, LogIn, Cake, PartyPopper, UserPlus, CheckCircle2, Home as HomeIcon, Building2, Coffee } from "lucide-react"
 import type { HomeAttendance, HomeSnapshot, AttentionItem, HomeToday, HomePerson } from "@/server/home"
 import { formatTime, formatDay } from "@/lib/dates"
+import { Avatar } from "@/components/ui/avatar"
 
 // "2026-12-14" (a calendar day) as "14 Dec"
 const day = (iso: string) => formatDay(new Date(`${iso}T00:00:00Z`))
 
 const card = "rounded-xl border border-line bg-white"
-
-function initialsOf(name: string) {
-  return name.split(" ").filter(Boolean).map((p) => p[0]).join("").slice(0, 2).toUpperCase()
-}
 
 /* ---------------- My day: my check-in, hours, days present, leave balances ---------------- */
 
@@ -187,12 +184,7 @@ function CelebrationLine({
       </div>
       <span className="flex -space-x-1.5" aria-hidden>
         {people.slice(0, 3).map((p) => (
-          <span
-            key={p.id}
-            className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-tint text-[10px] font-semibold text-brand ring-2 ring-white"
-          >
-            {initialsOf(p.name)}
-          </span>
+          <Avatar key={p.id} name={p.name} image={p.image} className="h-7 w-7 text-[10px] ring-2 ring-white" />
         ))}
       </span>
       <ChevronRight className="h-4 w-4 flex-shrink-0 text-gray-400 group-hover:text-brand" aria-hidden />

@@ -11,6 +11,7 @@ type Props = {
   plan: string
   userName: string
   userEmail: string
+  userImage: string | null
   role: string
   unread: number
   children: React.ReactNode

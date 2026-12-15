@@ -26,6 +26,7 @@ import {
   UserCog,
   type LucideIcon,
 } from "lucide-react"
+import { Avatar } from "@/components/ui/avatar"
 import { cn } from "@/lib/utils"
 import type { AttentionItem, HomeToday } from "@/server/home"
 import type { MySpace, SpaceDay, SpacePerson } from "@/server/my-space"
@@ -35,7 +36,6 @@ import { STATUS_TEXT } from "./status"
 
 export type { SpaceTab } from "./space-tab-list"
 
-const initialsOf = (n: string) => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()
 const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { ...o, timeZone: "UTC" })
 const hhmm = (h: number) => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`
 
@@ -47,10 +47,9 @@ function PersonRow({ p, base }: { p: SpacePerson; base: string }) {
   const st = STATUS_TEXT[p.status]
   return (
     <Link href={`${base}/people/${p.id}`} className="group flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-page">
-      <span className="relative flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-brand-tint text-xs font-semibold text-brand" aria-hidden>
-        {initialsOf(p.name)}
+      <Avatar name={p.name} image={p.image} className="h-10 w-10 text-xs">
         <span className={cn("absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white", st.dot)} />
-      </span>
+      </Avatar>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm text-ink">
           <span className="text-muted">{p.code} · </span>

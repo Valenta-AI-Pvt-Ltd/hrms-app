@@ -6,6 +6,7 @@ import { useState, useTransition } from "react"
 import {
   Users, Briefcase, CalendarOff, Clock, Check, Cake, PartyPopper, Inbox, ChevronDown, X, SlidersHorizontal,
 } from "lucide-react"
+import { Avatar } from "@/components/ui/avatar"
 import type { DashboardData } from "@/server/employees-dashboard"
 import { approveItem } from "@/server/actions/dashboard"
 import { rejectTimesheet } from "@/server/actions/timesheet-review"
@@ -269,10 +270,6 @@ export function DashboardView({
 
 /* ---------- Approvals inbox ---------- */
 
-function initialsOf(name: string) {
-  return name.split(" ").map((p) => p[0]).join("").slice(0, 2).toUpperCase()
-}
-
 function ApprovalsInbox({
   items,
   orgSlug,
@@ -330,9 +327,7 @@ function ApprovalsInbox({
             return (
               <li key={k} className="py-3">
                 <div className="flex items-center gap-3">
-                  <span className="h-9 w-9 rounded-full bg-page text-ink text-xs font-bold flex items-center justify-center flex-shrink-0">
-                    {initialsOf(a.employeeName)}
-                  </span>
+                  <Avatar name={a.employeeName} image={a.employeeImage} className="h-9 w-9 bg-page text-xs font-bold text-ink" />
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold text-ink truncate">{a.employeeName}</p>
                     <p className="text-xs text-muted truncate">

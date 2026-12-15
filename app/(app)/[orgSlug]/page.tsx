@@ -25,12 +25,9 @@ import {
 } from "@/components/home/my-space"
 import { SPACE_TABS, type SpaceTab } from "@/components/home/space-tab-list"
 import { SpaceTabs } from "@/components/home/space-tabs"
+import { Avatar } from "@/components/ui/avatar"
 
 const HR_ROLES = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
-
-function initials(first: string, last: string) {
-  return `${first.charAt(0)}${last.charAt(0)}`.toUpperCase()
-}
 
 function dateRange(from: Date, to: Date) {
   const a = formatDay(from)
@@ -60,7 +57,7 @@ async function loadOverview(orgId: string, today: Date) {
       select: {
         id: true,
         toDate: true,
-        employee: { select: { firstName: true, lastName: true, designation: true } },
+        employee: { select: { firstName: true, lastName: true, designation: true, user: { select: { image: true } } } },
       },
     }),
     unscopedPrisma.leaveRequest.count({ where: { orgId, status: "PENDING" } }),
@@ -74,7 +71,7 @@ async function loadOverview(orgId: string, today: Date) {
         toDate: true,
         days: true,
         leaveType: { select: { name: true } },
-        employee: { select: { firstName: true, lastName: true } },
+        employee: { select: { firstName: true, lastName: true, user: { select: { image: true } } } },
       },
     }),
     unscopedPrisma.jobPosting.count({ where: { orgId, status: "OPEN" } }),
@@ -193,7 +190,7 @@ export default async function OrgHomePage({
             <div className="-mt-10 space-y-4 pb-1 lg:-mt-[6.5rem] lg:min-h-0 lg:overflow-y-auto lg:pr-1 lg:pt-12 [scrollbar-width:thin]">
               {space ? (
                 <>
-                  <ProfileCard orgSlug={orgSlug} code={space.me.code} name={space.me.name} designation={space.me.designation} today={space.today} />
+                  <ProfileCard orgSlug={orgSlug} code={space.me.code} name={space.me.name} image={space.me.image} designation={space.me.designation} today={space.today} />
                   <ReportingTo manager={space.manager} base={base} />
                   <DepartmentMembers members={space.members} count={space.memberCount} department={space.me.department} departmentId={space.me.departmentId} base={base} />
                 </>
@@ -345,9 +342,7 @@ export default async function OrgHomePage({
                 <ul className="mt-1 divide-y divide-line">
                   {overview.pending.slice(0, 3).map((r) => (
                     <li key={r.id} className="flex items-center gap-3 py-3">
-                      <span className="h-9 w-9 rounded-full bg-brand-tint text-brand text-xs font-bold flex items-center justify-center flex-shrink-0">
-                        {initials(r.employee.firstName, r.employee.lastName)}
-                      </span>
+                      <Avatar name={`${r.employee.firstName} ${r.employee.lastName}`} image={r.employee.user.image} className="h-9 w-9 text-xs font-bold" />
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold text-ink truncate">
                           {r.employee.firstName} {r.employee.lastName}
@@ -381,9 +376,7 @@ export default async function OrgHomePage({
                 <ul className="mt-2 space-y-2.5">
                   {overview.outToday.slice(0, 3).map((r) => (
                     <li key={r.id} className="flex items-center gap-3">
-                      <span className="h-8 w-8 rounded-full bg-page text-ink text-[11px] font-bold flex items-center justify-center flex-shrink-0">
-                        {initials(r.employee.firstName, r.employee.lastName)}
-                      </span>
+                      <Avatar name={`${r.employee.firstName} ${r.employee.lastName}`} image={r.employee.user.image} className="h-8 w-8 bg-page text-[11px] font-bold text-ink" />
                       <span className="min-w-0 flex-1 text-sm text-ink truncate">
                         {r.employee.firstName} {r.employee.lastName}
                       </span>

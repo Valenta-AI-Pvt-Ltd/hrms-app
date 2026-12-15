@@ -10,6 +10,7 @@ import { ExportButton } from "@/components/people/export-button"
 import { LoadMore } from "@/components/people/load-more"
 import { displayName } from "@/components/people/person-card"
 import { requireActor } from "@/lib/access"
+import { Avatar } from "@/components/ui/avatar"
 
 type SP = { q?: string; view?: string; department?: string; location?: string; status?: string; show?: string }
 
@@ -50,9 +51,7 @@ function PersonRow({ p, orgSlug }: { p: PersonCard; orgSlug: string }) {
       >
         <span className="flex min-w-0 flex-1 items-center gap-3">
           <span className="relative flex-shrink-0" title={p.statusLabel}>
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-tint text-xs font-semibold text-brand">
-              {p.initials}
-            </span>
+            <Avatar name={p.name} initials={p.initials} image={p.image} className="h-9 w-9 text-xs" />
             <span className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white ${DOT[p.status] ?? "bg-gray-300"}`} aria-hidden />
           </span>
           <span className="min-w-0">
@@ -147,7 +146,7 @@ function DepartmentBar({
   members,
   orgSlug,
 }: {
-  department: { name: string; head: { id: string; name: string; code: string; initials: string } | null }
+  department: { name: string; head: { id: string; name: string; code: string; initials: string; image: string | null } | null }
   members: number
   orgSlug: string
 }) {
@@ -159,9 +158,7 @@ function DepartmentBar({
       </div>
       {department.head ? (
         <Link href={`/${orgSlug}/people/${department.head.id}`} className="group flex items-center gap-3 min-w-0">
-          <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-brand text-sm font-semibold text-white">
-            {department.head.initials}
-          </span>
+          <Avatar name={department.head.name} initials={department.head.initials} image={department.head.image} className="h-10 w-10 bg-brand text-sm text-white" />
           <span className="min-w-0">
             <span className="block truncate text-sm font-semibold text-ink group-hover:text-brand">
               {displayName(department.head.name)}

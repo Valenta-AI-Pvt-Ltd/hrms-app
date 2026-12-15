@@ -188,6 +188,7 @@ export type PersonCard = {
   code: string
   name: string
   initials: string
+  image: string | null
   designation: string
   department: string
   location: string
@@ -216,7 +217,7 @@ export async function getDirectory(
   const [people, statusOf, depts, locs, exCount, activeCount, dept, perDept] = await Promise.all([
     prisma.employee.findMany({
       where,
-      include: { department: { select: { name: true } }, location: { select: { name: true } } },
+      include: { department: { select: { name: true } }, location: { select: { name: true } }, user: { select: { image: true } } },
       orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
       take: opts.limit ?? 5000,
     }),
@@ -231,7 +232,7 @@ export async function getDirectory(
           where: { orgId: org.id, name: f.department },
           select: {
             name: true,
-            head: { select: { id: true, firstName: true, lastName: true, displayName: true, employeeCode: true, designation: true } },
+            head: { select: { id: true, firstName: true, lastName: true, displayName: true, employeeCode: true, designation: true, user: { select: { image: true } } } },
           },
         })
       : Promise.resolve(null),
@@ -252,6 +253,7 @@ export async function getDirectory(
       code: p.employeeCode,
       name: fullName(p),
       initials: `${p.firstName[0] ?? ""}${p.lastName[0] ?? ""}`.toUpperCase(),
+      image: p.user.image,
       designation: p.designation ?? "No designation",
       department: p.department?.name ?? "No department",
       location: p.location?.name ?? "No location",
@@ -284,6 +286,7 @@ export async function getDirectory(
                 name: fullName(dept.head),
                 code: dept.head.employeeCode,
                 initials: `${dept.head.firstName[0] ?? ""}${dept.head.lastName[0] ?? ""}`.toUpperCase(),
+                image: dept.head.user.image,
               }
             : null,
         }
@@ -302,6 +305,7 @@ export type ApprovalRow = {
   kind: "Leave" | "Timesheet"
   id: string
   employeeName: string
+  employeeImage: string | null
   request: string
   details: string
   safe: boolean
@@ -334,13 +338,13 @@ export async function getApprovalRows(orgSlug: string, viewer: Viewer, type?: st
   const [leaves, sheets] = await Promise.all([
     prisma.leaveRequest.findMany({
       where: { orgId: org.id, status: "PENDING", ...scope },
-      include: { employee: true, leaveType: { select: { name: true } } },
+      include: { employee: { include: { user: { select: { image: true } } } }, leaveType: { select: { name: true } } },
       orderBy: { createdAt: "asc" },
       take: APPROVAL_PAGE_LIMIT,
     }),
     prisma.timesheet.findMany({
       where: { orgId: org.id, status: SUBMITTED, ...scope },
-      include: { employee: true },
+      include: { employee: { include: { user: { select: { image: true } } } } },
       orderBy: { createdAt: "asc" },
       take: APPROVAL_PAGE_LIMIT,
     }),
@@ -362,6 +366,7 @@ export async function getApprovalRows(orgSlug: string, viewer: Viewer, type?: st
       kind: "Timesheet",
       id: t.id,
       employeeName: fullName(t.employee),
+      employeeImage: t.employee.user.image,
       request: `Timesheet, week of ${fmtDay(t.weekStart)}`,
       details: safe
         ? `${t.totalHours} hrs, matches schedule`
@@ -396,6 +401,7 @@ export async function getApprovalRows(orgSlug: string, viewer: Viewer, type?: st
       kind: "Leave",
       id: l.id,
       employeeName: fullName(l.employee),
+      employeeImage: l.employee.user.image,
       request: `${l.leaveType.name}, ${l.days} day${l.days === 1 ? "" : "s"}`,
       details,
       safe,
@@ -443,6 +449,7 @@ export async function getTeamReport(
     }),
     prisma.employee.findMany({
       where: { orgId: org.id, status: "SEPARATED", exitDate: { gte: yearAgo }, ...scope },
+      include: { user: { select: { image: true } } },
       orderBy: { exitDate: "desc" },
     }),
     prisma.department.findMany({ where: { orgId: org.id }, select: { name: true } }),
@@ -476,6 +483,7 @@ export async function getTeamReport(
     alerts,
     exits: exits.slice(0, 5).map((e) => ({
       name: fullName(e),
+      image: e.user.image,
       date: e.exitDate ? fmtDay(e.exitDate) : "-",
       tenure: tenure(e.joinDate, e.exitDate),
     })),
@@ -489,6 +497,7 @@ export async function getTeamReport(
 export type OrgCard = {
   id: string
   name: string
+  image: string | null
   designation: string
   department: string
   location: string
@@ -516,6 +525,7 @@ export async function getOrgChart(
         designation: true, managerId: true,
         department: { select: { name: true } },
         location: { select: { name: true } },
+        user: { select: { image: true } },
       },
     }),
     liveStatus(org.id, today),
@@ -540,6 +550,7 @@ export async function getOrgChart(
     return {
       id: e.id,
       name: fullName(e),
+      image: e.user.image,
       designation: e.designation ?? "No designation",
       department: e.department?.name ?? "",
       location: e.location?.name ?? "",

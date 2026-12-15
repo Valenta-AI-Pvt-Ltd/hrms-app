@@ -2,6 +2,7 @@ import Link from "next/link"
 import { CalendarDays, ChevronRight, Target } from "lucide-react"
 import { goalProgress } from "@/lib/goals"
 import { cn } from "@/lib/utils"
+import { Avatar } from "@/components/ui/avatar"
 import type { GoalRow } from "@/server/goals"
 
 export function formatGoalDate(s: string | null) {
@@ -119,13 +120,10 @@ export function GoalRows({ goals, orgSlug, todayIso }: { goals: GoalRow[]; orgSl
       {goals.map((g) => {
         const pct = goalProgress(g.currentValue, g.targetValue)
         const st = goalState(g, todayIso)
-        const initials = (g.ownerName ?? "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()
         return (
           <li key={g.id}>
             <Link href={`/${orgSlug}/performance/goals/${g.id}`} className="flex items-center gap-3 px-5 py-3 hover:bg-page/60">
-              <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-brand-tint text-xs font-semibold text-brand" aria-hidden>
-                {initials}
-              </span>
+              <Avatar name={g.ownerName ?? "?"} image={g.ownerImage} className="h-9 w-9 text-xs" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium text-ink">{g.title}</span>
                 <span className="block truncate text-xs text-muted">{g.ownerName ?? "Unknown"} · {st.label}</span>

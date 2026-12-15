@@ -14,6 +14,8 @@ import { getOrgSettings } from "@/lib/settings"
 import { orgToday, orgWeekStart } from "@/lib/dates"
 import { balancesFor, entitled } from "@/lib/leave-balances"
 import { AdjustLeave } from "@/components/people/adjust-leave"
+import { PhotoMenu } from "@/components/people/photo-menu"
+import { Avatar } from "@/components/ui/avatar"
 
 const HR_ROLES = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
 function tenure(from: Date | null, today: Date) {
@@ -112,7 +114,7 @@ export default async function EmployeeProfilePage({
   const employee = await unscopedPrisma.employee.findFirst({
     where: { id, orgId: actor.orgId },
     include: {
-      user: { select: { name: true, email: true } },
+      user: { select: { name: true, email: true, image: true } },
       department: { select: { name: true } },
       location: { select: { name: true, city: true } },
       manager: { include: { user: { select: { name: true } } } },
@@ -163,6 +165,7 @@ export default async function EmployeeProfilePage({
 
   const leaveLeft = balancesToShow.reduce((a, b) => a + entitled(b) - b.used, 0)
   const initials = `${employee.firstName[0] ?? ""}${employee.lastName[0] ?? ""}`.toUpperCase()
+  const avatarCls = "h-16 w-16 sm:h-20 sm:w-20 rounded-2xl bg-brand text-white text-xl sm:text-2xl font-bold"
   const fullName = `${employee.firstName} ${employee.lastName}`
   const employmentType = employee.employeeTypeLabel ?? pretty(employee.employmentType)
   const fmtDate = (d: Date | null) => (d ? format(new Date(d), "d MMM yyyy") : null)
@@ -189,9 +192,11 @@ export default async function EmployeeProfilePage({
       {/* Header */}
       <section className="bg-white border border-line rounded-2xl p-5 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
-          <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl bg-brand text-white flex items-center justify-center text-xl sm:text-2xl font-bold flex-shrink-0">
-            {initials}
-          </div>
+          {isSelf ? (
+            <PhotoMenu orgSlug={orgSlug} name={fullName} initials={initials} image={employee.user.image} avatarClassName={avatarCls} />
+          ) : (
+            <Avatar name={fullName} initials={initials} image={employee.user.image} className={avatarCls} />
+          )}
 
           <div className="flex-1 min-w-0">
             <h1 className="text-xl sm:text-2xl font-bold text-ink leading-tight break-words">

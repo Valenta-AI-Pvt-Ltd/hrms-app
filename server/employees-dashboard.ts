@@ -18,7 +18,7 @@ export type DashboardData = {
   onLeaveInMyTeam: number
   yetToCheckIn: number
   asOf: string
-  approvals: { id: string; employeeName: string; kind: "Timesheet" | "Leave"; detail: string }[]
+  approvals: { id: string; employeeName: string; employeeImage: string | null; kind: "Timesheet" | "Leave"; detail: string }[]
   headcountByDepartment: { name: string; count: number }[]
   celebrations: { birthdays: string[]; newHires: string[] }
   departments: string[]
@@ -107,7 +107,7 @@ export async function getEmployeesDashboard(
     canApprove
       ? prisma.leaveRequest.findMany({
           where: { orgId: org.id, status: "PENDING", ...scope },
-          include: { employee: true },
+          include: { employee: { include: { user: { select: { image: true } } } } },
           orderBy: { createdAt: "asc" },
           take: 10,
         })
@@ -115,7 +115,7 @@ export async function getEmployeesDashboard(
     canApprove
       ? prisma.timesheet.findMany({
           where: { orgId: org.id, status: SUBMITTED, ...scope },
-          include: { employee: true },
+          include: { employee: { include: { user: { select: { image: true } } } } },
           orderBy: { createdAt: "asc" },
           take: 10,
         })
@@ -142,10 +142,10 @@ export async function getEmployeesDashboard(
     asOf: formatTime(now, timezone),
     approvals: [
       ...pendingSheets.map((t) => ({
-        id: t.id, employeeName: nameOf(t.employee), kind: "Timesheet" as const, detail: fmt(t.weekStart),
+        id: t.id, employeeName: nameOf(t.employee), employeeImage: t.employee.user.image, kind: "Timesheet" as const, detail: fmt(t.weekStart),
       })),
       ...pendingLeaves.map((l) => ({
-        id: l.id, employeeName: nameOf(l.employee), kind: "Leave" as const,
+        id: l.id, employeeName: nameOf(l.employee), employeeImage: l.employee.user.image, kind: "Leave" as const,
         detail: `${l.days} day${l.days === 1 ? "" : "s"}, ${fmt(l.fromDate)}`,
       })),
     ],

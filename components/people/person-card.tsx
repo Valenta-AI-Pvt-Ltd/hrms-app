@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { Building2, MapPin, Hash, ArrowUpRight } from "lucide-react"
+import { Avatar } from "@/components/ui/avatar"
 import type { PersonCard as Person } from "@/server/employees-people"
 
 // Status badge colours: green = in, amber = on leave, red = not checked in yet, grey = off or left
@@ -35,9 +36,7 @@ export function PersonTile({ person, orgSlug }: { person: Person; orgSlug: strin
       </span>
 
       <div className="mt-4 flex flex-col items-center text-center">
-        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-brand-tint text-lg font-semibold text-brand ring-4 ring-white shadow-sm">
-          {person.initials}
-        </span>
+        <Avatar name={person.name} initials={person.initials} image={person.image} className="h-16 w-16 text-lg ring-4 ring-white shadow-sm" />
         <h3 className="mt-3 w-full truncate text-[15px] font-semibold text-ink">
           {/* The whole card is clickable through this link */}
           <Link href={href} className="after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none">

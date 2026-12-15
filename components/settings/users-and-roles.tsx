@@ -4,10 +4,12 @@ import { useMemo, useState, useTransition } from "react"
 import { changeRole, setUserActive, cancelInvite } from "@/server/actions/users"
 import { createInvite } from "@/server/actions/invites"
 import { cn } from "@/lib/utils"
+import { Avatar } from "@/components/ui/avatar"
 
 export type UserRow = {
   id: string
   name: string
+  image: string | null
   email: string
   designation: string | null
   role: string
@@ -105,7 +107,6 @@ export function UsersAndRoles({ orgSlug, actorRole, users, invites, seatsUsed, m
     ready: users.filter((u) => u.signIn === "ready").length,
     admins: users.filter((u) => u.role === "SUPER_ADMIN" || u.role === "HR_ADMIN").length,
   }
-  const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()
   const field = "h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
 
   return (
@@ -175,9 +176,7 @@ export function UsersAndRoles({ orgSlug, actorRole, users, invites, seatsUsed, m
                     <tr key={u.id} className={cn("hover:bg-page/50", !u.isActive && "bg-page/60")}>
                       <td className="px-5 py-3">
                         <span className="flex items-center gap-3">
-                          <span className={cn("flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-xs font-semibold", u.isActive ? "bg-brand-tint text-brand" : "bg-page text-gray-400")} aria-hidden>
-                            {initials(u.name)}
-                          </span>
+                          <Avatar name={u.name} image={u.image} className={cn("h-9 w-9 text-xs", !u.isActive && "bg-page text-gray-400")} />
                           <span className="min-w-0">
                             <span className={cn("block truncate font-medium", u.isActive ? "text-ink" : "text-gray-400")}>
                               {u.name}

@@ -4,10 +4,8 @@ import { useState, useTransition } from "react"
 import { CalendarOff, Clock, CheckCircle2, AlertTriangle, Check, X } from "lucide-react"
 import { approveMany } from "@/server/actions/dashboard"
 import { rejectTimesheet } from "@/server/actions/timesheet-review"
+import { Avatar } from "@/components/ui/avatar"
 import type { ApprovalRow } from "@/server/employees-people"
-
-const initialsOf = (name: string) =>
-  name.split(" ").filter(Boolean).map((p) => p[0]).join("").slice(0, 2).toUpperCase()
 
 export function ApprovalsTable({ rows, orgSlug }: { rows: ApprovalRow[]; orgSlug: string }) {
   const keyOf = (r: ApprovalRow) => r.kind + ":" + r.id
@@ -106,9 +104,7 @@ export function ApprovalsTable({ rows, orgSlug }: { rows: ApprovalRow[]; orgSlug
                 <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center">
                   <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
                     <input type="checkbox" checked={on} onChange={() => toggle(k)} className="h-4 w-4 flex-shrink-0" />
-                    <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-brand-tint text-[13px] font-semibold text-brand">
-                      {initialsOf(r.employeeName)}
-                    </span>
+                    <Avatar name={r.employeeName} image={r.employeeImage} className="h-10 w-10 text-[13px]" />
                     <span className="min-w-0">
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="truncate text-sm font-semibold text-ink">{r.employeeName}</span>

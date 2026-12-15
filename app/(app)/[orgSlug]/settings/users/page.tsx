@@ -19,6 +19,7 @@ export default async function UsersPage({ params }: { params: Promise<{ orgSlug:
         id: true,
         email: true,
         name: true,
+        image: true,
         role: true,
         isActive: true,
         passwordHash: true, // only turned into a yes/no below, never sent to the browser
@@ -43,6 +44,7 @@ export default async function UsersPage({ params }: { params: Promise<{ orgSlug:
         [u.employee?.firstName, u.employee?.lastName].filter(Boolean).join(" ") ||
         u.name ||
         u.email,
+      image: u.image,
       email: u.email,
       designation: u.employee?.designation ?? null,
       role: u.role,

@@ -37,6 +37,8 @@ export const AUDIT_ACTIONS = {
   employeeOffboarded: "employee.offboarded",
   employeeRehired: "employee.rehired",
   myDetailsUpdated: "my_details.updated",
+  photoUpdated: "photo.updated",
+  photoRemoved: "photo.removed",
 
   announcementCreated: "announcement.created",
   announcementUpdated: "announcement.updated",

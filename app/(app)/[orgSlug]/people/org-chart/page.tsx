@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth"
 import { getOrgChart, type OrgCard } from "@/server/employees-people"
 import { displayName } from "@/components/people/person-card"
 import { OrgTeam, type TeamMember } from "@/components/people/org-team"
+import { Avatar } from "@/components/ui/avatar"
 
 // Status dot on the avatar: green = in, amber = on leave, red = not checked in yet, grey = off
 const DOT: Record<string, string> = {
@@ -16,15 +17,12 @@ const DOT: Record<string, string> = {
   exited: "bg-gray-300",
 }
 
-const initialsOf = (name: string) =>
-  displayName(name).split(" ").filter(Boolean).map((p) => p[0]).join("").slice(0, 2).toUpperCase()
-
-function Avatar({ p, size }: { p: OrgCard; size: "sm" | "md" | "lg" }) {
+function PersonAvatar({ p, size }: { p: OrgCard; size: "sm" | "md" | "lg" }) {
   const box = size === "lg" ? "h-20 w-20 text-2xl" : size === "md" ? "h-11 w-11 text-sm" : "h-7 w-7 text-[11px]"
   const dot = size === "lg" ? "h-4 w-4 ring-[3px]" : size === "md" ? "h-3 w-3 ring-2" : "h-2.5 w-2.5 ring-2"
   return (
     <span className="relative flex-shrink-0" title={p.statusLabel}>
-      <span className={`flex ${box} items-center justify-center rounded-full bg-brand-tint font-semibold text-brand`}>{initialsOf(p.name)}</span>
+      <Avatar name={p.name} image={p.image} className={box} />
       <span className={`absolute bottom-0 right-0 rounded-full ring-white ${dot} ${DOT[p.status] ?? "bg-gray-300"}`} aria-hidden />
     </span>
   )
@@ -40,7 +38,7 @@ function ManagerCard({ p, href }: { p: OrgCard; href: string }) {
       href={href}
       className="group mx-auto flex w-full max-w-xl items-center gap-3 rounded-xl border border-line bg-white px-4 py-3 hover:border-brand/50 hover:shadow-sm transition"
     >
-      <Avatar p={p} size="md" />
+      <PersonAvatar p={p} size="md" />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-semibold text-ink group-hover:text-brand">{displayName(p.name)}</span>
         <span className="block truncate text-xs text-muted">{p.designation}</span>
@@ -141,7 +139,7 @@ export default async function OrgChartPage({
                           on ? "border-brand bg-brand-tint font-semibold text-brand" : "border-line bg-white text-ink hover:border-brand/50"
                         }`}
                       >
-                        <Avatar p={p} size="sm" />
+                        <PersonAvatar p={p} size="sm" />
                         {displayName(p.name)}
                         {p.size > 0 && <span className="text-xs font-normal text-muted tabular-nums">{p.size}</span>}
                       </Link>
@@ -157,7 +155,7 @@ export default async function OrgChartPage({
         {/* The person in focus */}
         <article className="mx-auto w-full max-w-xl rounded-2xl border border-brand/40 bg-white p-5 shadow-[0_8px_24px_rgba(10,39,53,0.08)]">
           <div className="flex items-center gap-4">
-            <Avatar p={focus} size="lg" />
+            <PersonAvatar p={focus} size="lg" />
             <div className="min-w-0 flex-1">
               <h2 className="truncate text-lg font-semibold text-ink">{displayName(focus.name)}</h2>
               <p className="truncate text-sm text-ink">{focus.designation}</p>
@@ -204,7 +202,7 @@ export default async function OrgChartPage({
                   href={`${base}?root=${r.id}&path=top`}
                   className="inline-flex items-center gap-2 rounded-full border border-line bg-white py-1 pl-1 pr-3 text-sm text-ink hover:border-brand/50"
                 >
-                  <Avatar p={r} size="sm" />
+                  <PersonAvatar p={r} size="sm" />
                   {displayName(r.name)}
                   {r.size > 0 && <span className="text-xs text-muted tabular-nums">{r.size}</span>}
                 </Link>

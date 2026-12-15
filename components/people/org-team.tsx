@@ -3,6 +3,7 @@
 import { useState } from "react"
 import Link from "next/link"
 import { ChevronDown, Users } from "lucide-react"
+import { Avatar } from "@/components/ui/avatar"
 import type { OrgCard } from "@/server/employees-people"
 
 // Status dot on the avatar: green = in, amber = on leave, red = not checked in yet, grey = off
@@ -18,16 +19,14 @@ const DOT: Record<string, string> = {
 function niceName(name: string) {
   return name === name.toUpperCase() ? name.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : name
 }
-const initialsOf = (name: string) =>
-  niceName(name).split(" ").filter(Boolean).map((p) => p[0]).join("").slice(0, 2).toUpperCase()
 
 export type TeamMember = OrgCard & { href: string; reports: (OrgCard & { href: string })[] }
 
-function Avatar({ p, size = "md" }: { p: OrgCard; size?: "md" | "sm" }) {
+function PersonAvatar({ p, size = "md" }: { p: OrgCard; size?: "md" | "sm" }) {
   const box = size === "md" ? "h-11 w-11 text-sm" : "h-9 w-9 text-xs"
   return (
     <span className="relative flex-shrink-0" title={p.statusLabel}>
-      <span className={`flex ${box} items-center justify-center rounded-full bg-brand-tint font-semibold text-brand`}>{initialsOf(p.name)}</span>
+      <Avatar name={p.name} image={p.image} className={box} />
       <span className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white ${DOT[p.status] ?? "bg-gray-300"}`} aria-hidden />
     </span>
   )
@@ -98,7 +97,7 @@ export function OrgTeam({ focusName, members }: { focusName: string; members: Te
                 <article key={m.id} className="mb-4 break-inside-avoid overflow-hidden rounded-xl border border-line bg-white">
                   <div className="flex items-center gap-2 pr-2">
                     <Link href={m.href} className="group flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5 hover:bg-page/60">
-                      <Avatar p={m} />
+                      <PersonAvatar p={m} />
                       <Meta p={m} />
                     </Link>
                     {m.reports.length > 0 && (
@@ -121,7 +120,7 @@ export function OrgTeam({ focusName, members }: { focusName: string; members: Te
                       {m.reports.map((r) => (
                         <li key={r.id}>
                           <Link href={r.href} className="group flex items-center gap-3 px-4 py-2.5 hover:bg-white">
-                            <Avatar p={r} size="sm" />
+                            <PersonAvatar p={r} size="sm" />
                             <Meta p={r} />
                             {r.size > 0 && (
                               <span className="inline-flex flex-shrink-0 items-center gap-1 text-xs text-muted">

@@ -5,6 +5,7 @@ import {
 } from "lucide-react"
 import { auth } from "@/lib/auth"
 import { getTeamReport } from "@/server/employees-people"
+import { Avatar } from "@/components/ui/avatar"
 import { FilterBar } from "@/components/people/dashboard"
 import { ExportButton } from "@/components/people/export-button"
 
@@ -21,7 +22,6 @@ function CardHead({ icon: Icon, title, aside }: { icon: React.ComponentType<{ cl
 }
 
 const pct = (n: number, total: number) => (total > 0 ? Math.round((n / total) * 100) : 0)
-const initialsOf = (name: string) => name.split(" ").filter(Boolean).map((p) => p[0]).join("").slice(0, 2).toUpperCase()
 
 // Planned reports, shown as tiles until they exist
 const MORE_REPORTS = [
@@ -197,9 +197,7 @@ export default async function ReportsPage({
             <ul className="divide-y divide-line border-t border-line">
               {r.exits.map((e) => (
                 <li key={e.name + e.date} className="flex items-center gap-3 px-5 py-3">
-                  <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-page text-xs font-semibold text-ink">
-                    {initialsOf(e.name)}
-                  </span>
+                  <Avatar name={e.name} image={e.image} className="h-9 w-9 bg-page text-xs text-ink" />
                   <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{e.name}</span>
                   <span className="text-right text-xs text-muted">
                     <span className="block">Left {e.date}</span>

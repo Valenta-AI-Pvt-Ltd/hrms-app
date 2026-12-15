@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { Building2, Home, LogOut } from "lucide-react"
 import { checkIn, checkOut } from "@/server/actions/attendance"
 import { useNow } from "@/components/attendance/attendance-time"
+import { PhotoMenu } from "@/components/people/photo-menu"
 import { cn } from "@/lib/utils"
 import type { DayStatus } from "@/server/my-space"
 import { STATUS_TEXT } from "./status"
@@ -13,14 +14,13 @@ type Props = {
   orgSlug: string
   code: string
   name: string
+  image: string | null
   designation: string | null
   today: { checkIn: string | null; checkOut: string | null; status: DayStatus }
 }
 
-const initialsOf = (n: string) => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()
-
 /** Big avatar, today's status, a live timer and the check-in or check-out button. */
-export function ProfileCard({ orgSlug, code, name, designation, today }: Props) {
+export function ProfileCard({ orgSlug, code, name, image, designation, today }: Props) {
   const router = useRouter()
   const now = useNow(1000)
   const [pending, start] = useTransition()
@@ -45,10 +45,11 @@ export function ProfileCard({ orgSlug, code, name, designation, today }: Props) 
 
   return (
     <section aria-label="You" className="rounded-xl border border-line bg-white px-5 pb-5 pt-0 text-center shadow-sm">
-      <span className="relative mx-auto -mt-12 flex h-24 w-24 items-center justify-center rounded-2xl bg-brand-tint text-2xl font-semibold text-brand ring-4 ring-white shadow-sm" aria-hidden>
-        {initialsOf(name)}
-        <span className={cn("absolute -bottom-1 -right-1 h-5 w-5 rounded-full ring-4 ring-white", st.dot)} />
-      </span>
+      <div className="-mt-12">
+        <PhotoMenu orgSlug={orgSlug} name={name} image={image} align="center" avatarClassName="h-24 w-24 text-2xl ring-4 ring-white shadow-sm">
+          <span className={cn("absolute -bottom-1 -right-1 h-5 w-5 rounded-full ring-4 ring-white", st.dot)} />
+        </PhotoMenu>
+      </div>
       <p className="mt-3 text-base font-semibold text-ink">
         <span className="font-normal text-muted">{code} · </span>
         {name}

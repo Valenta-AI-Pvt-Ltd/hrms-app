@@ -5,18 +5,16 @@ import { requireActor } from "@/lib/access"
 import { getHomeData } from "@/server/home"
 import { getOrgSettings } from "@/lib/settings"
 import { formatDay, isoDay, orgToday, DAY_MS } from "@/lib/dates"
+import { Avatar } from "@/components/ui/avatar"
 
 // "2026-12-14" (a calendar day) as a Date at midnight UTC
 const asDate = (iso: string) => new Date(`${iso}T00:00:00Z`)
-
-function initialsOf(name: string) {
-  return name.split(" ").filter(Boolean).map((p) => p[0]).join("").slice(0, 2).toUpperCase()
-}
 
 type Event = {
   key: string
   id: string
   name: string
+  image: string | null
   designation: string | null
   kind: "birthday" | "anniversary"
   years?: number
@@ -44,10 +42,10 @@ export default async function CelebrationsPage({ params }: { params: Promise<{ o
   // Birthdays and anniversaries together, grouped by day, earliest first
   const byDay = new Map<string, Event[]>()
   for (const b of birthdays) {
-    ;(byDay.get(b.on) ?? byDay.set(b.on, []).get(b.on)!).push({ key: `b-${b.id}`, id: b.id, name: b.name, designation: b.designation, kind: "birthday" })
+    ;(byDay.get(b.on) ?? byDay.set(b.on, []).get(b.on)!).push({ key: `b-${b.id}`, id: b.id, name: b.name, image: b.image, designation: b.designation, kind: "birthday" })
   }
   for (const a of anniversaries) {
-    ;(byDay.get(a.on) ?? byDay.set(a.on, []).get(a.on)!).push({ key: `a-${a.id}`, id: a.id, name: a.name, designation: a.designation, kind: "anniversary", years: a.years })
+    ;(byDay.get(a.on) ?? byDay.set(a.on, []).get(a.on)!).push({ key: `a-${a.id}`, id: a.id, name: a.name, image: a.image, designation: a.designation, kind: "anniversary", years: a.years })
   }
   const days = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b))
 
@@ -124,9 +122,7 @@ export default async function CelebrationsPage({ params }: { params: Promise<{ o
                               href={`${base}/people/${e.id}`}
                               className="group flex items-center gap-3 rounded-lg border border-line px-3 py-2 hover:border-brand/40 hover:bg-brand-tint/30 transition-colors"
                             >
-                              <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-brand-tint text-xs font-semibold text-brand">
-                                {initialsOf(e.name)}
-                              </span>
+                              <Avatar name={e.name} image={e.image} className="h-9 w-9 text-xs" />
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-sm font-semibold text-ink group-hover:text-brand">{e.name}</span>
                                 {e.designation && <span className="block truncate text-xs text-muted">{e.designation}</span>}
@@ -169,9 +165,7 @@ export default async function CelebrationsPage({ params }: { params: Promise<{ o
               {newJoiners.map((p) => (
                 <li key={p.id}>
                   <Link href={`${base}/people/${p.id}`} className="group flex items-center gap-3 px-5 py-3 hover:bg-brand-tint/30">
-                    <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-brand-tint text-xs font-semibold text-brand">
-                      {initialsOf(p.name)}
-                    </span>
+                    <Avatar name={p.name} image={p.image} className="h-9 w-9 text-xs" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-semibold text-ink group-hover:text-brand">{p.name}</span>
                       {p.designation && <span className="block truncate text-xs text-muted">{p.designation}</span>}
