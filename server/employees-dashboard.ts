@@ -4,7 +4,9 @@ import { recentJoiners, upcomingBirthdays } from "@/lib/celebrations"
 import { requireActor } from "@/lib/access"
 import type { Prisma } from "@prisma/client"
 import { getOrgSettings } from "@/lib/settings"
-import { formatDay, formatTime, orgMonthStart, orgToday } from "@/lib/dates"
+import { SHORT_DATE } from "@/lib/display"
+import { getDisplay } from "@/lib/preferences"
+import { orgMonthStart, orgToday } from "@/lib/dates"
 
 const WFH_STATUS = "wfh"
 const SUBMITTED = "submitted"
@@ -129,7 +131,8 @@ export async function getEmployeesDashboard(
     prisma.location.findMany({ where: { orgId: org.id }, select: { name: true } }),
   ])
 
-  const fmt = formatDay
+  const show = await getDisplay()
+  const fmt = (d: Date) => show.day(d, SHORT_DATE)
 
   return {
     headcount,
@@ -139,7 +142,7 @@ export async function getEmployeesDashboard(
     onLeave,
     onLeaveInMyTeam: onLeaveTeam,
     yetToCheckIn,
-    asOf: formatTime(now, timezone),
+    asOf: show.time(now),
     approvals: [
       ...pendingSheets.map((t) => ({
         id: t.id, employeeName: nameOf(t.employee), employeeImage: t.employee.user.image, kind: "Timesheet" as const, detail: fmt(t.weekStart),

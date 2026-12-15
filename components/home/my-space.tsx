@@ -1,9 +1,12 @@
+import { getDisplay } from "@/lib/preferences"
 import Link from "next/link"
 import {
   ArrowRight,
   Briefcase,
   Building2,
   CalendarCheck,
+  ClipboardCheck,
+  UserRoundPen,
   CalendarClock,
   CalendarDays,
   CheckCircle2,
@@ -36,7 +39,6 @@ import { STATUS_TEXT } from "./status"
 
 export type { SpaceTab } from "./space-tab-list"
 
-const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { ...o, timeZone: "UTC" })
 const hhmm = (h: number) => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`
 
 const card = "rounded-xl border border-line bg-white"
@@ -105,6 +107,8 @@ const ATTENTION_ICON: Record<string, LucideIcon> = {
   timesheet_sent_back: Sheet,
   ticket_updates: Inbox,
   leave_approvals: CalendarCheck,
+  profile_approvals: UserRoundPen,
+  form_approvals: ClipboardCheck,
   timesheet_approvals: FileClock,
   stale_invites: Mail,
   no_manager: UserCog,
@@ -132,7 +136,7 @@ const DAY_WORD: Record<SpaceDay["kind"], { word: (d: SpaceDay) => string; cls: s
   future: { word: () => "", cls: "text-muted", dot: "bg-gray-300" },
 }
 
-export function ActivitiesTab({
+export async function ActivitiesTab({
   greeting,
   name,
   orgName,
@@ -151,6 +155,7 @@ export function ActivitiesTab({
   today: HomeToday | null
   base: string
 }) {
+  const show = await getDisplay()
   const SkyIcon = hour < 17 ? Sun : hour < 20 ? Sunset : Moon
   const week = space?.week ?? []
   const shift = space?.shift
@@ -204,7 +209,7 @@ export function ActivitiesTab({
                 <p className="truncate text-[15px] font-semibold text-ink">{c.title}</p>
                 <p className="text-sm text-muted">
                   {pct > 0 ? "Pick up where you left off" : "Begin the course you have been enrolled in"}
-                  {c.due && <> · due {fmt(c.due, { day: "2-digit", month: "short" })}</>}
+                  {c.due && <> · due {show.day(c.due, { day: "2-digit", month: "short" })}</>}
                 </p>
               </div>
               <div>
@@ -231,7 +236,7 @@ export function ActivitiesTab({
         <Activity icon={CalendarClock}>
           <p className="text-[15px] font-semibold text-ink">Work schedule</p>
           <p className="text-sm text-muted">
-            {fmt(week[0].date, { day: "2-digit", month: "short", year: "numeric" })} – {fmt(week[6].date, { day: "2-digit", month: "short", year: "numeric" })}
+            {show.day(week[0].date, { day: "2-digit", month: "short", year: "numeric" })} – {show.day(week[6].date, { day: "2-digit", month: "short", year: "numeric" })}
           </p>
 
           <div className="mt-4 overflow-x-auto">
@@ -249,7 +254,7 @@ export function ActivitiesTab({
                     <li key={d.date} className="relative pr-2">
                       <span className={cn("relative block h-[11px] w-[11px] rounded-full ring-4 ring-white", isToday ? "bg-brand" : w.dot)} aria-hidden />
                       <p className="mt-3 text-sm text-muted">
-                        {fmt(d.date, { weekday: "short" })}{" "}
+                        {show.day(d.date, { weekday: "short" })}{" "}
                         <span className={cn("ml-0.5 inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1 text-sm font-semibold tabular-nums", isToday ? "bg-brand text-white" : "text-ink")}>
                           {Number(d.date.slice(8))}
                         </span>
@@ -280,7 +285,7 @@ export function ActivitiesTab({
                   {h.name}
                   {h.optional && <span className="ml-1.5 rounded bg-page px-1.5 py-0.5 text-[10px] font-semibold text-muted">Optional</span>}
                 </p>
-                <p className="text-xs text-muted">{fmt(h.date, { day: "2-digit", month: "short", year: "numeric" })}, {fmt(h.date, { weekday: "long" })}</p>
+                <p className="text-xs text-muted">{show.day(h.date, { day: "2-digit", month: "short", year: "numeric" })}, {show.day(h.date, { weekday: "long" })}</p>
               </li>
             ))}
           </ul>
@@ -293,7 +298,7 @@ export function ActivitiesTab({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-[15px] font-semibold text-ink">Submit your timesheet</p>
-              <p className="text-sm text-muted">Week of {fmt(week[0].date, { day: "2-digit", month: "short", year: "numeric" })}</p>
+              <p className="text-sm text-muted">Week of {show.day(week[0].date, { day: "2-digit", month: "short", year: "numeric" })}</p>
             </div>
             <div className="flex items-center gap-6">
               <div>
@@ -324,7 +329,8 @@ export function ActivitiesTab({
 
 /* ---------------- Profile ---------------- */
 
-export function ProfileTab({ me, shift, base }: { me: MySpace["me"]; shift: MySpace["shift"]; base: string }) {
+export async function ProfileTab({ me, shift, base }: { me: MySpace["me"]; shift: MySpace["shift"]; base: string }) {
+  const show = await getDisplay()
   const rows: { icon: LucideIcon; label: string; value: string | null }[] = [
     { icon: MapPin, label: "Location", value: me.location },
     { icon: Network, label: "Department", value: me.department },
@@ -334,7 +340,7 @@ export function ProfileTab({ me, shift, base }: { me: MySpace["me"]; shift: MySp
     { icon: Mail, label: "Email", value: me.email },
     { icon: Smartphone, label: "Phone", value: me.phone },
     { icon: Globe2, label: "Personal email", value: me.personalEmail },
-    { icon: CalendarDays, label: "Joined", value: me.joinDate ? fmt(me.joinDate, { day: "2-digit", month: "short", year: "numeric" }) : null },
+    { icon: CalendarDays, label: "Joined", value: me.joinDate ? show.day(me.joinDate, { day: "2-digit", month: "short", year: "numeric" }) : null },
   ].filter((r) => r.value)
 
   return (
@@ -417,8 +423,9 @@ export function LeaveTab({ balances, base }: { balances: MySpace["balances"]; ba
 
 /* ---------------- Attendance ---------------- */
 
-export function AttendanceTab({ week, shift, base }: { week: SpaceDay[]; shift: MySpace["shift"]; base: string }) {
-  const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : null)
+export async function AttendanceTab({ week, shift, base }: { week: SpaceDay[]; shift: MySpace["shift"]; base: string }) {
+  const show = await getDisplay()
+  const time = (iso: string | null) => (iso ? show.time(iso) : null)
   return (
     <section aria-labelledby="wk-heading" className={cn(card, "overflow-hidden")}>
       <div className="flex items-center justify-between border-b border-line bg-page/60 px-5 py-3">
@@ -433,7 +440,7 @@ export function AttendanceTab({ week, shift, base }: { week: SpaceDay[]; shift: 
           return (
             <li key={d.date} className={cn("grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-3 px-5 py-3 sm:grid-cols-[4.5rem_14rem_minmax(0,1fr)]", d.kind === "off" && "bg-page/60", isToday && "bg-brand-tint/40")}>
               <div className="text-center">
-                <p className="text-xs text-muted">{fmt(d.date, { weekday: "short" })}</p>
+                <p className="text-xs text-muted">{show.day(d.date, { weekday: "short" })}</p>
                 <p className={cn("mx-auto mt-0.5 flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold tabular-nums", isToday ? "bg-brand text-white" : "text-ink")}>{Number(d.date.slice(8))}</p>
               </div>
               <div className="hidden rounded-lg border-l-[3px] border-brand bg-page px-3 py-2 sm:block">

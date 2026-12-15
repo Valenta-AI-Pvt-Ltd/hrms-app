@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { Camera, Crop as CropIcon, ImageUp, Trash2 } from "lucide-react"
+import { Camera, Crop as CropIcon, Pencil, Trash2, X } from "lucide-react"
 import { cropMyPhoto, getMyCrop, removeMyPhoto, uploadMyPhoto, type PhotoResult } from "@/server/actions/photo"
 import { PhotoCropDialog } from "@/components/people/photo-crop-dialog"
 import { shrinkPhoto } from "@/components/people/photo-shrink"
@@ -14,9 +14,10 @@ const FAILED = "Could not reach the server. Check your connection and try again.
 // What the crop window is working on: a file just chosen, or the photo already saved
 type Editing = { src: string; blob: Blob } | { src: string; version: string; crop: Crop }
 
-/** My own photo. Clicking it offers Change Image, Crop Profile Photo and Remove photo. */
+/** My own photo. Clicking it opens it large, with Change Image, Crop Profile Photo and Remove photo. */
 export function PhotoMenu({
   orgSlug,
+  code,
   name,
   initials,
   image,
@@ -25,6 +26,7 @@ export function PhotoMenu({
   children,
 }: {
   orgSlug: string
+  code: string // employee ID, shown in front of the name
   name: string
   initials?: string
   image: string | null
@@ -37,25 +39,19 @@ export function PhotoMenu({
   const [busy, setBusy] = useState("")
   const [error, setError] = useState("")
   const [editing, setEditing] = useState<Editing | null>(null)
-  const wrapRef = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
+  // The browser's own modal: keeps focus inside, and closes with Escape
   useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return
-      setOpen(false)
-      buttonRef.current?.focus()
-    }
-    document.addEventListener("mousedown", onDown)
-    document.addEventListener("keydown", onKey)
+    const d = dialogRef.current
+    if (!open || !d) return
+    const button = buttonRef.current
+    d.showModal()
     return () => {
-      document.removeEventListener("mousedown", onDown)
-      document.removeEventListener("keydown", onKey)
+      d.close()
+      button?.focus() // the window is already gone from the page, so the browser does not do this itself
     }
   }, [open])
 
@@ -69,10 +65,10 @@ export function PhotoMenu({
     }
   }, [editing])
 
-  function toggle() {
+  function show() {
     setError("")
     setConfirming(false)
-    setOpen((v) => !v)
+    setOpen(true)
   }
 
   async function choose(file: File | undefined) {
@@ -133,19 +129,18 @@ export function PhotoMenu({
       return
     }
     setOpen(false)
-    buttonRef.current?.focus()
   }
 
-  const item =
-    "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-ink hover:bg-page disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+  const action =
+    "inline-flex h-10 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-brand bg-white px-3 text-sm font-semibold text-brand hover:bg-brand-tint disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-white"
 
   return (
-    <div ref={wrapRef} className={cn("relative w-fit flex-shrink-0", align === "center" && "mx-auto")}>
+    <div className={cn("relative w-fit flex-shrink-0", align === "center" && "mx-auto")}>
       <button
         ref={buttonRef}
         type="button"
-        onClick={toggle}
-        aria-expanded={open}
+        onClick={show}
+        aria-haspopup="dialog"
         aria-label={image ? "Change your profile photo" : "Add a profile photo"}
         className="group relative block rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
       >
@@ -157,62 +152,77 @@ export function PhotoMenu({
         </Avatar>
       </button>
 
-      <input
-        ref={fileRef}
-        type="file"
-        accept={PHOTO_TYPES.join(",")}
-        hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0]
-          e.target.value = "" // so the same file can be chosen again
-          void choose(file)
-        }}
-      />
-
       {open && (
-        <div
-          className={cn(
-            "absolute top-full z-30 mt-2 w-60 rounded-xl border border-line bg-white p-1.5 text-left shadow-xl",
-            align === "center" ? "left-1/2 -translate-x-1/2" : "left-0"
-          )}
+        <dialog
+          ref={dialogRef}
+          aria-label="Profile photo"
+          onCancel={(e) => {
+            e.preventDefault()
+            if (!busy) setOpen(false)
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) setOpen(false) // a click outside the window
+          }}
+          className="m-auto w-[calc(100vw-2rem)] max-w-md rounded-2xl bg-white text-center text-ink shadow-xl backdrop:bg-ink/40"
         >
-          {confirming ? (
-            <div className="p-2">
-              <p className="text-sm text-ink">Remove your photo? Your initials will show instead.</p>
-              <div className="mt-3 flex gap-2">
-                <button type="button" autoFocus disabled={!!busy} onClick={() => setConfirming(false)} className="h-9 flex-1 rounded-lg border border-gray-300 text-sm font-semibold text-ink hover:bg-page disabled:opacity-60">
-                  Keep
-                </button>
-                <button type="button" disabled={!!busy} onClick={remove} className="h-9 flex-1 rounded-lg bg-red-600 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60">
-                  Remove
-                </button>
-              </div>
+          <div className="p-5">
+            <div className="flex justify-end">
+              <button type="button" disabled={!!busy} onClick={() => setOpen(false)} aria-label="Close" className="flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-page disabled:opacity-60">
+                <X className="h-5 w-5" aria-hidden />
+              </button>
             </div>
-          ) : (
-            <ul aria-label="Profile photo">
-              <li>
-                <button type="button" autoFocus disabled={!!busy} onClick={() => fileRef.current?.click()} className={item}>
-                  <ImageUp className="h-[18px] w-[18px] text-muted" aria-hidden /> Change Image
-                </button>
-              </li>
-              <li>
-                <button type="button" disabled={!!busy || !image} onClick={openCrop} className={item}>
-                  <CropIcon className="h-[18px] w-[18px] text-muted" aria-hidden /> Crop Profile Photo
-                </button>
-              </li>
-              {image && (
-                <li>
-                  <button type="button" disabled={!!busy} onClick={() => setConfirming(true)} className={cn(item, "text-red-700")}>
-                    <Trash2 className="h-[18px] w-[18px]" aria-hidden /> Remove photo
+            <Avatar name={name} initials={initials} image={image} className="mx-auto h-64 w-64 rounded-2xl text-6xl" />
+            <p className="mt-4 break-words text-base">
+              <span className="text-muted">{code} - </span>
+              <span className="font-semibold">{name}</span>
+            </p>
+
+            <input
+              ref={fileRef}
+              type="file"
+              accept={PHOTO_TYPES.join(",")}
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = "" // so the same file can be chosen again
+                void choose(file)
+              }}
+            />
+
+            {confirming ? (
+              <div className="mt-4">
+                <p className="text-sm">Remove your photo? Your initials will show instead.</p>
+                <div className="mt-3 flex gap-2">
+                  <button type="button" autoFocus disabled={!!busy} onClick={() => setConfirming(false)} className="h-10 flex-1 rounded-lg border border-gray-300 text-sm font-semibold hover:bg-page disabled:opacity-60">
+                    Keep
                   </button>
-                </li>
-              )}
-            </ul>
-          )}
-          {!confirming && !busy && !error && <p className="px-3 pb-1.5 pt-1 text-xs text-muted">JPG, PNG or WebP, up to 5 MB</p>}
-          {busy && <p role="status" className="px-3 pb-1.5 pt-1 text-xs text-muted">{busy}</p>}
-          {error && <p role="alert" className="px-3 pb-1.5 pt-1 text-sm text-red-600">{error}</p>}
-        </div>
+                  <button type="button" disabled={!!busy} onClick={remove} className="h-10 flex-1 rounded-lg bg-red-600 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60">
+                    Remove
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" autoFocus disabled={!!busy} onClick={() => fileRef.current?.click()} className={action}>
+                    <Pencil className="h-4 w-4" aria-hidden /> Change Image
+                  </button>
+                  <button type="button" disabled={!!busy || !image} onClick={openCrop} className={action}>
+                    <CropIcon className="h-4 w-4" aria-hidden /> Crop Profile Photo
+                  </button>
+                </div>
+                {image && (
+                  <button type="button" disabled={!!busy} onClick={() => setConfirming(true)} className="mt-2 inline-flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50">
+                    <Trash2 className="h-4 w-4" aria-hidden /> Remove photo
+                  </button>
+                )}
+              </>
+            )}
+            {!confirming && !busy && !error && <p className="mt-2 text-xs text-muted">JPG, PNG or WebP, up to 5 MB</p>}
+            {busy && <p role="status" className="mt-2 text-xs text-muted">{busy}</p>}
+            {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
+          </div>
+        </dialog>
       )}
 
       {editing && (

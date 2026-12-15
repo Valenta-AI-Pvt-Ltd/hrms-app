@@ -1,11 +1,12 @@
 "use client"
 
+import { useDisplay } from "@/components/display-provider"
 import { useEffect, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { Building2, Home, LogOut, CheckCircle2, CalendarOff, XCircle } from "lucide-react"
 import { checkIn, checkOut } from "@/server/actions/attendance"
 import { cn } from "@/lib/utils"
-import { type AttendanceDay, type Shift, LiveTimer, timeOf } from "./attendance-time"
+import { type AttendanceDay, type Shift, LiveTimer } from "./attendance-time"
 import { AttendanceViews, type AttendanceView } from "./attendance-views"
 
 export type { AttendanceView }
@@ -30,6 +31,7 @@ type Props = {
 
 /** A clock that ticks every 30 seconds (shown after the page loads, so server and browser agree). */
 function LiveClock() {
+  const show = useDisplay()
   const [now, setNow] = useState<Date | null>(null)
   useEffect(() => {
     const tick = () => setNow(new Date())
@@ -40,12 +42,13 @@ function LiveClock() {
   if (!now) return <span className="inline-block h-10 w-36" aria-hidden />
   return (
     <span className="text-4xl font-semibold tracking-tight text-ink tabular-nums" suppressHydrationWarning>
-      {now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+      {show.time(now)}
     </span>
   )
 }
 
 export function AttendancePanel(p: Props) {
+  const show = useDisplay()
   const router = useRouter()
   const [pending, start] = useTransition()
   const [message, setMessage] = useState("")
@@ -117,11 +120,11 @@ export function AttendancePanel(p: Props) {
           <dl className="mt-5 grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-line bg-line text-center">
             <div className="bg-white px-3 py-3">
               <dt className="text-xs text-muted">Check in</dt>
-              <dd className="mt-0.5 text-[15px] font-semibold text-ink tabular-nums" suppressHydrationWarning>{p.checkInAt ? timeOf(p.checkInAt) : "—"}</dd>
+              <dd className="mt-0.5 text-[15px] font-semibold text-ink tabular-nums" suppressHydrationWarning>{p.checkInAt ? show.time(p.checkInAt) : "—"}</dd>
             </div>
             <div className="bg-white px-3 py-3">
               <dt className="text-xs text-muted">Check out</dt>
-              <dd className="mt-0.5 text-[15px] font-semibold text-ink tabular-nums" suppressHydrationWarning>{p.checkOutAt ? timeOf(p.checkOutAt) : "—"}</dd>
+              <dd className="mt-0.5 text-[15px] font-semibold text-ink tabular-nums" suppressHydrationWarning>{p.checkOutAt ? show.time(p.checkOutAt) : "—"}</dd>
             </div>
             <div className="bg-white px-3 py-3">
               <dt className="text-xs text-muted">{p.checkInAt && !p.checkOutAt ? "Working for" : "Hours today"}</dt>
@@ -156,7 +159,7 @@ export function AttendancePanel(p: Props) {
             {state === "in" && (
               <>
                 <p className="flex-1 text-sm text-muted" suppressHydrationWarning>
-                  Working since <span className="font-semibold text-ink">{timeOf(p.checkInAt)}</span>. Check out when you finish for the day.
+                  Working since <span className="font-semibold text-ink">{show.time(p.checkInAt!)}</span>. Check out when you finish for the day.
                 </p>
                 <button
                   type="button"

@@ -1,5 +1,7 @@
 "use client"
 
+import { SHORT_DATE } from "@/lib/display"
+import { useDisplay } from "@/components/display-provider"
 import { useState, useRef, useEffect } from "react"
 import { ArrowUp, Bot, Zap, Users, BarChart2, Calendar, Search, Sparkles, History, Pencil, Trash2 } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -40,10 +42,6 @@ function setChatParam(id: string | null) {
   window.history.replaceState(window.history.state, "", url.toString())
 }
 
-function shortDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })
-}
-
 const TOOL_LABELS: Record<string, string> = {
   get_workforce_snapshot: "Checking headcount",
   search_employees: "Searching employees",
@@ -59,6 +57,7 @@ export function AgentHome({
   orgName, orgSlug, enabled, prompts, recent, initialConversationId, initialMessages,
   heightClass = "h-[calc(100dvh-9rem)] min-h-[420px] sm:h-[520px] xl:h-[calc(100dvh-17.5rem)] xl:min-h-[380px]",
 }: Props) {
+  const show = useDisplay()
   const [messages, setMessages] = useState<Message[]>(initialMessages)
   const [conversationId, setConversationId] = useState<string | null>(initialConversationId)
   const [chats, setChats] = useState<ConversationSummary[]>(recent)
@@ -310,7 +309,7 @@ export function AgentHome({
                   className={cn("min-w-0 flex-1 text-left text-sm hover:text-brand", c.id === conversationId && "font-semibold")}
                 >
                   <span className="block truncate text-ink">{c.title}</span>
-                  <span className="text-xs text-muted">{shortDate(c.updatedAt)}</span>
+                  <span className="text-xs text-muted">{show.on(c.updatedAt, SHORT_DATE)}</span>
                 </button>
                 <button type="button" onClick={() => renameChat(c)} aria-label={`Rename ${c.title}`} className="h-8 w-8 rounded-lg text-muted hover:bg-page flex items-center justify-center">
                   <Pencil className="h-3.5 w-3.5" />

@@ -1,5 +1,6 @@
 "use client"
 
+import { useDisplay } from "@/components/display-provider"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useState, useTransition } from "react"
@@ -45,10 +46,8 @@ const ACTIONS: [string, string][] = [
   ["OPEN", "Reopen"],
 ]
 
-const when = (iso: string) =>
-  new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
-
 export function TicketThread({ orgSlug, ticket, messages, isHr }: Props) {
+  const show = useDisplay()
   const router = useRouter()
   const [pending, start] = useTransition()
   const [text, setText] = useState("")
@@ -94,7 +93,7 @@ export function TicketThread({ orgSlug, ticket, messages, isHr }: Props) {
           <div className="min-w-0">
             <h1 className="text-xl font-bold break-words">{ticket.title}</h1>
             <p className="mt-1 text-sm text-gray-500" suppressHydrationWarning>
-              {ticket.category} · opened {when(ticket.createdAt)}
+              {ticket.category} · opened {show.at(ticket.createdAt)}
               {ticket.assignee ? ` · handled by ${ticket.assignee}` : ""}
             </p>
           </div>
@@ -129,7 +128,7 @@ export function TicketThread({ orgSlug, ticket, messages, isHr }: Props) {
                 <span className="font-semibold text-gray-800">{m.isMe ? "You" : m.author}</span>
                 {m.isHrAuthor && <span className="rounded-full bg-brand-tint px-2 py-0.5 text-brand">HR</span>}
                 {m.isAI && <span className="rounded-full bg-gray-100 px-2 py-0.5">AI</span>}
-                <span suppressHydrationWarning>{when(m.createdAt)}</span>
+                <span suppressHydrationWarning>{show.at(m.createdAt)}</span>
               </div>
               <div className="whitespace-pre-wrap break-words">{m.content}</div>
             </div>

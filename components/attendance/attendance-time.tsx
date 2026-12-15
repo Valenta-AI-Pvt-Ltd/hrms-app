@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { zonedParts } from "@/lib/dates"
 
 export type AttendanceDay = {
   date: string
@@ -49,9 +50,10 @@ export function LiveTimer({ since }: { since: string }) {
   return <span suppressHydrationWarning>{hms(now.getTime() - new Date(since).getTime())}</span>
 }
 
-export const minutesOf = (iso: string) => {
-  const d = new Date(iso)
-  return d.getHours() * 60 + d.getMinutes()
+/** Minutes after midnight on the company's clock, because shifts are written in it. */
+export const minutesOf = (moment: string | Date, companyTimeZone: string) => {
+  const { hour, minute } = zonedParts(companyTimeZone, new Date(moment))
+  return hour * 60 + minute
 }
 
 /** 570 → "9:30 AM" */
@@ -60,9 +62,6 @@ export const clock = (min: number) => {
   const m = min % 60
   return `${((h + 11) % 12) + 1}${m ? ":" + String(m).padStart(2, "0") : ""} ${h < 12 ? "AM" : "PM"}`
 }
-
-export const timeOf = (iso: string | null | undefined) =>
-  iso ? new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : ""
 
 /** Minutes worked on a day; while still checked in, counted up to `now`. */
 export function workedMinutes(d: AttendanceDay, now: Date | null): number | null {

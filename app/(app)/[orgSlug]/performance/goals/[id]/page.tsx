@@ -1,10 +1,11 @@
+import { getDisplay } from "@/lib/preferences"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { requirePageRole } from "@/lib/access"
 import { getGoalDetail } from "@/server/goals"
 import { GoalForm } from "@/components/performance/goal-form"
 import { CommentForm, ProgressForm } from "@/components/performance/goal-actions"
-import { ProgressBar, formatGoalDate } from "@/components/performance/goal-list"
+import { ProgressBar } from "@/components/performance/goal-list"
 
 export const metadata = { title: "Goal" }
 
@@ -20,7 +21,8 @@ export default async function GoalPage({
   const detail = await getGoalDetail(actor, id)
   if (!detail) notFound()
   const { goal, access, updates } = detail
-  const due = formatGoalDate(goal.dueDate)
+  const show = await getDisplay()
+  const due = goal.dueDate && show.day(goal.dueDate)
 
   return (
     <div className="max-w-3xl space-y-5">
@@ -72,12 +74,7 @@ export default async function GoalPage({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-ink">{u.authorName}</span>
                   <span className="text-xs text-muted">
-                    {new Date(u.createdAt).toLocaleDateString("en-GB", {
-                      day: "2-digit",
-                      month: "short",
-                      year: "numeric",
-                      timeZone: "UTC",
-                    })}
+                    {show.on(u.createdAt)}
                   </span>
                 </div>
                 <p className="mt-0.5 text-muted">

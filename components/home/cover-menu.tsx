@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
-import { Eye, MoreHorizontal, SlidersHorizontal } from "lucide-react"
+import { Eye, MoreHorizontal, Printer, SlidersHorizontal } from "lucide-react"
 
-/** The "..." on the Home cover: view my profile, personal preferences. */
-export function CoverMenu({ base }: { base: string }) {
+/** The "..." on the cover of Home and of a profile. On somebody else's profile (for HR) it only prints. */
+export function CoverMenu({ base, employeeId, isSelf = true }: { base: string; employeeId: string | null; isSelf?: boolean }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -22,8 +22,13 @@ export function CoverMenu({ base }: { base: string }) {
   }, [open])
 
   const items = [
-    { label: "View profile", href: `${base}/me`, icon: Eye },
-    { label: "Personal preferences", href: `${base}/settings/security`, icon: SlidersHorizontal },
+    ...(isSelf
+      ? [
+          { label: "View profile", href: `${base}/me`, icon: Eye },
+          { label: "Personal preferences", href: `${base}/settings/preferences`, icon: SlidersHorizontal },
+        ]
+      : []),
+    ...(employeeId ? [{ label: "Print profile", href: `${base}/people/${employeeId}/print`, icon: Printer }] : []),
   ]
 
   return (
@@ -41,7 +46,8 @@ export function CoverMenu({ base }: { base: string }) {
       {open && (
         <div role="menu" className="absolute right-0 top-11 z-30 w-60 rounded-xl border border-line bg-white p-1.5 text-left shadow-xl">
           {items.map(({ label, href, icon: Icon }) => (
-            <Link key={label} href={href} role="menuitem" onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-ink hover:bg-page">
+            // Not loaded ahead: every opening of the print page is recorded
+            <Link key={label} href={href} prefetch={false} role="menuitem" onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-ink hover:bg-page">
               <Icon className="h-[18px] w-[18px] text-muted" aria-hidden /> {label}
             </Link>
           ))}

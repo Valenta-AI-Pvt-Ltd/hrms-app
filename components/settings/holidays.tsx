@@ -1,5 +1,6 @@
 "use client"
 
+import { useDisplay } from "@/components/display-provider"
 import { useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -32,10 +33,6 @@ const btn = "h-10 rounded-lg bg-brand px-4 text-sm font-semibold text-white hove
 // Monday first, as people read a week
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0]
 
-function dayLabel(iso: string) {
-  return new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "short", timeZone: "UTC" })
-}
-
 function LocationPicker({ value, onChange, locations }: { value: string; onChange: (v: string) => void; locations: Props["locations"] }) {
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} className={input}>
@@ -48,6 +45,8 @@ function LocationPicker({ value, onChange, locations }: { value: string; onChang
 }
 
 export function HolidaySettings(p: Props) {
+  const show = useDisplay()
+  const dayLabel = (iso: string) => show.day(iso, { weekday: "short", day: "2-digit", month: "short" })
   const router = useRouter()
   const [result, setResult] = useState<HolidayResult | null>(null)
   const [pending, start] = useTransition()

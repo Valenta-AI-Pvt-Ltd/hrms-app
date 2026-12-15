@@ -1,11 +1,12 @@
 "use client"
 
+import { useDisplay } from "@/components/display-provider"
 import { useMemo, useState } from "react"
 import Link from "next/link"
 import { CalendarDays, ChevronLeft, ArrowRight, ChevronRight, Clock, List, Play, Plus, Square, Trash2, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { hms, useNow } from "@/components/attendance/attendance-time"
-import { type LoggedEntry, PROJECT_TONES, byProject, fmtDate, hhmm, utc } from "./shared"
+import { type LoggedEntry, PROJECT_TONES, byProject, hhmm, utc } from "./shared"
 
 type Log = { id: number; project: string; item: string; billable: boolean; start: number; end: number | null }
 
@@ -22,9 +23,9 @@ type Props = {
 
 const field =
   "h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-ink placeholder:text-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
-const clockOf = (t: number) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
 
 export function TimeLogs(p: Props) {
+  const show = useDisplay()
   const now = useNow(1000)
   const [view, setView] = useState(p.initialView)
   const [logs, setLogs] = useState<Log[]>([])
@@ -79,12 +80,12 @@ export function TimeLogs(p: Props) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         {view === "list" ? (
           <p className="text-sm font-semibold text-ink">
-            Today <span className="font-normal text-muted">· {fmtDate(p.todayIso, { weekday: "long", day: "2-digit", month: "short", year: "numeric" })}</span>
+            Today <span className="font-normal text-muted">· {show.day(p.todayIso, { weekday: "long", day: "2-digit", month: "short", year: "numeric" })}</span>
           </p>
         ) : (
           <div className="flex items-center gap-2">
             <NavLink href={p.prevMonthHref} label="Previous month"><ChevronLeft className="h-4 w-4" /></NavLink>
-            <span className="min-w-[8.5rem] text-center text-sm font-semibold text-ink">{fmtDate(p.monthIso + "-01", { month: "long", year: "numeric" })}</span>
+            <span className="min-w-[8.5rem] text-center text-sm font-semibold text-ink">{show.day(p.monthIso + "-01", { month: "long", year: "numeric" })}</span>
             <NavLink href={p.nextMonthHref} label="Next month"><ChevronRight className="h-4 w-4" /></NavLink>
           </div>
         )}
@@ -174,7 +175,7 @@ export function TimeLogs(p: Props) {
           {/* Today's logs */}
           <section aria-labelledby="logs-heading" className="overflow-hidden rounded-xl border border-line bg-white">
             <div className="flex items-center justify-between border-b border-line bg-page/60 px-4 py-3 sm:px-5">
-              <h2 id="logs-heading" className="text-sm font-semibold text-ink">{fmtDate(p.todayIso, { weekday: "short", day: "2-digit", month: "short", year: "numeric" })}</h2>
+              <h2 id="logs-heading" className="text-sm font-semibold text-ink">{show.day(p.todayIso, { weekday: "short", day: "2-digit", month: "short", year: "numeric" })}</h2>
               <span className="text-sm font-semibold text-emerald-700 tabular-nums">{hhmm(total)}</span>
             </div>
             {logs.length === 0 ? (
@@ -211,7 +212,7 @@ export function TimeLogs(p: Props) {
                             </span>
                           </td>
                           <td className="px-3 py-3 text-muted tabular-nums" suppressHydrationWarning>
-                            {clockOf(l.start)} – {live ? <span className="font-medium text-emerald-700">now</span> : clockOf(l.end!)}
+                            {show.time(new Date(l.start))} – {live ? <span className="font-medium text-emerald-700">now</span> : show.time(new Date(l.end!))}
                           </td>
                           <td className="px-3 py-3 text-right font-semibold text-ink tabular-nums" suppressHydrationWarning>
                             {live && now ? hms(now.getTime() - l.start) : hhmm(lengthOf(l))}
@@ -289,6 +290,7 @@ function Totals({ items, href, action }: { items: { label: string; value: number
 }
 
 function MonthCalendar(p: Props & { running: Log | null }) {
+  const show = useDisplay()
   const now = useNow(1000)
   const [open, setOpen] = useState<string | null>(null)
 
@@ -369,11 +371,11 @@ function MonthCalendar(p: Props & { running: Log | null }) {
                     </div>
 
                     {open === d && (
-                      <div role="dialog" aria-label={fmtDate(d, { weekday: "long", day: "numeric", month: "long" })} className="absolute left-1/2 top-2 z-20 w-64 -translate-x-1/2 rounded-xl border border-line bg-white p-3 shadow-xl">
+                      <div role="dialog" aria-label={show.day(d, { weekday: "long", day: "numeric", month: "long" })} className="absolute left-1/2 top-2 z-20 w-64 -translate-x-1/2 rounded-xl border border-line bg-white p-3 shadow-xl">
                         <div className="flex items-start justify-between">
                           <div>
-                            <p className="text-xs text-muted">{fmtDate(d, { weekday: "long" })}</p>
-                            <p className="text-lg font-semibold leading-tight text-ink">{fmtDate(d, { day: "numeric", month: "short" })}</p>
+                            <p className="text-xs text-muted">{show.day(d, { weekday: "long" })}</p>
+                            <p className="text-lg font-semibold leading-tight text-ink">{show.day(d, { day: "numeric", month: "short" })}</p>
                           </div>
                           <button type="button" onClick={() => setOpen(null)} className="flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:bg-page" aria-label="Close">
                             <X className="h-4 w-4" aria-hidden />

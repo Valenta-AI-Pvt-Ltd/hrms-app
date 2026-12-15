@@ -10,8 +10,6 @@ export const hhmm = (hours: number) => {
 }
 
 export const utc = (iso: string) => new Date(iso + "T00:00:00Z")
-export const fmtDate = (iso: string, opts: Intl.DateTimeFormatOptions) =>
-  utc(iso).toLocaleDateString("en-GB", { ...opts, timeZone: "UTC" })
 export const isoOf = (t: number) => new Date(t).toISOString().slice(0, 10)
 
 /** Hours per project, biggest first. */

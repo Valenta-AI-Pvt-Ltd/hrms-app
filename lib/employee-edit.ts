@@ -2,6 +2,9 @@
 
 export type FieldValue = string | null
 
+// An error whose message is safe and useful to show to the person
+export class UserError extends Error {}
+
 // The names of the fields whose value differs. A missing value counts as null.
 export function diffFields(prev: Record<string, FieldValue>, next: Record<string, FieldValue>): string[] {
   return Object.keys(next).filter((k) => (prev[k] ?? null) !== (next[k] ?? null))

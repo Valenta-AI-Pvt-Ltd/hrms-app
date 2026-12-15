@@ -2,8 +2,13 @@ import Link from "next/link"
 import { notFound } from "next/navigation"
 import { Inbox, CheckCircle2, AlertTriangle } from "lucide-react"
 import { auth } from "@/lib/auth"
-import { getApprovalRows } from "@/server/employees-people"
+import { getApprovalRows, type ApprovalRow } from "@/server/employees-people"
 import { ApprovalsTable } from "@/components/people/approvals-table"
+import { ProfileRequests } from "@/components/people/profile-requests"
+import { FormRequests } from "@/components/people/form-requests"
+import { requireActor } from "@/lib/access"
+import { formRequestRows } from "@/server/related-forms"
+import { PROFILE_REVIEWERS, profileRequestRows } from "@/server/profile-requests"
 
 export default async function ApprovalsPage({
   params,
@@ -16,24 +21,34 @@ export default async function ApprovalsPage({
   const sp = await searchParams
   const session = await auth()
 
-  let rows
+  let actor
+  let rows: ApprovalRow[]
   try {
+    actor = await requireActor(orgSlug)
     rows = await getApprovalRows(orgSlug, { userId: session?.user?.id, orgId: session?.user?.orgId }, sp.type)
   } catch {
     notFound()
   }
 
+  // HR only. Never part of the ticked list: somebody should look at each change.
+  const isHr = PROFILE_REVIEWERS.includes(actor.role)
+  const profiles = !sp.type || sp.type === "Profile" ? await profileRequestRows(actor) : []
+  const forms = !sp.type || sp.type === "Forms" ? await formRequestRows(actor) : []
+  if (sp.type === "Profile" || sp.type === "Forms") rows = []
+  const total = rows.length + profiles.length + forms.length
+
   const types = [
     { key: undefined, label: "All requests" },
     { key: "Leave", label: "Leave" },
     { key: "Timesheet", label: "Timesheets" },
+    ...(isHr ? [{ key: "Profile", label: "Profile changes" }, { key: "Forms", label: "Forms" }] : []),
   ]
 
   const safe = rows.filter((r) => r.safe).length
   const figures = [
-    { label: "Waiting for you", value: rows.length, icon: Inbox, tone: "bg-brand-tint text-brand" },
+    { label: "Waiting for you", value: total, icon: Inbox, tone: "bg-brand-tint text-brand" },
     { label: "Safe to approve", value: safe, icon: CheckCircle2, tone: "bg-emerald-50 text-emerald-600" },
-    { label: "Check first", value: rows.length - safe, icon: AlertTriangle, tone: "bg-amber-50 text-amber-600" },
+    { label: "Check first", value: total - safe, icon: AlertTriangle, tone: "bg-amber-50 text-amber-600" },
   ]
 
   return (
@@ -41,9 +56,9 @@ export default async function ApprovalsPage({
       <div>
         <h1 className="text-xl sm:text-2xl font-semibold text-ink leading-tight">Approvals</h1>
         <p className="text-sm text-muted mt-1">
-          {rows.length === 0
+          {total === 0
             ? "Nothing is waiting for you."
-            : `${rows.length} ${rows.length === 1 ? "request is" : "requests are"} waiting for you. Safe ones are ticked for you.`}
+            : `${total} ${total === 1 ? "request is" : "requests are"} waiting for you.${rows.length ? " Safe ones are ticked for you." : ""}`}
         </p>
       </div>
 
@@ -62,7 +77,7 @@ export default async function ApprovalsPage({
 
       {/* Request type */}
       <nav aria-label="Request type">
-        <ul className="inline-flex rounded-lg bg-page p-1">
+        <ul className="inline-flex max-w-full overflow-x-auto rounded-lg bg-page p-1">
           {types.map((t) => {
             const on = sp.type === t.key
             return (
@@ -82,7 +97,9 @@ export default async function ApprovalsPage({
         </ul>
       </nav>
 
-      <ApprovalsTable key={sp.type ?? "all"} rows={rows} orgSlug={orgSlug} />
+      {isHr && (!sp.type || sp.type === "Profile") && <ProfileRequests rows={profiles} orgSlug={orgSlug} />}
+      {isHr && (!sp.type || sp.type === "Forms") && <FormRequests rows={forms} orgSlug={orgSlug} />}
+      {(rows.length > 0 || total === 0) && <ApprovalsTable key={sp.type ?? "all"} rows={rows} orgSlug={orgSlug} />}
     </div>
   )
 }

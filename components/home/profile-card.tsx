@@ -46,7 +46,7 @@ export function ProfileCard({ orgSlug, code, name, image, designation, today }: 
   return (
     <section aria-label="You" className="rounded-xl border border-line bg-white px-5 pb-5 pt-0 text-center shadow-sm">
       <div className="-mt-12">
-        <PhotoMenu orgSlug={orgSlug} name={name} image={image} align="center" avatarClassName="h-24 w-24 text-2xl ring-4 ring-white shadow-sm">
+        <PhotoMenu orgSlug={orgSlug} code={code} name={name} image={image} align="center" avatarClassName="h-24 w-24 text-2xl ring-4 ring-white shadow-sm">
           <span className={cn("absolute -bottom-1 -right-1 h-5 w-5 rounded-full ring-4 ring-white", st.dot)} />
         </PhotoMenu>
       </div>

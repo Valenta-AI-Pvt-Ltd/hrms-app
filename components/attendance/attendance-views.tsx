@@ -1,5 +1,7 @@
 "use client"
 
+import type { Display } from "@/lib/display"
+import { useDisplay } from "@/components/display-provider"
 import { useTransition } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { CalendarDays, ChartGantt, ChevronLeft, ChevronRight, Table2 } from "lucide-react"
@@ -11,7 +13,6 @@ import {
   clock,
   hhmm,
   minutesOf,
-  timeOf,
   useNow,
   workedMinutes,
 } from "./attendance-time"
@@ -55,15 +56,14 @@ function statusOf(d: AttendanceDay): Status {
 }
 
 const utc = (iso: string) => new Date(iso + "T00:00:00Z")
-const fmt = (iso: string, opts: Intl.DateTimeFormatOptions) => utc(iso).toLocaleDateString("en-GB", { ...opts, timeZone: "UTC" })
 const isoOf = (d: Date) => d.toISOString().slice(0, 10)
 
-function periodLabel(view: AttendanceView, period: AttendanceDay[]) {
+function periodLabel(show: Display, view: AttendanceView, period: AttendanceDay[]) {
   const first = period[0]?.date
   const last = period[period.length - 1]?.date
   if (!first || !last) return ""
-  if (view === "calendar") return fmt(first, { month: "long", year: "numeric" })
-  return `${fmt(first, { day: "2-digit", month: "short" })} – ${fmt(last, { day: "2-digit", month: "short", year: "numeric" })}`
+  if (view === "calendar") return show.day(first, { month: "long", year: "numeric" })
+  return show.range(first, last)
 }
 
 function shiftAt(view: AttendanceView, at: string, step: number) {
@@ -90,12 +90,13 @@ function Difference({ worked, shift }: { worked: number | null; shift: Shift }) 
 const COLS = "grid grid-cols-[4.75rem_6.5rem_minmax(0,1fr)_7rem_6rem]"
 
 function TimelineView({ days, shift, todayIso }: { days: AttendanceDay[]; shift: Shift; todayIso: string }) {
+  const show = useDisplay()
   const now = useNow(30000)
   const from = Math.floor((shift.start - 60) / 60) * 60
   const to = Math.ceil((shift.end + 60) / 60) * 60
   const span = to - from
   const pos = (min: number) => Math.min(100, Math.max(0, ((min - from) / span) * 100))
-  const nowMin = now ? now.getHours() * 60 + now.getMinutes() : null
+  const nowMin = now ? minutesOf(now, show.companyTimeZone) : null
   const showNow = days.some((d) => d.date === todayIso) && nowMin !== null && nowMin >= from && nowMin <= to
   const step = span > 12 * 60 ? 120 : 60
   const ticks: number[] = []
@@ -108,9 +109,9 @@ function TimelineView({ days, shift, todayIso }: { days: AttendanceDay[]; shift:
           {days.map((d) => {
             const isToday = d.date === todayIso
             const st = statusOf(d)
-            const inMin = d.checkIn ? minutesOf(d.checkIn) : null
+            const inMin = d.checkIn ? minutesOf(d.checkIn, show.companyTimeZone) : null
             const live = isToday && !!d.checkIn && !d.checkOut
-            const outMin = d.checkOut ? minutesOf(d.checkOut) : live && nowMin !== null ? nowMin : null
+            const outMin = d.checkOut ? minutesOf(d.checkOut, show.companyTimeZone) : live && nowMin !== null ? nowMin : null
             const worked = workedMinutes(d, now)
             const offDay = !d.checkIn && (d.off || d.kind === "weekend" || d.kind === "holiday" || d.kind === "leave")
             const home = d.kind === "wfh"
@@ -119,9 +120,9 @@ function TimelineView({ days, shift, todayIso }: { days: AttendanceDay[]; shift:
                 {/* Day */}
                 <div className="py-3.5 pl-4">
                   <p className={cn("text-sm font-semibold", isToday ? "text-brand" : "text-ink")}>
-                    {isToday ? "Today" : fmt(d.date, { weekday: "short" })}
+                    {isToday ? "Today" : show.day(d.date, { weekday: "short" })}
                   </p>
-                  <p className="text-xs text-muted tabular-nums">{fmt(d.date, { day: "2-digit", month: "short" })}</p>
+                  <p className="text-xs text-muted tabular-nums">{show.day(d.date, { day: "2-digit", month: "short" })}</p>
                 </div>
 
                 {/* Check in */}
@@ -129,7 +130,7 @@ function TimelineView({ days, shift, todayIso }: { days: AttendanceDay[]; shift:
                   {d.checkIn ? (
                     <>
                       <p className={cn("text-xs font-medium", home ? "text-teal-700" : "text-emerald-700")}>{home ? "From home" : "Office"}</p>
-                      <p className="text-sm font-semibold text-ink tabular-nums" suppressHydrationWarning>{timeOf(d.checkIn)}</p>
+                      <p className="text-sm font-semibold text-ink tabular-nums" suppressHydrationWarning>{show.time(d.checkIn)}</p>
                     </>
                   ) : d.kind === "missed" || d.kind === "today" ? (
                     <>
@@ -199,7 +200,7 @@ function TimelineView({ days, shift, todayIso }: { days: AttendanceDay[]; shift:
                   {d.checkOut ? (
                     <>
                       <p className="text-xs text-muted">Checked out</p>
-                      <p className="text-sm font-semibold text-ink tabular-nums" suppressHydrationWarning>{timeOf(d.checkOut)}</p>
+                      <p className="text-sm font-semibold text-ink tabular-nums" suppressHydrationWarning>{show.time(d.checkOut)}</p>
                     </>
                   ) : live ? (
                     <>
@@ -242,6 +243,7 @@ function TimelineView({ days, shift, todayIso }: { days: AttendanceDay[]; shift:
 // ---------------------------------------------------------------- Table
 
 function TableView({ days, shift, todayIso }: { days: AttendanceDay[]; shift: Shift; todayIso: string }) {
+  const show = useDisplay()
   const now = useNow(30000)
   const shiftLen = hhmm(shift.end - shift.start)
   const th = "px-4 py-3 text-left text-xs font-medium text-muted whitespace-nowrap"
@@ -272,13 +274,13 @@ function TableView({ days, shift, todayIso }: { days: AttendanceDay[]; shift: Sh
               <tr key={d.date} className={cn("hover:bg-page/60", isToday && "bg-brand-tint/50 hover:bg-brand-tint/60", d.kind === "future" && "text-gray-400")}>
                 <td className={td}>
                   <span className={cn("font-medium", isToday ? "text-brand" : d.kind === "future" ? "" : "text-ink")}>
-                    {fmt(d.date, { weekday: "short" })}, {fmt(d.date, { day: "2-digit", month: "short", year: "numeric" })}
+                    {show.day(d.date, { weekday: "short" })}, {show.day(d.date, { day: "2-digit", month: "short", year: "numeric" })}
                   </span>
                   {isToday && <span className="ml-2 rounded-full bg-brand px-1.5 py-0.5 text-[10px] font-semibold text-white">Today</span>}
                 </td>
-                <td className={cn(td, "tabular-nums")} suppressHydrationWarning>{d.checkIn ? timeOf(d.checkIn) : <span className="text-gray-300">—</span>}</td>
+                <td className={cn(td, "tabular-nums")} suppressHydrationWarning>{d.checkIn ? show.time(d.checkIn) : <span className="text-gray-300">—</span>}</td>
                 <td className={cn(td, "tabular-nums")} suppressHydrationWarning>
-                  {d.checkOut ? timeOf(d.checkOut) : live ? <span className="font-medium text-emerald-700">Working</span> : <span className="text-gray-300">—</span>}
+                  {d.checkOut ? show.time(d.checkOut) : live ? <span className="font-medium text-emerald-700">Working</span> : <span className="text-gray-300">—</span>}
                 </td>
                 <td className={cn(td, "text-right font-semibold tabular-nums", d.kind !== "future" && "text-ink")}>
                   {live ? <LiveTimer since={d.checkIn!} /> : worked != null ? hhmm(worked) : <span className="font-normal text-gray-300">—</span>}
@@ -303,6 +305,7 @@ function TableView({ days, shift, todayIso }: { days: AttendanceDay[]; shift: Sh
 // ---------------------------------------------------------------- Calendar
 
 function CalendarView({ days, todayIso }: { days: AttendanceDay[]; todayIso: string }) {
+  const show = useDisplay()
   const now = useNow(30000)
   const lead = days.length ? (utc(days[0].date).getUTCDay() + 6) % 7 : 0
   const cells: (AttendanceDay | null)[] = [...Array<null>(lead).fill(null), ...days]
@@ -325,7 +328,7 @@ function CalendarView({ days, todayIso }: { days: AttendanceDay[]; todayIso: str
           return (
             <div
               key={d.date}
-              title={`${fmt(d.date, { weekday: "long", day: "numeric", month: "long" })}: ${st.word}`}
+              title={`${show.day(d.date, { weekday: "long", day: "numeric", month: "long" })}: ${st.word}`}
               className={cn("flex min-h-[4.25rem] flex-col p-1.5 sm:min-h-[6.75rem] sm:p-2.5", rest ? "bg-gray-50" : "bg-white")}
             >
               <span
@@ -376,6 +379,7 @@ export function AttendanceViews({
   shift: Shift
   todayIso: string
 }) {
+  const show = useDisplay()
   const router = useRouter()
   const pathname = usePathname()
   const [pending, start] = useTransition()
@@ -422,7 +426,7 @@ export function AttendanceViews({
             >
               <ChevronRight className="h-4 w-4" aria-hidden />
             </button>
-            <span className="ml-2 text-sm font-semibold text-ink tabular-nums">{periodLabel(view, period)}</span>
+            <span className="ml-2 text-sm font-semibold text-ink tabular-nums">{periodLabel(show, view, period)}</span>
             {!hasToday && (
               <button type="button" onClick={() => go(view, todayIso)} className="ml-2 h-8 rounded-lg px-2.5 text-sm font-medium text-brand hover:bg-brand-tint">
                 {view === "calendar" ? "This month" : "This week"}

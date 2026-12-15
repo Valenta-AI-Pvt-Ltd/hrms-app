@@ -43,3 +43,6 @@ next-env.d.ts
 /app/generated/prisma
 employees.csv
 employees.csv
+
+# documents uploaded on a developer computer
+/.storage/

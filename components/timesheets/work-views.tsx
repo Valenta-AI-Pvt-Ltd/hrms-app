@@ -1,7 +1,8 @@
+import { getDisplay } from "@/lib/preferences"
 import Link from "next/link"
 import { Briefcase, CalendarClock, ChevronLeft, ChevronRight, Clock, FolderKanban, Plus, UserRound } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { DAY, type LoggedEntry, byProject, fmtDate, hhmm, isoOf, utc } from "./shared"
+import { DAY, type LoggedEntry, byProject, hhmm, isoOf, utc } from "./shared"
 
 const soon = "Coming soon"
 
@@ -27,7 +28,8 @@ function SoonButton({ children }: { children: React.ReactNode }) {
 
 // ---------------------------------------------------------------- Jobs
 
-export function JobsView({ entries, todayIso }: { entries: LoggedEntry[]; todayIso: string }) {
+export async function JobsView({ entries, todayIso }: { entries: LoggedEntry[]; todayIso: string }) {
+  const show = await getDisplay()
   const rows = byProject(entries)
   const max = Math.max(1, ...rows.map((r) => r.hours))
   const recent = isoOf(utc(todayIso).getTime() - 14 * DAY)
@@ -94,8 +96,8 @@ export function JobsView({ entries, todayIso }: { entries: LoggedEntry[]; todayI
                           <span className="font-medium text-ink">{r.project}</span>
                         </span>
                       </td>
-                      <td className="px-3 py-3.5 text-muted">{fmtDate(r.first, { day: "2-digit", month: "short" })}</td>
-                      <td className="px-3 py-3.5 text-muted">{fmtDate(r.last, { day: "2-digit", month: "short" })}</td>
+                      <td className="px-3 py-3.5 text-muted">{show.day(r.first, { day: "2-digit", month: "short" })}</td>
+                      <td className="px-3 py-3.5 text-muted">{show.day(r.last, { day: "2-digit", month: "short" })}</td>
                       <td className="px-3 py-3.5 text-gray-300">—</td>
                       <td className="px-3 py-3.5">
                         <span className="font-semibold text-ink tabular-nums">{hhmm(r.hours)} hrs</span>
@@ -128,7 +130,8 @@ export function JobsView({ entries, todayIso }: { entries: LoggedEntry[]; todayI
 
 // ---------------------------------------------------------------- Projects
 
-export function ProjectsView({ entries, todayIso, thisMonday }: { entries: LoggedEntry[]; todayIso: string; thisMonday: string }) {
+export async function ProjectsView({ entries, todayIso, thisMonday }: { entries: LoggedEntry[]; todayIso: string; thisMonday: string }) {
+  const show = await getDisplay()
   const WEEKS = 8
   const monday = utc(thisMonday).getTime()
   const weekIdx = (iso: string) => {
@@ -168,7 +171,7 @@ export function ProjectsView({ entries, todayIso, thisMonday }: { entries: Logge
                 </span>
                 <div className="min-w-0">
                   <p className="truncate text-[15px] font-semibold text-ink">{r.project}</p>
-                  <p className="text-xs text-muted">Last logged {r.last === todayIso ? "today" : fmtDate(r.last, { day: "2-digit", month: "short" })}</p>
+                  <p className="text-xs text-muted">Last logged {r.last === todayIso ? "today" : show.day(r.last, { day: "2-digit", month: "short" })}</p>
                 </div>
               </div>
               <dl className="mt-4 grid grid-cols-2 gap-3">
@@ -204,7 +207,7 @@ export function ProjectsView({ entries, todayIso, thisMonday }: { entries: Logge
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h)
 
-export function ScheduleView({
+export async function ScheduleView({
   weekStart,
   weekLabel,
   todayIdx,
@@ -221,6 +224,7 @@ export function ScheduleView({
   prevHref: string | null
   nextHref: string | null
 }) {
+  const show = await getDisplay()
   const start = utc(weekStart).getTime()
   const days = Array.from({ length: 7 }, (_, i) => {
     const date = isoOf(start + i * DAY)
@@ -264,7 +268,7 @@ export function ScheduleView({
               return (
                 <div key={d.date} className={cn("grid grid-cols-[8.5rem_repeat(24,minmax(0,1fr))] border-b border-line last:border-b-0", weekend && "bg-gray-50", today && "bg-brand-tint/40")}>
                   <div className="px-4 py-3">
-                    <p className={cn("text-xs font-medium", today ? "text-brand" : "text-muted")}>{fmtDate(d.date, { weekday: "short" })}</p>
+                    <p className={cn("text-xs font-medium", today ? "text-brand" : "text-muted")}>{show.day(d.date, { weekday: "short" })}</p>
                     <p className="mt-0.5">
                       <span className={cn("inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-sm font-semibold tabular-nums", today ? "bg-brand text-white" : "text-ink")}>
                         {Number(d.date.slice(8))}

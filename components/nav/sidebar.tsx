@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Bot, Users, UserPlus, ClipboardList, DoorOpen,
   CalendarOff, Timer, Clock, TrendingUp, DollarSign, GraduationCap,
   Heart, Headphones, BarChart2, FileText, Settings,
-  ChevronRight, ChevronUp, User, Lock, LogOut, X,
+  ChevronRight, ChevronUp, User, Lock, LogOut, SlidersHorizontal, X,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Avatar } from "@/components/ui/avatar"
@@ -163,6 +163,12 @@ function UserMenu({
             </Link>
           </li>
           <li>
+            <Link href={`/${orgSlug}/settings/preferences`} onClick={follow} className={itemClass}>
+              <SlidersHorizontal className="h-4 w-4 flex-shrink-0" aria-hidden />
+              Personal preferences
+            </Link>
+          </li>
+          <li>
             <Link href={`/${orgSlug}/settings/security`} onClick={follow} className={itemClass}>
               <Lock className="h-4 w-4 flex-shrink-0" aria-hidden />
               Password and security
@@ -214,7 +220,7 @@ export function Sidebar({ orgSlug, orgName, plan, userName, userImage, role, ope
     <aside
       id="app-sidebar"
       className={cn(
-        "fixed left-0 top-0 h-dvh w-72 max-w-[85vw] lg:w-60 bg-ink text-white flex flex-col z-40 lg:z-20 overflow-hidden",
+        "print:hidden fixed left-0 top-0 h-dvh w-72 max-w-[85vw] lg:w-60 bg-ink text-white flex flex-col z-40 lg:z-20 overflow-hidden",
         "transition-transform duration-200 ease-out lg:translate-x-0",
         open ? "translate-x-0 shadow-2xl" : "-translate-x-full"
       )}

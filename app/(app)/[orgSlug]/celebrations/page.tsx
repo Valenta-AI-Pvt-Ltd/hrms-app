@@ -1,10 +1,12 @@
+import { SHORT_DATE } from "@/lib/display"
+import { getDisplay } from "@/lib/preferences"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { Cake, PartyPopper, UserPlus, CalendarHeart } from "lucide-react"
 import { requireActor } from "@/lib/access"
 import { getHomeData } from "@/server/home"
 import { getOrgSettings } from "@/lib/settings"
-import { formatDay, isoDay, orgToday, DAY_MS } from "@/lib/dates"
+import { isoDay, orgToday, DAY_MS } from "@/lib/dates"
 import { Avatar } from "@/components/ui/avatar"
 
 // "2026-12-14" (a calendar day) as a Date at midnight UTC
@@ -49,6 +51,7 @@ export default async function CelebrationsPage({ params }: { params: Promise<{ o
   }
   const days = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b))
 
+  const show = await getDisplay()
   const todayIso = isoDay(orgToday(timezone))
   const tomorrowIso = isoDay(new Date(orgToday(timezone).getTime() + DAY_MS))
   const relative = (iso: string) => (iso === todayIso ? "Today" : iso === tomorrowIso ? "Tomorrow" : null)
@@ -113,7 +116,7 @@ export default async function CelebrationsPage({ params }: { params: Promise<{ o
                     <div className="min-w-0 flex-1">
                       <p className="mb-2 text-xs font-medium text-muted">
                         {rel ? <span className="font-semibold text-brand">{rel}, </span> : null}
-                        {formatDay(d)}
+                        {show.day(d, SHORT_DATE)}
                       </p>
                       <ul className="grid grid-cols-1 md:grid-cols-2 gap-2">
                         {events.map((e) => (
@@ -172,7 +175,7 @@ export default async function CelebrationsPage({ params }: { params: Promise<{ o
                     </span>
                     <span className="flex-shrink-0 text-right text-xs text-muted whitespace-nowrap">
                       Joined
-                      <span className="block font-medium text-ink">{formatDay(asDate(p.joined))}</span>
+                      <span className="block font-medium text-ink">{show.day(asDate(p.joined), SHORT_DATE)}</span>
                     </span>
                   </Link>
                 </li>

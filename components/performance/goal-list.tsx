@@ -1,19 +1,10 @@
+import { getDisplay } from "@/lib/preferences"
 import Link from "next/link"
 import { CalendarDays, ChevronRight, Target } from "lucide-react"
 import { goalProgress } from "@/lib/goals"
 import { cn } from "@/lib/utils"
 import { Avatar } from "@/components/ui/avatar"
 import type { GoalRow } from "@/server/goals"
-
-export function formatGoalDate(s: string | null) {
-  if (!s) return null
-  return new Date(`${s}T00:00:00Z`).toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  })
-}
 
 export function ProgressBar({ current, target }: { current: number; target: number | null }) {
   const pct = goalProgress(current, target)
@@ -74,13 +65,14 @@ function Ring({ pct }: { pct: number | null }) {
 }
 
 /** My goals as cards. */
-export function GoalCards({ goals, orgSlug, todayIso }: { goals: GoalRow[]; orgSlug: string; todayIso: string }) {
+export async function GoalCards({ goals, orgSlug, todayIso }: { goals: GoalRow[]; orgSlug: string; todayIso: string }) {
+  const show = await getDisplay()
   return (
     <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
       {goals.map((g) => {
         const pct = goalProgress(g.currentValue, g.targetValue)
         const st = goalState(g, todayIso)
-        const due = formatGoalDate(g.dueDate)
+        const due = g.dueDate && show.day(g.dueDate)
         return (
           <li key={g.id}>
             <Link

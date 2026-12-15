@@ -36,10 +36,12 @@ const SUB_LABELS: Record<string, string> = {
   directory: "Directory",
   "org-chart": "Org chart",
   approvals: "Approvals",
+  print: "Print",
   reports: "Reports",
   users: "Users and roles",
   holidays: "Holidays",
   security: "Password and security",
+  preferences: "Personal preferences",
 }
 
 type Props = {
@@ -65,7 +67,7 @@ export function Topbar({ orgSlug, orgName, role = "EMPLOYEE", unread = 0, menuOp
   })
 
   return (
-    <header className="fixed top-0 right-0 left-0 lg:left-60 h-14 border-b border-line bg-white flex items-center gap-2 sm:gap-4 px-3 sm:px-6 z-10">
+    <header className="print:hidden fixed top-0 right-0 left-0 lg:left-60 h-14 border-b border-line bg-white flex items-center gap-2 sm:gap-4 px-3 sm:px-6 z-10">
       <button
         type="button"
         onClick={onMenu}

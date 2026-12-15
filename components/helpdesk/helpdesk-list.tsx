@@ -1,5 +1,7 @@
 "use client"
 
+import type { Display } from "@/lib/display"
+import { useDisplay } from "@/components/display-provider"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect, useMemo, useState, useTransition } from "react"
@@ -66,7 +68,7 @@ const PRIORITY: Record<string, { label: string; cls: string }> = {
   URGENT: { label: "Urgent", cls: "text-red-600" },
 }
 
-function ago(iso: string) {
+function ago(show: Display, iso: string) {
   const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
   if (min < 1) return "just now"
   if (min < 60) return `${min} min ago`
@@ -74,7 +76,7 @@ function ago(iso: string) {
   if (h < 24) return `${h} h ago`
   const d = Math.round(h / 24)
   if (d < 30) return `${d} day${d === 1 ? "" : "s"} ago`
-  return new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })
+  return show.on(iso)
 }
 
 export function HelpdeskList({
@@ -90,6 +92,7 @@ export function HelpdeskList({
   isHr: boolean
   counts: Record<string, number>
 }) {
+  const show = useDisplay()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [category, setCategory] = useState("")
@@ -224,7 +227,7 @@ export function HelpdeskList({
                           <span>{t.category}</span>
                           {isHr && t.by && <><span aria-hidden>·</span><span>{t.by}</span></>}
                           <span aria-hidden>·</span>
-                          <span>{ago(t.createdAt)}</span>
+                          <span>{ago(show, t.createdAt)}</span>
                           {t.replies > 0 && (
                             <span className="inline-flex items-center gap-1">
                               <span aria-hidden>·</span>

@@ -1,5 +1,7 @@
 "use client"
 
+import { SHORT_DATE } from "@/lib/display"
+import { useDisplay } from "@/components/display-provider"
 import { useMemo, useState, useTransition } from "react"
 import { changeRole, setUserActive, cancelInvite } from "@/server/actions/users"
 import { createInvite } from "@/server/actions/invites"
@@ -61,6 +63,7 @@ type Props = {
 }
 
 export function UsersAndRoles({ orgSlug, actorRole, users, invites, seatsUsed, maxSeats }: Props) {
+  const display = useDisplay()
   const [query, setQuery] = useState("")
   const [show, setShow] = useState<"all" | "active" | "off">("all")
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null)
@@ -248,7 +251,7 @@ export function UsersAndRoles({ orgSlug, actorRole, users, invites, seatsUsed, m
                 {invites.map((i) => (
                   <li key={i.id} className="px-5 py-3 text-sm">
                     <p className="truncate font-medium text-ink">{i.name}</p>
-                    <p className="truncate text-xs text-muted">{i.email} · expires {new Date(i.expiresAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}</p>
+                    <p className="truncate text-xs text-muted">{i.email} · expires {display.on(i.expiresAt, SHORT_DATE)}</p>
                     <div className="mt-2 flex gap-2">
                       {i.employeeId && (
                         <button type="button" disabled={pending} onClick={() => run(() => createInvite(orgSlug, i.employeeId!))} className="h-8 rounded-lg border border-gray-300 px-3 text-xs font-semibold text-ink hover:border-brand hover:text-brand disabled:opacity-50">

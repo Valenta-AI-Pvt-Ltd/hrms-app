@@ -125,10 +125,27 @@ model User {
   assignedTickets HelpDeskTicket[]    @relation("AssignedTickets")
   createdTickets  HelpDeskTicket[]    @relation("CreatedTickets")
   sessions        Session[]
+  preference      UserPreference?
   org             Organization?       @relation(fields: [orgId], references: [id])
 
   @@unique([orgId, email])
   @@map("users")
+}
+
+// What a person chose for themselves. Kept out of User, so signing in never depends on it.
+model UserPreference {
+  userId     String   @id
+  orgId      String
+  timeZone   String? // empty: the same as the company
+  dateFormat String? // see lib/display.ts
+  language   String   @default("en")
+  muted      String[] // notice types that are switched off, see lib/notice-types.ts
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@map("user_preferences")
 }
 
 model Account {
@@ -223,9 +240,9 @@ model Holiday {
 }
 
 model Employee {
-  id                String               @id @default(cuid())
+  id                String                   @id @default(cuid())
   orgId             String
-  userId            String               @unique
+  userId            String                   @unique
   employeeCode      String
   firstName         String
   lastName          String
@@ -238,8 +255,8 @@ model Employee {
   managerId         String?
   designation       String?
   grade             String?
-  employmentType    EmploymentType       @default(FULL_TIME)
-  status            EmployeeStatus       @default(ACTIVE)
+  employmentType    EmploymentType           @default(FULL_TIME)
+  status            EmployeeStatus           @default(ACTIVE)
   joinDate          DateTime?
   exitDate          DateTime?
   // From the Zoho People export
@@ -254,27 +271,35 @@ model Employee {
   personalEmail     String?
   maritalStatus     String?
   aboutMe           String?
-  createdAt         DateTime             @default(now())
-  updatedAt         DateTime             @updatedAt
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
   attendance        AttendanceRecord[]
   compensation      CompensationRecord[]
-  enrollments       CourseEnrollment[]   @relation("EmpEnrollments")
-  deptHead          Department[]         @relation("DeptHead")
+  enrollments       CourseEnrollment[]       @relation("EmpEnrollments")
+  deptHead          Department[]             @relation("DeptHead")
   documents         EmployeeDocument[]
-  department        Department?          @relation(fields: [departmentId], references: [id])
-  location          Location?            @relation(fields: [locationId], references: [id])
-  manager           Employee?            @relation("ReportingLine", fields: [managerId], references: [id])
-  directReports     Employee[]           @relation("ReportingLine")
-  org               Organization         @relation(fields: [orgId], references: [id])
-  user              User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  goals             Goal[]               @relation("EmployeeGoals")
+  department        Department?              @relation(fields: [departmentId], references: [id])
+  location          Location?                @relation(fields: [locationId], references: [id])
+  manager           Employee?                @relation("ReportingLine", fields: [managerId], references: [id])
+  directReports     Employee[]               @relation("ReportingLine")
+  org               Organization             @relation(fields: [orgId], references: [id])
+  user              User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goals             Goal[]                   @relation("EmployeeGoals")
   leaveBalances     LeaveBalance[]
   leaveRequests     LeaveRequest[]
-  offboarding       OffboardingCase[]    @relation("EmployeeOffboarding")
+  offboarding       OffboardingCase[]        @relation("EmployeeOffboarding")
   onboarding        OnboardingTask[]
   performance       PerformanceReview[]
   photo             EmployeePhoto?
-  reviews2          PerformanceReview2[] @relation("Emp2Reviews")
+  profile           EmployeeProfile?         @relation("ProfileOf")
+  buddyOf           EmployeeProfile[]        @relation("BuddyOf")
+  workExperience    EmployeeWorkExperience[]
+  education         EmployeeEducation[]
+  dependents        EmployeeDependent[]
+  forms             EmployeeForm[]
+  changeRequests    ProfileChangeRequest[]
+  payment           EmployeePayment?
+  reviews2          PerformanceReview2[]     @relation("Emp2Reviews")
   timesheets        Timesheet[]
 
   @@unique([orgId, employeeCode])
@@ -299,6 +324,174 @@ model EmployeePhoto {
 
   @@index([orgId])
   @@map("employee_photos")
+}
+
+// Details that only some people may see. Kept out of Employee, because many screens load that
+// whole row. The fields are described in lib/profile-fields.ts.
+model EmployeeProfile {
+  id                     String    @id @default(cuid())
+  orgId                  String
+  employeeId             String    @unique
+  technicalSkills        String?
+  applications           String?
+  nonTechnicalSkills     String?
+  otherSkills            String?
+  workPhone              String?
+  currentWorkLocation    String?
+  hybridGroup            String?
+  noticePeriod           String?
+  totalExperience        String?
+  buddyId                String?
+  traineeJoinDate        DateTime?
+  trainingCompletionDate DateTime?
+  probationEndDate       DateTime?
+  probationExtStartDate  DateTime?
+  probationExtEndDate    DateTime?
+  pipStartDate           DateTime?
+  pipEndDate             DateTime?
+  resignationDate        DateTime?
+  lastWorkingDay         DateTime?
+  currentAddress         String?
+  permanentAddress       String?
+  emergencyContactName   String?
+  emergencyContactPhone  String?
+  fathersName            String?
+  weddingDay             DateTime?
+  passportNumber         String?
+  passportExpiry         DateTime?
+  experienceSummary      String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+  employee               Employee  @relation("ProfileOf", fields: [employeeId], references: [id], onDelete: Cascade)
+  buddy                  Employee? @relation("BuddyOf", fields: [buddyId], references: [id], onDelete: SetNull)
+
+  @@index([orgId])
+  @@index([buddyId])
+  @@map("employee_profiles")
+}
+
+// Changes an employee asked for that HR must approve first. See lib/profile-request.ts.
+model ProfileChangeRequest {
+  id           String               @id @default(cuid())
+  orgId        String
+  employeeId   String
+  openFor      String?              @unique // the employee's id while waiting, then empty: at most one waiting request each
+  status       ProfileRequestStatus @default(PENDING)
+  fields       String[] // which details, kept after the decision
+  changes      Json // the new values; emptied after the decision, so old personal data is not kept twice
+  payment      String? // asked bank and ID details, encrypted; also emptied
+  reason       String? // why it was rejected
+  reviewedById String? // user id
+  reviewedAt   DateTime?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  employee     Employee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, status])
+  @@index([employeeId])
+  @@map("profile_change_requests")
+}
+
+enum ProfileRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+// Bank, tax and government numbers, all in one encrypted text. See server/payment-details.ts.
+model EmployeePayment {
+  id         String   @id @default(cuid())
+  orgId      String
+  employeeId String   @unique
+  sealed     String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@map("employee_payments")
+}
+
+// The related forms of a profile: assets, training, travel and so on. Each form's fields are
+// described in lib/related-forms.ts.
+model EmployeeForm {
+  id           String                @id @default(cuid())
+  orgId        String
+  employeeId   String
+  form         String
+  number       Int? // counted per workspace and form, for example TR-12
+  values       Json
+  status       ProfileRequestStatus? // empty: a form without approval
+  reason       String? // why it was rejected
+  createdById  String? // user ids
+  changedById  String?
+  changedAt    DateTime?
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+  employee     Employee              @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  documents    EmployeeDocument[]
+
+  @@unique([orgId, form, number])
+  @@index([orgId, status])
+  @@index([employeeId])
+  @@map("employee_forms")
+}
+
+model EmployeeWorkExperience {
+  id          String    @id @default(cuid())
+  orgId       String
+  employeeId  String
+  companyName String
+  jobTitle    String?
+  fromDate    DateTime?
+  toDate      DateTime?
+  description String?
+  relevance   String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  employee    Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@index([employeeId])
+  @@map("employee_work_experience")
+}
+
+model EmployeeEducation {
+  id             String    @id @default(cuid())
+  orgId          String
+  employeeId     String
+  school         String
+  degree         String?
+  fieldOfStudy   String?
+  completionDate DateTime?
+  notes          String?
+  interests      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  employee       Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@index([employeeId])
+  @@map("employee_education")
+}
+
+model EmployeeDependent {
+  id           String    @id @default(cuid())
+  orgId        String
+  employeeId   String
+  name         String
+  relationship String?
+  dateOfBirth  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  employee     Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@index([employeeId])
+  @@map("employee_dependents")
 }
 
 model LeaveType {
@@ -504,21 +697,26 @@ model ApplicationNote {
 }
 
 model EmployeeDocument {
-  id         String    @id @default(cuid())
-  orgId      String
-  employeeId String
-  name       String
-  type       String
-  fileUrl    String
-  fileSize   Int?
-  expiryDate DateTime?
-  isVerified Boolean   @default(false)
-  uploadedBy String?
-  tags       String[]
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-  employee   Employee  @relation(fields: [employeeId], references: [id])
+  id          String        @id @default(cuid())
+  orgId       String
+  employeeId  String
+  name        String
+  type        String // see lib/document-types.ts
+  formId      String? // the related form it belongs to, for example the receipt of a travel expense
+  fileUrl     String // where the file is, for example "s3:org/employee/id"; see lib/storage
+  contentType String?
+  fileSize    Int?
+  expiryDate  DateTime?
+  isVerified  Boolean       @default(false)
+  uploadedBy  String?
+  tags        String[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  employee    Employee      @relation(fields: [employeeId], references: [id])
+  form        EmployeeForm? @relation(fields: [formId], references: [id])
 
+  @@index([orgId, employeeId])
+  @@index([formId])
   @@map("employee_documents")
 }
 

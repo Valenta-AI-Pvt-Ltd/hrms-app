@@ -12,18 +12,21 @@ import {
   managerChainHasEmployee,
   parseDay,
   validEmail,
+  UserError,
   validPhone,
   type FieldValue,
 } from "@/lib/employee-edit"
+import { MAX_ROWS } from "@/lib/profile-fields"
+import { saveDetails } from "@/server/profile-details"
+import { sendRequest } from "@/server/profile-requests"
+import { notifyHr } from "@/lib/notify"
+import { savePayment } from "@/server/payment-details"
 
 export type EditResult = { ok: boolean; message?: string }
 
 const HR_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
 const TYPES: EmploymentType[] = ["FULL_TIME", "PART_TIME", "CONTRACT", "INTERN", "CONSULTANT"]
 const ACTIVE = ["ACTIVE", "ON_LEAVE", "NOTICE_PERIOD"] as const
-
-// An error whose message is safe and useful to show to the person
-class UserError extends Error {}
 
 function failure(e: unknown): EditResult {
   if (e instanceof UserError) return { ok: false, message: e.message }
@@ -35,7 +38,16 @@ function failure(e: unknown): EditResult {
 
 const text = (max: number) => z.string().max(max, "One of the values is too long")
 
+// The extra details. Their own rules are in lib/profile-fields.ts; this only limits the size.
+const texts = z.record(text(60), text(5000))
+const list = z.object({ rows: z.array(texts).max(MAX_ROWS, `At most ${MAX_ROWS} rows`), removed: z.array(text(100)).max(MAX_ROWS) })
+const profileSchema = texts.optional()
+const listsSchema = z.object({ workExperience: list, education: list, dependents: list }).partial().optional()
+
 const editSchema = z.object({
+  profile: profileSchema,
+  lists: listsSchema,
+  payment: texts.optional(),
   firstName: text(80),
   lastName: text(80),
   employeeCode: text(40),
@@ -62,6 +74,9 @@ const editSchema = z.object({
 })
 
 const myDetailsSchema = z.object({
+  profile: profileSchema,
+  // Only what the person touched; goes to HR for approval
+  request: z.object({ fields: texts, lists: listsSchema, payment: texts.optional() }).optional(),
   phone: text(40),
   personalEmail: text(254),
   aboutMe: text(2000),
@@ -174,7 +189,11 @@ export async function updateEmployee(orgSlug: string, employeeId: string, input:
         aboutMe: emp.aboutMe,
       }
       const changed = diffFields(prev, next)
-      if (changed.length === 0) return false
+      const details = await saveDetails(tx, orgId, emp.id, d, "hr")
+      const paid = await savePayment(tx, orgId, emp.id, d.payment ?? {})
+      if (paid.length)
+        await audit(tx, actor, { action: AUDIT_ACTIONS.paymentUpdated, entity: "employee", entityId: emp.id, after: { details: paid } })
+      if (changed.length === 0 && !details) return paid.length > 0
 
       if (changed.includes("employeeCode")) {
         const dup = await tx.employee.findFirst({
@@ -215,7 +234,7 @@ export async function updateEmployee(orgSlug: string, employeeId: string, input:
           data.employeeTypeLabel = null // the old text label would no longer match
         } else data[k] = next[k]
       }
-      await tx.employee.update({ where: { id: emp.id }, data: data as Prisma.EmployeeUncheckedUpdateInput })
+      if (changed.length) await tx.employee.update({ where: { id: emp.id }, data: data as Prisma.EmployeeUncheckedUpdateInput })
 
       if (changed.includes("firstName") || changed.includes("lastName")) {
         await tx.user.update({ where: { id: emp.userId }, data: { name: `${firstName} ${lastName}` } })
@@ -225,8 +244,9 @@ export async function updateEmployee(orgSlug: string, employeeId: string, input:
         action: AUDIT_ACTIONS.employeeUpdated,
         entity: "employee",
         entityId: emp.id,
-        before: pickChanged(prev, changed),
-        after: pickChanged(next, changed),
+        before: { ...pickChanged(prev, changed), ...details?.before },
+        // "details" names every extra detail that changed; personal ones are never written with their values
+        after: { ...pickChanged(next, changed), ...details?.after, ...(details && { details: details.changed }) },
       })
       return true
     })
@@ -239,7 +259,8 @@ export async function updateEmployee(orgSlug: string, employeeId: string, input:
   }
 }
 
-// A person updates their own phone, personal email and about me. The record always comes from
+// A person updates their own phone, personal email, about me, skills, current address and
+// emergency contact. Other changes become a request for HR. The record always comes from
 // the session, so an id sent by the browser is never used.
 export async function updateMyDetails(orgSlug: string, input: unknown): Promise<EditResult> {
   try {
@@ -258,7 +279,7 @@ export async function updateMyDetails(orgSlug: string, input: unknown): Promise<
     }
 
     const employeeId = actor.employeeId
-    const saved = await unscopedPrisma.$transaction(async (tx) => {
+    const { saved, request } = await unscopedPrisma.$transaction(async (tx) => {
       const emp = await tx.employee.findFirst({ where: { id: employeeId, orgId: actor.orgId } })
       if (!emp) throw new UserError("Employee not found")
 
@@ -268,24 +289,41 @@ export async function updateMyDetails(orgSlug: string, input: unknown): Promise<
         aboutMe: emp.aboutMe,
       }
       const changed = diffFields(prev, next)
-      if (changed.length === 0) return false
+      const details = await saveDetails(tx, actor.orgId, emp.id, { profile: d.profile }, "own")
+      const request = d.request ? await sendRequest(tx, actor, emp.id, d.request) : null
+      if (changed.length === 0 && !details) return { saved: false, request }
 
       const data: Record<string, unknown> = {}
       for (const k of changed) data[k] = next[k]
-      await tx.employee.update({ where: { id: emp.id }, data: data as Prisma.EmployeeUncheckedUpdateInput })
+      if (changed.length) await tx.employee.update({ where: { id: emp.id }, data: data as Prisma.EmployeeUncheckedUpdateInput })
 
       // Personal details: record THAT they changed, never the values
       await audit(tx, actor, {
         action: AUDIT_ACTIONS.myDetailsUpdated,
         entity: "employee",
         entityId: emp.id,
-        after: { changed },
+        after: { changed: [...changed, ...(details?.changed ?? [])] },
       })
-      return true
+      return { saved: true, request }
     })
 
+    if (request?.isNew) {
+      const me = await unscopedPrisma.employee.findFirst({
+        where: { id: employeeId, orgId: actor.orgId },
+        select: { firstName: true, lastName: true },
+      })
+      await notifyHr({
+        orgId: actor.orgId,
+        exceptUserId: actor.userId,
+        title: "Profile changes to approve",
+        body: `${me?.firstName} ${me?.lastName} asked to change: ${request.labels.join(", ")}`,
+        type: "profile",
+        link: `/${orgSlug}/people/approvals?type=Profile`,
+      })
+    }
+
     revalidatePath(`/${orgSlug}/people/${employeeId}`)
-    return { ok: true, message: saved ? "Saved" : "Nothing was changed" }
+    return { ok: true, message: request?.labels.length ? "Sent to HR" : saved || request ? "Saved" : "Nothing was changed" }
   } catch (e) {
     return failure(e)
   }

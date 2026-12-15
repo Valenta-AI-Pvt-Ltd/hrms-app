@@ -1,11 +1,12 @@
 "use client"
 
+import { SHORT_DATE } from "@/lib/display"
+import { useDisplay } from "@/components/display-provider"
 import { Fragment, useMemo, useState, useTransition } from "react"
 import { Calendar, CheckCircle, XCircle, Clock, Plus, AlertTriangle, Inbox } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { available as daysLeft, entitled } from "@/lib/leave-math"
 import { contextFor, dayOff, workingDays, type CalendarData } from "@/lib/calendar"
-import { format } from "date-fns"
 import { applyLeave, approveLeave, rejectLeave, cancelLeave } from "@/server/actions/leave"
 
 type LeaveType = {
@@ -97,6 +98,7 @@ export function LeaveDashboard({
   orgId, orgSlug, employeeId, employeeName,
   isManager, leaveTypes, leaveBalances, myRequests, pendingRequests, year, calendar, locationId,
 }: Props) {
+  const show = useDisplay()
   const [tab, setTab] = useState<Tab>("balances")
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
@@ -396,8 +398,8 @@ export function LeaveDashboard({
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-ink">{r.leaveType.name}</span>
                         <span className="block truncate text-xs text-muted">
-                          {format(new Date(r.fromDate), "d MMM")}
-                          {format(new Date(r.fromDate), "d MMM") !== format(new Date(r.toDate), "d MMM") ? ` – ${format(new Date(r.toDate), "d MMM")}` : ""}
+                          {show.day(r.fromDate, SHORT_DATE)}
+                          {show.day(r.fromDate, SHORT_DATE) !== show.day(r.toDate, SHORT_DATE) ? ` – ${show.day(r.toDate, SHORT_DATE)}` : ""}
                           , {r.days} {r.days === 1 ? "day" : "days"}
                         </span>
                       </span>
@@ -586,7 +588,7 @@ export function LeaveDashboard({
                           {req.reason && <p className="mt-0.5 max-w-xs truncate text-xs text-muted">{req.reason}</p>}
                         </td>
                         <td className="px-4 py-3 text-ink whitespace-nowrap">
-                          {format(new Date(req.fromDate), "d MMM")} – {format(new Date(req.toDate), "d MMM yyyy")}
+                          {show.range(req.fromDate, req.toDate)}
                         </td>
                         <td className="px-4 py-3 font-semibold text-ink tabular-nums">{req.days}</td>
                         <td className="px-4 py-3">
@@ -655,7 +657,7 @@ export function LeaveDashboard({
                           </td>
                           <td className="px-4 py-3 text-ink">{req.leaveType.name}</td>
                           <td className="px-4 py-3 text-ink whitespace-nowrap">
-                            {format(new Date(req.fromDate), "d MMM")} – {format(new Date(req.toDate), "d MMM yyyy")}
+                            {show.range(req.fromDate, req.toDate)}
                           </td>
                           <td className="px-4 py-3 font-semibold text-ink tabular-nums">{req.days}</td>
                           <td className="px-4 py-3 max-w-[14rem] truncate text-muted">{req.reason || "—"}</td>

@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { CalendarHeart, CalendarRange, ChevronRight, Settings2, ShieldCheck, UsersRound } from "lucide-react"
+import { CalendarHeart, CalendarRange, ChevronRight, Settings2, ShieldCheck, SlidersHorizontal, UsersRound } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 type Group = { title: string; items: { label: string; href: string }[] }
@@ -10,6 +10,7 @@ type Group = { title: string; items: { label: string; href: string }[] }
 // Icon and one-line hint for each section, by its link
 const META: Record<string, { icon: typeof Settings2; hint: string }> = {
   "/security": { icon: ShieldCheck, hint: "Password and privacy" },
+  "/preferences": { icon: SlidersHorizontal, hint: "Notifications, dates, language" },
   "/users": { icon: UsersRound, hint: "Access, roles and invites" },
   "/leave": { icon: CalendarRange, hint: "Leave types and allowances" },
   "/holidays": { icon: CalendarHeart, hint: "Weekends and holidays" },

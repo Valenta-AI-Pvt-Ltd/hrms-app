@@ -1,3 +1,5 @@
+import { SHORT_DATE } from "@/lib/display"
+import { getDisplay } from "@/lib/preferences"
 import { notFound } from "next/navigation"
 import { unscopedPrisma } from "@/lib/prisma"
 import { requireActor } from "@/lib/access"
@@ -16,7 +18,6 @@ const DAYS = 7
 const NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 const TABS: TimesheetTab[] = ["logs", "timesheet", "jobs", "projects", "schedule"]
 
-const fmtDay = (d: Date) => d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" })
 const iso = (t: number) => new Date(t).toISOString().slice(0, 10)
 
 export default async function TimesheetsPage({
@@ -57,7 +58,8 @@ export default async function TimesheetsPage({
     if (!isNaN(t) && new Date(t).getUTCDay() === 1 && t >= minWeek && t <= maxWeek) week = t
   }
   const monday = new Date(week)
-  const weekLabel = `Week of ${fmtDay(monday)} to ${fmtDay(new Date(week + 6 * DAY))}`
+  const show = await getDisplay()
+  const weekLabel = `Week of ${show.day(monday, SHORT_DATE)} to ${show.day(new Date(week + 6 * DAY), SHORT_DATE)}`
   const todayIdx = todayT >= week && todayT < week + DAYS * DAY ? Math.round((todayT - week) / DAY) : -1
 
   // Month for the time log calendar, kept inside the weeks the timesheet allows

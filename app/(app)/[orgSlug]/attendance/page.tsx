@@ -1,3 +1,4 @@
+import { getDisplay } from "@/lib/preferences"
 import { notFound } from "next/navigation"
 import { unscopedPrisma } from "@/lib/prisma"
 import { requireActor } from "@/lib/access"
@@ -123,7 +124,7 @@ export default async function AttendancePage({
   return (
     <AttendancePanel
       orgSlug={orgSlug}
-      todayLabel={today.toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "short", timeZone: "UTC" })}
+      todayLabel={(await getDisplay()).day(today, { weekday: "long", day: "2-digit", month: "short" })}
       todayIso={today.toISOString().slice(0, 10)}
       checkInAt={rec?.checkIn ? rec.checkIn.toISOString() : null}
       checkOutAt={rec?.checkOut ? rec.checkOut.toISOString() : null}

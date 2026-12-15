@@ -5,6 +5,8 @@ import type { Prisma } from "@prisma/client"
 import { requireActor, type Actor } from "@/lib/access"
 import type { Role } from "@prisma/client"
 import { getOrgSettings } from "@/lib/settings"
+import { SHORT_DATE } from "@/lib/display"
+import { getDisplay } from "@/lib/preferences"
 import { orgToday } from "@/lib/dates"
 
 export type Viewer = { userId?: string | null; orgId?: string | null }
@@ -23,8 +25,11 @@ async function todayFor(orgId: string) {
   return orgToday(timezone)
 }
 
-const fmtDay = (d: Date) =>
-  d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" })
+// "15 Dec", the way the signed-in person wants it
+async function shortDay() {
+  const show = await getDisplay()
+  return (d: Date) => show.day(d, SHORT_DATE)
+}
 
 const fullName = (e: { firstName: string; lastName: string; displayName: string | null }) =>
   e.displayName ?? `${e.firstName} ${e.lastName}`.trim()
@@ -244,6 +249,7 @@ export async function getDirectory(
     }),
   ])
 
+  const fmtDay = await shortDay()
   const all: PersonCard[] = people.map((p) => {
     const live = ex
       ? { status: "exited" as LiveStatus, label: p.exitDate ? `Left ${fmtDay(p.exitDate)}` : "Former employee" }
@@ -357,6 +363,7 @@ export async function getApprovalRows(orgSlug: string, viewer: Viewer, type?: st
     }),
   ])
 
+  const fmtDay = await shortDay()
   const rows: ApprovalRow[] = []
 
   for (const t of sheets) {
@@ -467,6 +474,7 @@ export async function getTeamReport(
     byLocation.set(loc, (byLocation.get(loc) ?? 0) + 1)
   }
 
+  const fmtDay = await shortDay()
   const alerts: string[] = []
   if (availability.pending > 0) alerts.push(`${availability.pending} yet to check in`)
   if (stuckSheets > 0) alerts.push(`${stuckSheets} timesheet${stuckSheets === 1 ? "" : "s"} waiting for approval`)

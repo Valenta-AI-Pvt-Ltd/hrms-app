@@ -1,11 +1,12 @@
+import { SHORT_DATE } from "@/lib/display"
+import { getDisplay } from "@/lib/preferences"
 import Link from "next/link"
 import { ChevronRight, LogIn, Cake, PartyPopper, UserPlus, CheckCircle2, Home as HomeIcon, Building2, Coffee } from "lucide-react"
 import type { HomeAttendance, HomeSnapshot, AttentionItem, HomeToday, HomePerson } from "@/server/home"
-import { formatTime, formatDay } from "@/lib/dates"
+import { formatTime } from "@/lib/dates"
 import { Avatar } from "@/components/ui/avatar"
 
 // "2026-12-14" (a calendar day) as "14 Dec"
-const day = (iso: string) => formatDay(new Date(`${iso}T00:00:00Z`))
 
 const card = "rounded-xl border border-line bg-white"
 
@@ -193,7 +194,8 @@ function CelebrationLine({
   )
 }
 
-export function TodayCelebrations({ today, base }: { today: HomeToday | null; base: string }) {
+export async function TodayCelebrations({ today, base }: { today: HomeToday | null; base: string }) {
+  const show = await getDisplay()
   if (!today) return null
   const total = today.birthdays.length + today.anniversaries.length + today.newJoiners.length
   if (total === 0) return null
@@ -204,8 +206,8 @@ export function TodayCelebrations({ today, base }: { today: HomeToday | null; ba
         <Link href={`${base}/celebrations`} className="text-sm font-semibold text-brand hover:text-brand-dark">See all</Link>
       </div>
       <ul className="mt-1 divide-y divide-line">
-        <CelebrationLine icon={Cake} label="Birthdays" anchor="birthdays" people={today.birthdays} base={base} next={today.birthdays[0] ? day(today.birthdays[0].on) : undefined} />
-        <CelebrationLine icon={PartyPopper} label="Anniversaries" anchor="anniversaries" people={today.anniversaries} base={base} next={today.anniversaries[0] ? day(today.anniversaries[0].on) : undefined} />
+        <CelebrationLine icon={Cake} label="Birthdays" anchor="birthdays" people={today.birthdays} base={base} next={today.birthdays[0] ? show.day(today.birthdays[0].on, SHORT_DATE) : undefined} />
+        <CelebrationLine icon={PartyPopper} label="Anniversaries" anchor="anniversaries" people={today.anniversaries} base={base} next={today.anniversaries[0] ? show.day(today.anniversaries[0].on, SHORT_DATE) : undefined} />
         <CelebrationLine icon={UserPlus} label="New joiners" anchor="new-joiners" people={today.newJoiners} base={base} />
       </ul>
     </div>

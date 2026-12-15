@@ -1,3 +1,5 @@
+import { SHORT_DATE } from "@/lib/display"
+import { getDisplay } from "@/lib/preferences"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { Users, CalendarOff, ClipboardCheck, Briefcase } from "lucide-react"
@@ -8,7 +10,7 @@ import { unscopedPrisma } from "@/lib/prisma"
 import { AgentHome } from "@/components/home/agent-home"
 import { messagesFor, recentConversations } from "@/lib/agent/conversations"
 import { getOrgSettings } from "@/lib/settings"
-import { orgHour, orgToday, formatDay, DAY_MS } from "@/lib/dates"
+import { orgHour, orgToday, DAY_MS } from "@/lib/dates"
 import { getHomeData } from "@/server/home"
 import { MyDay, Attention, TodayCelebrations } from "@/components/home/home-blocks"
 import { getMySpace } from "@/server/my-space"
@@ -29,9 +31,10 @@ import { Avatar } from "@/components/ui/avatar"
 
 const HR_ROLES = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
 
-function dateRange(from: Date, to: Date) {
-  const a = formatDay(from)
-  const b = formatDay(to)
+async function dateRange(from: Date, to: Date) {
+  const show = await getDisplay()
+  const a = show.day(from, SHORT_DATE)
+  const b = show.day(to, SHORT_DATE)
   return a === b ? a : `${a} – ${b}`
 }
 
@@ -117,7 +120,8 @@ export default async function OrgHomePage({
       ])
     : [[], null]
 
-  const hour = orgHour(timezone)
+  const show = await getDisplay()
+  const hour = orgHour(show.timeZone)
   const greeting =
     hour < 12 ? "Good morning" :
     hour < 17 ? "Good afternoon" :
@@ -165,7 +169,7 @@ export default async function OrgHomePage({
   if (view === "overview") {
     const space = actor.employeeId ? await getMySpace(org.id, actor.employeeId, timezone) : null
     const tab: SpaceTab = SPACE_TABS.some((t) => t.id === sp.tab) ? (sp.tab as SpaceTab) : "activities"
-    const dateLine = orgToday(timezone).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })
+    const dateLine = show.day(orgToday(timezone), { weekday: "long", day: "numeric", month: "long" })
 
     return (
       <div className="space-y-5 lg:flex lg:h-[calc(100dvh-6.5rem)] lg:flex-col lg:gap-5 lg:space-y-0">
@@ -173,7 +177,7 @@ export default async function OrgHomePage({
         <div className="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
           {/* Cover: plain navy with a light dot texture */}
           <div
-            className="relative h-32 flex-shrink-0 overflow-hidden rounded-xl bg-ink sm:h-36"
+            className="relative h-32 flex-shrink-0 rounded-xl bg-ink sm:h-36"
             style={{ backgroundImage: "radial-gradient(rgba(255,255,255,0.09) 1px, transparent 1px)", backgroundSize: "18px 18px" }}
           >
             <div className="absolute right-4 top-4 flex items-start gap-3 sm:right-5">
@@ -181,7 +185,7 @@ export default async function OrgHomePage({
                 <p className="text-xs font-medium uppercase tracking-wider text-brand-light">{dateLine}</p>
                 <p className="mt-0.5 text-sm font-semibold text-white">{org.name}</p>
               </div>
-              <CoverMenu base={base} />
+              <CoverMenu base={base} employeeId={actor.employeeId} />
             </div>
           </div>
 
@@ -240,7 +244,7 @@ export default async function OrgHomePage({
       ]
     : []
 
-  const today = orgToday(timezone).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })
+  const today = show.day(orgToday(timezone), { weekday: "long", day: "numeric", month: "long" })
 
   return (
     <div className="space-y-5 xl:space-y-0 xl:flex xl:flex-col xl:gap-5 xl:h-[calc(100dvh-6.5rem)]">
@@ -312,7 +316,7 @@ export default async function OrgHomePage({
 
         {/* Today: what needs HR first, then who is out. One panel, two parts. */}
         <div className="flex flex-col gap-5 xl:min-h-0 xl:overflow-y-auto xl:pr-1 [scrollbar-width:thin]">
-        <MyDay attendance={home.attendance} snapshot={home.snapshot} timezone={timezone} base={base} />
+        <MyDay attendance={home.attendance} snapshot={home.snapshot} timezone={show.timeZone} base={base} />
         <Attention items={home.attention} />
         {showRight && (
           <section aria-labelledby="today-heading" className="rounded-xl border border-line bg-white">
@@ -380,7 +384,7 @@ export default async function OrgHomePage({
                       <span className="min-w-0 flex-1 text-sm text-ink truncate">
                         {r.employee.firstName} {r.employee.lastName}
                       </span>
-                      <span className="text-xs text-muted whitespace-nowrap">Back after {formatDay(r.toDate)}</span>
+                      <span className="text-xs text-muted whitespace-nowrap">Back after {show.day(r.toDate, SHORT_DATE)}</span>
                     </li>
                   ))}
                 </ul>

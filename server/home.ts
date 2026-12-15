@@ -6,6 +6,8 @@ import { DEFAULT_TIMEZONE, getOrgSettings } from "@/lib/settings"
 import { DAY_MS, isoDay, mondayOf, orgMonthStart, orgToday } from "@/lib/dates"
 import { available, balancesFor } from "@/lib/leave-balances"
 import { SENT_BACK } from "@/lib/notify"
+import { countProfileRequests } from "@/server/profile-requests"
+import { countFormRequests } from "@/server/related-forms"
 import { recentJoiners, upcomingAnniversaries, upcomingBirthdays } from "@/lib/celebrations"
 import {
   ACTIVE_STATUSES,
@@ -44,6 +46,8 @@ export type AttentionKind =
   | "ticket_updates"
   | "leave_approvals"
   | "timesheet_approvals"
+  | "profile_approvals"
+  | "form_approvals"
   | "stale_invites"
   | "no_manager"
   | "unassigned_tickets"
@@ -141,7 +145,7 @@ async function attentionBlock(c: Ctx): Promise<AttentionItem[]> {
   const zero = Promise.resolve(0)
   const staleBefore = new Date(c.now.getTime() - INVITE_STALE_DAYS * DAY_MS)
 
-  const [mySheet, notices, leaveApprovals, sheetApprovals, staleInvites, noManager, unassigned] = await Promise.all([
+  const [mySheet, notices, leaveApprovals, sheetApprovals, staleInvites, noManager, unassigned, profileApprovals, formApprovals] = await Promise.all([
     employeeId
       ? prisma.timesheet.findUnique({
           where: { employeeId_weekStart: { employeeId, weekStart: c.weekStart } },
@@ -180,6 +184,8 @@ async function attentionBlock(c: Ctx): Promise<AttentionItem[]> {
     isHr
       ? prisma.helpDeskTicket.count({ where: { orgId, assignedToId: null, status: { in: [...UNRESOLVED_TICKETS] } } })
       : zero,
+    isHr ? countProfileRequests(orgId) : zero,
+    isHr ? countFormRequests(orgId) : zero,
   ])
 
   const noticeCount = (type: string) => notices.find((n) => n.type === type)?._count._all ?? 0
@@ -200,6 +206,8 @@ async function attentionBlock(c: Ctx): Promise<AttentionItem[]> {
   add("ticket_updates", tickets, `${tickets} unread ${plural(tickets, "update", "updates")} on your tickets`, `${b}/helpdesk`)
   add("leave_approvals", leaveApprovals, `${leaveApprovals} leave ${plural(leaveApprovals, "request", "requests")} waiting for you`, `${b}/people/approvals?type=Leave`)
   add("timesheet_approvals", sheetApprovals, `${sheetApprovals} ${plural(sheetApprovals, "timesheet", "timesheets")} waiting for you`, `${b}/people/approvals?type=Timesheet`)
+  add("profile_approvals", profileApprovals, `${profileApprovals} profile ${plural(profileApprovals, "change", "changes")} waiting for you`, `${b}/people/approvals?type=Profile`)
+  add("form_approvals", formApprovals, `${formApprovals} ${plural(formApprovals, "form", "forms")} waiting for you`, `${b}/people/approvals?type=Forms`)
   add("stale_invites", staleInvites, `${staleInvites} ${plural(staleInvites, "invite has", "invites have")} not been accepted after ${INVITE_STALE_DAYS} days`, `${b}/settings/users`)
   add("no_manager", noManager, `${noManager} active ${plural(noManager, "employee has", "employees have")} no manager`, `${b}/people/directory`)
   add("unassigned_tickets", unassigned, `${unassigned} open ${plural(unassigned, "ticket has", "tickets have")} nobody assigned`, `${b}/helpdesk`)

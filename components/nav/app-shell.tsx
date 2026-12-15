@@ -66,8 +66,8 @@ export function AppShell({ children, unread, ...user }: Props) {
         onMenu={() => setMenuOpen(true)}
       />
 
-      <main className="lg:pl-60 pt-14">
-        <div className="w-full max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
+      <main className="lg:pl-60 pt-14 print:p-0">
+        <div className="w-full max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8 lg:py-6 print:p-0">
           {children}
         </div>
       </main>
