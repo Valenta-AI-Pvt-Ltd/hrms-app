@@ -5,11 +5,11 @@ import { audit, AUDIT_ACTIONS } from "@/lib/audit"
 import { isoDay } from "@/lib/dates"
 import { UserError } from "@/lib/employee-edit"
 import { unscopedPrisma } from "@/lib/prisma"
-import { canApprove } from "@/server/employees-people"
 import { colleagues } from "@/server/feedback"
 import { PROFILE_REVIEWERS } from "@/server/profile-requests"
 
 const isHr = (actor: Actor) => PROFILE_REVIEWERS.includes(actor.role)
+const canPlan = (actor: Actor) => isHr(actor) || actor.role === "MANAGER"
 
 /** HR sees every job. Others see the ones they are on or made; a manager also sees their team's. */
 function visible(actor: Actor): Prisma.WorkJobWhereInput {
@@ -20,14 +20,14 @@ function visible(actor: Actor): Prisma.WorkJobWhereInput {
     OR: [
       { createdById: actor.userId },
       { members: { some: { employeeId: id } } },
-      ...(canApprove(actor.role) ? [{ members: { some: { employee: { managerId: id } } } }] : []),
+      ...(canPlan(actor) ? [{ members: { some: { employee: { managerId: id } } } }] : []),
     ],
   }
 }
 
 /** Who this person may put on a job: HR everyone, a manager themselves and their own team. */
 export async function assignable(actor: Actor) {
-  if (!canApprove(actor.role)) return []
+  if (!canPlan(actor)) return []
   return colleagues(actor, isHr(actor) ? undefined : (actor.employeeId ?? "none"))
 }
 
@@ -78,7 +78,7 @@ export async function jobRows(actor: Actor): Promise<JobRow[]> {
   })
 }
 
-const canEdit = (actor: Actor, job: { createdById: string }) => isHr(actor) || (canApprove(actor.role) && job.createdById === actor.userId)
+const canEdit = (actor: Actor, job: { createdById: string }) => isHr(actor) || (canPlan(actor) && job.createdById === actor.userId)
 
 async function find(tx: Prisma.TransactionClient, actor: Actor, id: string) {
   const job = await tx.workJob.findFirst({ where: { AND: [visible(actor), { id }] }, include: { members: true } })
@@ -91,7 +91,7 @@ export type JobInput = { name: string; description: string; estimatedHours: numb
 
 /** Adds or changes a job. Returns who was newly added, so they can be told. */
 export async function saveJob(actor: Actor, id: string | null, input: JobInput): Promise<string[]> {
-  if (!canApprove(actor.role)) throw new AuthError("Not allowed")
+  if (!canPlan(actor)) throw new AuthError("Not allowed")
   const { members: sent, ...data } = input
   const allowed = new Set((await assignable(actor)).map((p) => p.id))
   const { orgId } = actor

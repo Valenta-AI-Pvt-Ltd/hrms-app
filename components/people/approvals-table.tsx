@@ -114,6 +114,7 @@ export function ApprovalsTable({ rows, orgSlug }: { rows: ApprovalRow[]; orgSlug
                       </span>
                       <span className="block truncate text-sm text-ink">{r.request}</span>
                       <span className="block truncate text-xs text-muted">{r.details}</span>
+                      <span className={`block text-xs ${r.overdue ? "font-semibold text-amber-800" : "text-muted"}`}>{r.waiting}</span>
                     </span>
                   </label>
 

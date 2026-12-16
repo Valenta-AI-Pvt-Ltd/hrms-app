@@ -2,6 +2,7 @@
 
 import { unscopedPrisma } from "@/lib/prisma"
 import { requireActor } from "@/lib/access"
+import { canAct, loadRouting } from "@/server/approvals"
 import { notifyEmployee, SENT_BACK } from "@/lib/notify"
 import { ensureBalances } from "@/lib/leave-balances"
 import { employeeContext, workingDays } from "@/lib/holidays"
@@ -9,7 +10,6 @@ import { available } from "@/lib/leave-math"
 import { revalidatePath } from "next/cache"
 import type { Prisma, Role } from "@prisma/client"
 
-const APPROVER_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER", "MANAGER"]
 const HR_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
 const DAY = 86400000
 
@@ -175,19 +175,19 @@ export async function applyLeave(data: {
 
 export async function approveLeave(data: { requestId: string; orgId?: string; orgSlug: string }): Promise<LeaveResult> {
   try {
-    const actor = await requireActor(data.orgSlug, APPROVER_ROLES)
+    const actor = await requireActor(data.orgSlug)
     const out: { employeeId?: string; days?: number; from?: Date } = {}
 
     await withRetry(() => unscopedPrisma.$transaction(async (tx) => {
       const req = await tx.leaveRequest.findFirst({
         where: { id: data.requestId, orgId: actor.orgId, status: "PENDING" },
-        include: { employee: { select: { managerId: true } } },
-      })
+              })
       if (!req) throw new UserError("Request not found or already handled")
       if (actor.employeeId && req.employeeId === actor.employeeId)
         throw new UserError("You cannot approve your own request")
-      if (actor.role === "MANAGER" && req.employee.managerId !== actor.employeeId)
-        throw new UserError("You can only approve requests from your direct reports")
+      // Approval routing decides who may act: the routed approver, or HR
+      if (!canAct(await loadRouting(tx, actor.orgId), actor, "leave", req.employeeId))
+        throw new UserError("This request is not waiting for you")
 
       const res = await tx.leaveRequest.updateMany({
         where: { id: req.id, orgId: actor.orgId, status: "PENDING" },
@@ -221,20 +221,20 @@ export async function approveLeave(data: { requestId: string; orgId?: string; or
 
 export async function rejectLeave(data: { requestId: string; reason: string; orgId?: string; orgSlug: string }): Promise<LeaveResult> {
   try {
-    const actor = await requireActor(data.orgSlug, APPROVER_ROLES)
+    const actor = await requireActor(data.orgSlug)
     const out: { employeeId?: string; days?: number; from?: Date } = {}
     const reason = (data.reason ?? "").slice(0, 500)
 
     await withRetry(() => unscopedPrisma.$transaction(async (tx) => {
       const req = await tx.leaveRequest.findFirst({
         where: { id: data.requestId, orgId: actor.orgId, status: "PENDING" },
-        include: { employee: { select: { managerId: true } } },
-      })
+              })
       if (!req) throw new UserError("Request not found or already handled")
       if (actor.employeeId && req.employeeId === actor.employeeId)
         throw new UserError("You cannot reject your own request")
-      if (actor.role === "MANAGER" && req.employee.managerId !== actor.employeeId)
-        throw new UserError("You can only reject requests from your direct reports")
+      // Approval routing decides who may act: the routed approver, or HR
+      if (!canAct(await loadRouting(tx, actor.orgId), actor, "leave", req.employeeId))
+        throw new UserError("This request is not waiting for you")
 
       const res = await tx.leaveRequest.updateMany({
         where: { id: req.id, orgId: actor.orgId, status: "PENDING" },

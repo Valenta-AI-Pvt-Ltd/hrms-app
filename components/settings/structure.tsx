@@ -1,0 +1,240 @@
+"use client"
+
+import { useState, useTransition } from "react"
+import { useRouter } from "next/navigation"
+import {
+  createDepartment, updateDepartment, deleteDepartment,
+} from "@/server/actions/departments"
+import {
+  createLocation, updateLocation, deleteLocation,
+} from "@/server/actions/locations"
+import type { StructureResult } from "@/lib/org-structure"
+
+export type DeptRow = { id: string; name: string; code: string; people: number; children: number; postings: number }
+export type LocRow = { id: string; name: string; city: string; country: string; timezone: string; people: number; holidays: number }
+
+const input = "mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-ink"
+const primary = "h-9 rounded-lg bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
+const link = "text-xs font-medium underline disabled:opacity-50"
+
+function Banner({ r }: { r: StructureResult | null }) {
+  if (!r) return null
+  return (
+    <div
+      role={r.ok ? "status" : "alert"}
+      className={`rounded-lg border p-3 text-sm ${r.ok ? "border-green-200 bg-green-50 text-green-800" : "border-red-200 bg-red-50 text-red-700"}`}
+    >
+      {r.message}
+    </div>
+  )
+}
+
+function DeptForm({
+  initial, submitLabel, pending, onSubmit, onCancel,
+}: {
+  initial: { name: string; code: string }
+  submitLabel: string
+  pending: boolean
+  onSubmit: (v: { name: string; code: string }) => void
+  onCancel: () => void
+}) {
+  const [f, setF] = useState(initial)
+  return (
+    <form
+      onSubmit={(e) => { e.preventDefault(); onSubmit(f) }}
+      className="grid gap-3 rounded-lg border border-line bg-page p-4 sm:grid-cols-2"
+    >
+      <label className="text-xs text-muted">
+        Name
+        <input required maxLength={80} className={input} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+      </label>
+      <label className="text-xs text-muted">
+        Code (empty = made from the name)
+        <input maxLength={10} className={input} value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} />
+      </label>
+      <div className="flex gap-2 sm:col-span-2">
+        <button type="submit" disabled={pending} className={primary}>{pending ? "Saving..." : submitLabel}</button>
+        <button type="button" onClick={onCancel} className="px-3 text-sm text-muted">Cancel</button>
+      </div>
+    </form>
+  )
+}
+
+function LocForm({
+  initial, submitLabel, pending, onSubmit, onCancel,
+}: {
+  initial: { name: string; city: string; country: string; timezone: string }
+  submitLabel: string
+  pending: boolean
+  onSubmit: (v: { name: string; city: string; country: string; timezone: string }) => void
+  onCancel: () => void
+}) {
+  const [f, setF] = useState(initial)
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
+  return (
+    <form
+      onSubmit={(e) => { e.preventDefault(); onSubmit(f) }}
+      className="grid gap-3 rounded-lg border border-line bg-page p-4 sm:grid-cols-2"
+    >
+      <label className="text-xs text-muted">Name<input required maxLength={80} className={input} value={f.name} onChange={set("name")} /></label>
+      <label className="text-xs text-muted">City<input required maxLength={80} className={input} value={f.city} onChange={set("city")} /></label>
+      <label className="text-xs text-muted">Country<input required maxLength={60} className={input} value={f.country} onChange={set("country")} /></label>
+      <label className="text-xs text-muted">Time zone<input required className={input} value={f.timezone} onChange={set("timezone")} placeholder="Asia/Kolkata" /></label>
+      <div className="flex gap-2 sm:col-span-2">
+        <button type="submit" disabled={pending} className={primary}>{pending ? "Saving..." : submitLabel}</button>
+        <button type="button" onClick={onCancel} className="px-3 text-sm text-muted">Cancel</button>
+      </div>
+    </form>
+  )
+}
+
+export function Structure({
+  orgSlug, departments, locations,
+}: {
+  orgSlug: string
+  departments: DeptRow[]
+  locations: LocRow[]
+}) {
+  const router = useRouter()
+  const [editing, setEditing] = useState<string | null>(null) // "d:<id>", "l:<id>", "d:new", "l:new"
+  const [result, setResult] = useState<StructureResult | null>(null)
+  const [pending, start] = useTransition()
+
+  function run(fn: () => Promise<StructureResult>) {
+    start(async () => {
+      const r = await fn()
+      setResult(r)
+      if (r.ok) {
+        setEditing(null)
+        router.refresh()
+      }
+    })
+  }
+
+  return (
+    <div className="space-y-6">
+      <Banner r={result} />
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold text-ink">Departments</h2>
+        <div className="rounded-2xl border border-line bg-white">
+          <ul className="divide-y divide-line">
+            {departments.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted">No departments yet.</li>}
+            {departments.map((d) => {
+              const used = d.people + d.children + d.postings
+              return (
+                <li key={d.id} className="px-4 py-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-medium text-ink">{d.name}</span>{" "}
+                      <span className="text-xs text-muted">{d.code}</span>
+                      <p className="text-xs text-muted">
+                        {d.people} {d.people === 1 ? "person" : "people"}
+                        {d.children > 0 ? `, ${d.children} sub-department${d.children === 1 ? "" : "s"}` : ""}
+                        {d.postings > 0 ? `, ${d.postings} job posting${d.postings === 1 ? "" : "s"}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex gap-3">
+                      <button type="button" className={link} onClick={() => { setEditing(`d:${d.id}`); setResult(null) }}>Rename</button>
+                      <button
+                        type="button"
+                        className={link}
+                        disabled={pending || used > 0}
+                        title={used > 0 ? "Move the people and items out first" : undefined}
+                        onClick={() => { if (confirm(`Delete ${d.name}?`)) run(() => deleteDepartment(orgSlug, d.id)) }}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                  {editing === `d:${d.id}` && (
+                    <div className="mt-3">
+                      <DeptForm
+                        initial={{ name: d.name, code: d.code }}
+                        submitLabel="Save"
+                        pending={pending}
+                        onCancel={() => setEditing(null)}
+                        onSubmit={(v) => run(() => updateDepartment(orgSlug, d.id, v))}
+                      />
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+        {editing === "d:new" ? (
+          <DeptForm
+            initial={{ name: "", code: "" }}
+            submitLabel="Add department"
+            pending={pending}
+            onCancel={() => setEditing(null)}
+            onSubmit={(v) => run(() => createDepartment(orgSlug, v))}
+          />
+        ) : (
+          <button type="button" className={primary} onClick={() => { setEditing("d:new"); setResult(null) }}>Add department</button>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold text-ink">Locations</h2>
+        <div className="rounded-2xl border border-line bg-white">
+          <ul className="divide-y divide-line">
+            {locations.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted">No locations yet.</li>}
+            {locations.map((l) => {
+              const used = l.people + l.holidays
+              return (
+                <li key={l.id} className="px-4 py-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-medium text-ink">{l.name}</span>{" "}
+                      <span className="text-xs text-muted">{l.city}, {l.country} · {l.timezone}</span>
+                      <p className="text-xs text-muted">
+                        {l.people} {l.people === 1 ? "person" : "people"}
+                        {l.holidays > 0 ? `, ${l.holidays} holiday${l.holidays === 1 ? "" : "s"}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex gap-3">
+                      <button type="button" className={link} onClick={() => { setEditing(`l:${l.id}`); setResult(null) }}>Edit</button>
+                      <button
+                        type="button"
+                        className={link}
+                        disabled={pending || used > 0}
+                        title={used > 0 ? "Move the people and holidays out first" : undefined}
+                        onClick={() => { if (confirm(`Delete ${l.name}?`)) run(() => deleteLocation(orgSlug, l.id)) }}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                  {editing === `l:${l.id}` && (
+                    <div className="mt-3">
+                      <LocForm
+                        initial={{ name: l.name, city: l.city, country: l.country, timezone: l.timezone }}
+                        submitLabel="Save"
+                        pending={pending}
+                        onCancel={() => setEditing(null)}
+                        onSubmit={(v) => run(() => updateLocation(orgSlug, l.id, v))}
+                      />
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+        {editing === "l:new" ? (
+          <LocForm
+            initial={{ name: "", city: "", country: "India", timezone: "Asia/Kolkata" }}
+            submitLabel="Add location"
+            pending={pending}
+            onCancel={() => setEditing(null)}
+            onSubmit={(v) => run(() => createLocation(orgSlug, v))}
+          />
+        ) : (
+          <button type="button" className={primary} onClick={() => { setEditing("l:new"); setResult(null) }}>Add location</button>
+        )}
+      </section>
+    </div>
+  )
+}

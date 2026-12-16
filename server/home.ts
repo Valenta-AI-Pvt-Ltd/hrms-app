@@ -9,13 +9,8 @@ import { SENT_BACK } from "@/lib/notify"
 import { countProfileRequests } from "@/server/profile-requests"
 import { countFormRequests } from "@/server/related-forms"
 import { recentJoiners, upcomingAnniversaries, upcomingBirthdays } from "@/lib/celebrations"
-import {
-  ACTIVE_STATUSES,
-  approvalScope,
-  canApprove,
-  daysOffToday,
-  onLeaveTodayWhere,
-} from "@/server/employees-people"
+import { ACTIVE_STATUSES, daysOffToday, onLeaveTodayWhere } from "@/server/employees-people"
+import { approvalsFor, isOverdue, remindOverdue } from "@/server/approvals"
 
 /*
  * Everything Home shows, for one signed-in person, in one call.
@@ -48,6 +43,7 @@ export type AttentionKind =
   | "timesheet_approvals"
   | "profile_approvals"
   | "form_approvals"
+  | "overdue_approvals"
   | "stale_invites"
   | "no_manager"
   | "unassigned_tickets"
@@ -140,12 +136,10 @@ async function attendanceBlock(c: Ctx): Promise<HomeAttendance | null> {
 async function attentionBlock(c: Ctx): Promise<AttentionItem[]> {
   const { orgId, role, employeeId, userId } = c.actor
   const isHr = HR_ROLES.includes(role)
-  const approver = canApprove(role)
-  const scope = approvalScope(c.actor)
   const zero = Promise.resolve(0)
   const staleBefore = new Date(c.now.getTime() - INVITE_STALE_DAYS * DAY_MS)
 
-  const [mySheet, notices, leaveApprovals, sheetApprovals, staleInvites, noManager, unassigned, profileApprovals, formApprovals] = await Promise.all([
+  const [mySheet, notices, approvals, staleInvites, noManager, unassigned, profileApprovals, formApprovals] = await Promise.all([
     employeeId
       ? prisma.timesheet.findUnique({
           where: { employeeId_weekStart: { employeeId, weekStart: c.weekStart } },
@@ -167,9 +161,8 @@ async function attentionBlock(c: Ctx): Promise<AttentionItem[]> {
       },
       _count: { _all: true },
     }),
-    // Same rule as the Approvals page
-    approver ? prisma.leaveRequest.count({ where: { orgId, status: "PENDING", ...scope } }) : zero,
-    approver ? prisma.timesheet.count({ where: { orgId, status: "submitted", ...scope } }) : zero,
+    // Same routing as the Approvals page and the approve/reject actions
+    approvalsFor(c.actor, c.now),
     USER_ADMIN_ROLES.includes(role)
       ? prisma.organizationInvite.count({
           where: { orgId, usedAt: null, expiresAt: { gt: c.now }, createdAt: { lt: staleBefore } },
@@ -187,6 +180,13 @@ async function attentionBlock(c: Ctx): Promise<AttentionItem[]> {
     isHr ? countProfileRequests(orgId) : zero,
     isHr ? countFormRequests(orgId) : zero,
   ])
+
+  // Requests waiting too long remind their approver once; this runs on anyone's Home visit
+  await remindOverdue(orgId, c.actor.orgSlug, approvals.routing, approvals.pending, c.now)
+  const leaveApprovals = approvals.mine.leave.length
+  const sheetApprovals = approvals.mine.timesheet.length
+  const overdue = [...approvals.mine.leave, ...approvals.mine.timesheet].filter((p) => isOverdue(approvals.routing, p, c.now)).length
+  const reminderDays = approvals.routing.reminderDays
 
   const noticeCount = (type: string) => notices.find((n) => n.type === type)?._count._all ?? 0
   const b = c.base
@@ -208,6 +208,7 @@ async function attentionBlock(c: Ctx): Promise<AttentionItem[]> {
   add("timesheet_approvals", sheetApprovals, `${sheetApprovals} ${plural(sheetApprovals, "timesheet", "timesheets")} waiting for you`, `${b}/people/approvals?type=Timesheet`)
   add("profile_approvals", profileApprovals, `${profileApprovals} profile ${plural(profileApprovals, "change", "changes")} waiting for you`, `${b}/people/approvals?type=Profile`)
   add("form_approvals", formApprovals, `${formApprovals} ${plural(formApprovals, "form", "forms")} waiting for you`, `${b}/people/approvals?type=Forms`)
+  add("overdue_approvals", overdue, `${overdue} ${plural(overdue, "request has", "requests have")} waited more than ${reminderDays} ${plural(reminderDays, "day", "days")}`, `${b}/people/approvals`)
   add("stale_invites", staleInvites, `${staleInvites} ${plural(staleInvites, "invite has", "invites have")} not been accepted after ${INVITE_STALE_DAYS} days`, `${b}/settings/users`)
   add("no_manager", noManager, `${noManager} active ${plural(noManager, "employee has", "employees have")} no manager`, `${b}/people/directory`)
   add("unassigned_tickets", unassigned, `${unassigned} open ${plural(unassigned, "ticket has", "tickets have")} nobody assigned`, `${b}/helpdesk`)

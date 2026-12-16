@@ -110,6 +110,7 @@ const ATTENTION_ICON: Record<string, LucideIcon> = {
   profile_approvals: UserRoundPen,
   form_approvals: ClipboardCheck,
   timesheet_approvals: FileClock,
+  overdue_approvals: Timer,
   stale_invites: Mail,
   no_manager: UserCog,
   unassigned_tickets: Inbox,

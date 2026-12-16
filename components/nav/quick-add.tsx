@@ -30,7 +30,7 @@ export function QuickAdd({ orgSlug, role }: { orgSlug: string; role: string }) {
           title: "People",
           items: [
             { label: "Add employee", href: `${base}/people?add=1`, icon: UserPlus },
-            { label: "Import employees", href: `${base}/import`, icon: Upload },
+            { label: "Import employees", href: `${base}/people`, icon: Upload },
           ],
         }]
       : []),

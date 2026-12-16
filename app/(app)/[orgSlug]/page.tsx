@@ -183,8 +183,8 @@ export default async function OrgHomePage({
   if (view === "overview") {
     const space = actor.employeeId ? await getMySpace(org.id, actor.employeeId, timezone) : null
     const tab: SpaceTab = SPACE_TABS.some((t) => t.id === sp.tab) ? (sp.tab as SpaceTab) : "activities"
-    // The same counts as on Activities and on the Approvals page
-    const waiting = home.attention.filter((a) => a.kind.endsWith("_approvals")).reduce((n, a) => n + a.count, 0)
+    // The same counts as on Activities and on the Approvals page. Late requests are already in the other counts.
+    const waiting = home.attention.filter((a) => a.kind.endsWith("_approvals") && a.kind !== "overdue_approvals").reduce((n, a) => n + a.count, 0)
     const dateLine = show.day(orgToday(timezone), { weekday: "long", day: "numeric", month: "long" })
 
     return (

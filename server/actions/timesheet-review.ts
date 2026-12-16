@@ -2,11 +2,10 @@
 
 import { unscopedPrisma } from "@/lib/prisma"
 import { requireActor } from "@/lib/access"
+import { canAct, loadRouting } from "@/server/approvals"
 import { notifyEmployee, SENT_BACK } from "@/lib/notify"
 import { revalidatePath } from "next/cache"
-import type { Role } from "@prisma/client"
 
-const APPROVER_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER", "MANAGER"]
 
 export type ReviewResult = { ok: boolean; message?: string }
 
@@ -31,7 +30,7 @@ export async function rejectTimesheet(
   reason: string
 ): Promise<ReviewResult> {
   try {
-    const actor = await requireActor(orgSlug, APPROVER_ROLES)
+    const actor = await requireActor(orgSlug)
 
     const note = String(reason ?? "").trim()
     if (note.length < 3) throw new UserError("Please give a reason (at least 3 characters)")
@@ -42,13 +41,13 @@ export async function rejectTimesheet(
     await unscopedPrisma.$transaction(async (tx) => {
       const sheet = await tx.timesheet.findFirst({
         where: { id: timesheetId, orgId: actor.orgId, status: "submitted" },
-        include: { employee: { select: { managerId: true } } },
-      })
+              })
       if (!sheet) throw new UserError("Timesheet not found or already handled")
       if (actor.employeeId && sheet.employeeId === actor.employeeId)
         throw new UserError("You cannot reject your own timesheet")
-      if (actor.role === "MANAGER" && sheet.employee.managerId !== actor.employeeId)
-        throw new UserError("You can only reject timesheets from your direct reports")
+      // Approval routing decides who may act: the routed approver, or HR
+      if (!canAct(await loadRouting(tx, actor.orgId), actor, "timesheet", sheet.employeeId))
+        throw new UserError("This timesheet is not waiting for you")
 
       const res = await tx.timesheet.updateMany({
         where: { id: sheet.id, orgId: actor.orgId, status: "submitted" },

@@ -21,7 +21,8 @@ import { unscopedPrisma } from "@/lib/prisma"
 import { storageReady } from "@/lib/storage"
 import { cn } from "@/lib/utils"
 import { documentRows } from "@/server/documents"
-import { canApprove, getApprovalRows } from "@/server/employees-people"
+import { canSeeApprovals, loadRouting } from "@/server/approvals"
+import { getApprovalRows } from "@/server/employees-people"
 import { colleagues, feedbackRows } from "@/server/feedback"
 import { feedRows } from "@/server/feeds"
 import { getMyGoals } from "@/server/goals"
@@ -118,10 +119,10 @@ const STATE: Record<RequestState, { label: string; cls: string }> = {
   withdrawn: { label: "Cancelled", cls: "bg-page text-muted" },
 }
 
-/** What waits for this person (managers and HR), then what they sent themselves. */
+/** What waits for this person (HR, and anyone with direct reports), then what they sent themselves. */
 async function Approvals({ actor }: { actor: Actor }) {
   const { orgSlug } = actor
-  const approver = canApprove(actor.role)
+  const approver = canSeeApprovals(await loadRouting(unscopedPrisma, actor.orgId), actor)
   const hr = PROFILE_REVIEWERS.includes(actor.role)
   const [rows, profiles, forms, mine] = await Promise.all([
     approver ? getApprovalRows(orgSlug, {}) : [],

@@ -7,6 +7,10 @@ export type SettingsRole = (typeof ROLES)[number]
 
 export const DATE_FORMATS = ["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"] as const
 
+// Who approves a request type: the requester's manager (HR can always step in), or HR roles only
+export const APPROVER_MODES = ["manager", "hr"] as const
+export type ApproverMode = (typeof APPROVER_MODES)[number]
+
 const HR_PROMPTS = ["Headcount by department", "Who is on leave today?", "Joiners in the last 90 days"]
 const MANAGER_PROMPTS = ["Who in my team is off this week?", "Leave balances for my team", "Who joined recently?"]
 const EMPLOYEE_PROMPTS = ["How much leave do I have left?", "Who is on leave today?", "Who joined recently?"]
@@ -20,6 +24,9 @@ export type OrgSettings = {
   leaveYearStartMonth: number // 1 = January
   timesheetMaxRows: number
   helpdeskCategories: string[]
+  leaveApprover: ApproverMode
+  timesheetApprover: ApproverMode
+  approvalReminderDays: number // a request waiting longer than this reminds its approver once
   ai: {
     enabled: boolean
     roles: SettingsRole[]
@@ -38,6 +45,9 @@ export function defaultSettings(): OrgSettings {
     leaveYearStartMonth: 1,
     timesheetMaxRows: 20,
     helpdeskCategories: ["IT", "HR", "Finance", "Letter request", "Expense claim", "Other"],
+    leaveApprover: "manager",
+    timesheetApprover: "manager",
+    approvalReminderDays: 3,
     ai: {
       enabled: true,
       roles: [...ROLES],
@@ -71,6 +81,9 @@ const FIELDS = {
     .min(1, "Keep at least one category")
     .max(30)
     .refine(unique, "A category is listed twice"),
+  leaveApprover: z.enum(APPROVER_MODES),
+  timesheetApprover: z.enum(APPROVER_MODES),
+  approvalReminderDays: z.number().int().min(1).max(30),
 }
 
 const PROMPTS = z.array(z.string().trim().min(1).max(120)).max(6)

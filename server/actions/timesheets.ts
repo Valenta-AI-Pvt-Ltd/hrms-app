@@ -74,7 +74,8 @@ export async function saveTimesheet(
       const sheet = existing
         ? await tx.timesheet.update({
             where: { id: existing.id },
-            data: { status: submit ? "submitted" : "draft", totalHours: grand },
+            // A sheet sent back and submitted again waits afresh, so it can remind again
+            data: { status: submit ? "submitted" : "draft", totalHours: grand, ...(submit ? { remindedAt: null } : {}) },
           })
         : await tx.timesheet.create({
             data: { orgId, employeeId, weekStart: monday, status: submit ? "submitted" : "draft", totalHours: grand },

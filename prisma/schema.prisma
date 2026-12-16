@@ -551,6 +551,7 @@ model LeaveRequest {
   approvedAt    DateTime?
   rejectionNote String?
   isHalfDay     Boolean     @default(false)
+  remindedAt    DateTime?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
   employee      Employee    @relation(fields: [employeeId], references: [id])
@@ -585,6 +586,7 @@ model Timesheet {
   weekStart  DateTime         @db.Date
   status     String           @default("draft")
   totalHours Float            @default(0)
+  remindedAt DateTime?
   createdAt  DateTime         @default(now())
   updatedAt  DateTime         @updatedAt
   entries    TimesheetEntry[]
