@@ -1,10 +1,9 @@
 "use client"
 
-import { useState, useTransition, type FormEvent } from "react"
-import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react"
+import { useId, useState, useTransition, type FormEvent } from "react"
+import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react"
 import { deleteRelatedForm, saveRelatedForm } from "@/server/actions/related-forms"
 import { DocumentTypeRow } from "@/components/people/documents"
-import { EntryLines } from "@/components/people/form-requests"
 import { inputCls, ProfileInput } from "@/components/people/profile-inputs"
 import { documentType, TRAINING_DOCUMENT } from "@/lib/document-types"
 import { FORM_NAMES, mayAdd, mayChange, RELATED_FORMS, type FormField, type FormName } from "@/lib/related-forms"
@@ -33,16 +32,16 @@ type Props = {
   currency: string // of the workspace, filled in for a new amount
 }
 
-/** Assets, exit, training and travel: each form folds open to its entries. */
+/** Assets, exit, training and travel: one table for each form, all open. */
 export function RelatedForms(props: Props) {
   const training = props.documents.filter((d) => d.type === TRAINING_DOCUMENT.key)
   return (
-    <div className="-my-2 divide-y divide-line">
+    <div className="space-y-4">
       {FORM_NAMES.flatMap((form) => [
-        <FormBlock key={form} {...props} form={form} />,
+        <FormTable key={form} {...props} form={form} />,
         form === "training" && (
-          <Fold key="documents" title="Training document" count={training.length}>
-            <ul>
+          <Block key="documents" title="Training document">
+            <ul className="px-4">
               <DocumentTypeRow
                 type={TRAINING_DOCUMENT}
                 orgSlug={props.orgSlug}
@@ -52,159 +51,225 @@ export function RelatedForms(props: Props) {
                 canDelete={props.isHr}
               />
             </ul>
-          </Fold>
+          </Block>
         ),
       ])}
     </div>
   )
 }
 
-function Fold({ title, count, waiting = 0, children }: { title: string; count: number; waiting?: number; children: React.ReactNode }) {
+const iconBtn = "inline-flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg"
+
+function Block({ title, waiting = 0, add, children }: { title: string; waiting?: number; add?: { label: string; onClick: () => void }; children: React.ReactNode }) {
+  const [open, setOpen] = useState(true)
+  const id = useId()
   return (
-    <details className="group">
-      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg py-3 text-[15px] font-semibold text-ink [&::-webkit-details-marker]:hidden">
-        <ChevronRight className="h-4 w-4 flex-shrink-0 text-muted transition-transform group-open:rotate-90" aria-hidden />
-        {title}
-        <span className="rounded-full bg-page px-2 py-0.5 text-xs font-semibold text-muted">{count}</span>
-        {waiting > 0 && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">{waiting} waiting</span>}
-      </summary>
-      <div className="space-y-3 pb-4">{children}</div>
-    </details>
+    <section aria-label={title} className="overflow-hidden rounded-xl border border-line">
+      <div className="flex items-center gap-1 py-1.5 pl-4 pr-2">
+        <h3 className="text-[15px] font-semibold text-ink">{title}</h3>
+        {waiting > 0 && <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">{waiting} waiting</span>}
+        <span className="flex-1" />
+        {add && (
+          <button
+            type="button"
+            aria-label={add.label}
+            title={add.label}
+            onClick={() => {
+              setOpen(true)
+              add.onClick()
+            }}
+            className={`${iconBtn} text-brand hover:bg-brand-tint`}
+          >
+            <Plus className="h-5 w-5" aria-hidden />
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label={`${open ? "Close" : "Open"} ${title}`}
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen(!open)}
+          className={`${iconBtn} text-muted hover:bg-page`}
+        >
+          <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+        </button>
+      </div>
+      <div id={id} hidden={!open} className="border-t border-line">
+        {children}
+      </div>
+    </section>
   )
 }
 
-function FormBlock(props: Props & { form: FormName }) {
+const th = "whitespace-nowrap px-4 py-2.5 text-left text-xs font-semibold text-muted"
+const td = "px-4 py-3"
+
+function FormTable(props: Props & { form: FormName }) {
   const { form } = props
   const spec = RELATED_FORMS[form]
   const rows = props.rows.filter((r) => r.form === form)
-  const [adding, setAdding] = useState(false)
+  const [task, setTask] = useState<{ what: "add" | "edit" | "delete"; id?: string } | null>(null)
   const [message, setMessage] = useState("")
-  const close = (saved = "") => {
-    setAdding(false)
-    setMessage(saved)
+  const begin = (what: "add" | "edit" | "delete", id?: string) => {
+    setMessage("")
+    setTask({ what, id })
   }
+  const finish = (done = "") => {
+    setTask(null)
+    setMessage(done)
+  }
+  const entry = rows.find((r) => r.id === task?.id)
+  const file = spec.file ? documentType(spec.file) : undefined
+  const fields = spec.fields.filter((f) => f.key !== "currency") // shown with the amount
+  const canChange = (r: EntryRow) => mayChange(props, form, r.status)
+  const actions = rows.some(canChange)
+
   return (
-    <Fold title={spec.title} count={rows.length} waiting={rows.filter((r) => r.status === "PENDING").length}>
+    <Block
+      title={spec.title}
+      waiting={rows.filter((r) => r.status === "PENDING").length}
+      add={mayAdd(props, form) ? { label: `Add ${spec.one}`, onClick: () => begin("add") } : undefined}
+    >
       {message && (
-        <p role="status" className="text-sm text-emerald-700">
+        <p role="status" className="px-4 py-3 text-sm text-emerald-700">
           {message}
         </p>
       )}
-      {adding && <Editor {...props} onClose={close} />}
-      {!adding && mayAdd(props, form) && (
-        <button type="button" className={btn} onClick={() => setAdding(true)}>
-          <Plus className="h-4 w-4" aria-hidden /> Add {spec.one}
-        </button>
+      {task && (task.what === "add" || entry) && (
+        <div className="p-4">
+          {task.what === "delete" ? (
+            <DeleteEntry key={task.id} orgSlug={props.orgSlug} entry={entry!} hasFiles={!!file} onClose={finish} />
+          ) : (
+            <Editor key={task.id ?? "new"} {...props} entry={entry} onClose={finish} />
+          )}
+        </div>
       )}
-      {rows.length === 0 && !adding && <p className="text-sm text-muted">Nothing added yet.</p>}
-      {rows.map((r) => (
-        <Entry key={r.id} {...props} entry={r} onMessage={setMessage} />
-      ))}
-    </Fold>
+
+      {/* Scrolls sideways inside the block, also with the keyboard */}
+      <div role="region" aria-label={`${spec.title} table`} tabIndex={0} className="overflow-x-auto">
+        <table className="w-full text-sm text-ink">
+          <thead className="bg-page">
+            <tr>
+              {spec.prefix && <th scope="col" className={th}>{spec.title} ID</th>}
+              {fields.map((f) => (
+                <th key={f.key} scope="col" className={th}>{f.label}</th>
+              ))}
+              {spec.request && <th scope="col" className={th}>Approval</th>}
+              {file && <th scope="col" className={th}>{file.label}</th>}
+              {["Added by", "Added time", "Modified by", "Modified time"].map((h) => (
+                <th key={h} scope="col" className={th}>{h}</th>
+              ))}
+              {actions && (
+                <th scope="col" className="sticky right-0 bg-page px-2 before:absolute before:inset-y-0 before:left-0 before:w-px before:bg-line before:content-['']">
+                  <span className="sr-only">Actions</span>
+                </th>
+              )}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {rows.map((r) => {
+              const name = entryName(r)
+              return (
+                <tr key={r.id} aria-label={name} className="align-top">
+                  {spec.prefix && <td className={`${td} whitespace-nowrap font-semibold`}>{r.code}</td>}
+                  {fields.map((f) => (
+                    <td key={f.key} className={`${td} ${CELL[f.type] ?? "whitespace-nowrap"}`}>
+                      {r.lines.find((l) => l.label === f.label)?.value ?? <Empty />}
+                    </td>
+                  ))}
+                  {spec.request && (
+                    <td className={`${td} min-w-48`}>
+                      {r.status && (
+                        <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${STATUS[r.status].cls}`}>
+                          {STATUS[r.status].label}
+                        </span>
+                      )}
+                      {r.status === "REJECTED" && r.reason && <p className="mt-1 break-words text-red-700">Reason: {r.reason}</p>}
+                      {r.decided && <p className="mt-1 text-xs text-muted">{r.decided}</p>}
+                    </td>
+                  )}
+                  {file && (
+                    <td className={`${td} min-w-72`}>
+                      <ul>
+                        <DocumentTypeRow
+                          compact
+                          type={file}
+                          formId={r.id}
+                          orgSlug={props.orgSlug}
+                          employeeId={props.employeeId}
+                          rows={props.documents.filter((d) => d.formId === r.id)}
+                          canUpload={props.canUpload && canChange(r)}
+                          canDelete={props.isHr && canChange(r)}
+                        />
+                      </ul>
+                    </td>
+                  )}
+                  {[r.added.by, r.added.at, r.modified?.by, r.modified?.at].map((v, i) => (
+                    <td key={i} className={`${td} whitespace-nowrap text-muted`}>{v ?? <Empty />}</td>
+                  ))}
+                  {actions && (
+                    <td className="sticky right-0 bg-white px-2 py-1.5 before:absolute before:inset-y-0 before:left-0 before:w-px before:bg-line before:content-['']">
+                      {canChange(r) && (
+                        <div className="flex">
+                          <button type="button" aria-label={`Edit ${name}`} title="Edit" onClick={() => begin("edit", r.id)} className={`${iconBtn} text-muted hover:bg-page hover:text-ink`}>
+                            <Pencil className="h-4 w-4" aria-hidden />
+                          </button>
+                          <button type="button" aria-label={`Delete ${name}`} title="Delete" onClick={() => begin("delete", r.id)} className={`${iconBtn} text-red-700 hover:bg-red-50`}>
+                            <Trash2 className="h-4 w-4" aria-hidden />
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      {rows.length === 0 && <p className="px-4 py-4 text-center text-sm text-muted">No records were found.</p>}
+    </Block>
   )
 }
 
-function Entry({ entry: r, onMessage, ...props }: Props & { form: FormName; entry: EntryRow; onMessage: (m: string) => void }) {
-  const [mode, setMode] = useState<"view" | "edit" | "delete">("view")
+const CELL: Partial<Record<FormField["type"], string>> = {
+  text: "min-w-36 max-w-64 break-words",
+  long: "min-w-56 max-w-80 whitespace-pre-line break-words",
+}
+const Empty = () => <span className="text-gray-400">-</span>
+const entryName = (r: EntryRow) => [r.code, r.lines[0]?.value].filter(Boolean).join(" · ")
+
+function DeleteEntry({ orgSlug, entry, hasFiles, onClose }: { orgSlug: string; entry: EntryRow; hasFiles: boolean; onClose: (done?: string) => void }) {
   const [error, setError] = useState("")
   const [pending, start] = useTransition()
-  const spec = RELATED_FORMS[r.form]
-  const canChange = mayChange(props, r.form, r.status)
-  const file = spec.file ? documentType(spec.file) : undefined
-  const [title, ...lines] = r.lines
-  const name = [r.code, title?.value].filter(Boolean).join(" · ")
-
-  if (mode === "edit")
-    return (
-      <Editor
-        {...props}
-        entry={r}
-        onClose={(saved) => {
-          setMode("view")
-          if (saved) onMessage(saved)
-        }}
-      />
-    )
-
+  const name = entryName(entry)
   const remove = () =>
     start(async () => {
       setError("")
-      const res = await deleteRelatedForm(props.orgSlug, { id: r.id, version: r.version }).catch(() => ({ ok: false, message: FAILED }))
-      if (res.ok) onMessage(`${name}: deleted`)
+      const res = await deleteRelatedForm(orgSlug, { id: entry.id, version: entry.version }).catch(() => ({ ok: false, message: FAILED }))
+      if (res.ok) onClose(`${name}: deleted`)
       else setError(res.message ?? "Something went wrong")
     })
-
   return (
-    <article aria-label={name} className="rounded-xl border border-line p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="break-words text-[15px] font-semibold text-ink">{name}</p>
-          {r.status && (
-            <span className={`mt-1 inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${STATUS[r.status].cls}`}>
-              {STATUS[r.status].label}
-            </span>
-          )}
-        </div>
-        {canChange && (
-          <div className="flex flex-shrink-0 gap-1">
-            <button
-              type="button"
-              aria-label={`Edit ${name}`}
-              title="Edit"
-              onClick={() => setMode("edit")}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-page hover:text-ink"
-            >
-              <Pencil className="h-4 w-4" aria-hidden />
-            </button>
-            <button
-              type="button"
-              aria-label={`Delete ${name}`}
-              title="Delete"
-              onClick={() => setMode("delete")}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-red-700 hover:bg-red-50"
-            >
-              <Trash2 className="h-4 w-4" aria-hidden />
-            </button>
-          </div>
-        )}
+    <div role="group" aria-label={`Delete ${name}`} className="rounded-xl border border-line bg-page p-4 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-0 flex-1 break-words">
+          Delete <strong>{name}</strong>
+          {hasFiles && " and its files"}? It cannot be brought back.
+        </p>
+        <button type="button" autoFocus disabled={pending} onClick={() => onClose()} className={btn}>
+          Keep
+        </button>
+        <button type="button" disabled={pending} onClick={remove} className="h-9 rounded-lg bg-red-600 px-3 font-semibold text-white hover:bg-red-700 disabled:opacity-60">
+          {pending ? "Deleting…" : "Delete"}
+        </button>
       </div>
-
-      {mode === "delete" && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-          <p className="flex-1">Delete this{file && " and its files"}? It cannot be brought back.</p>
-          <button type="button" autoFocus disabled={pending} onClick={() => setMode("view")} className={btn}>
-            Keep
-          </button>
-          <button type="button" disabled={pending} onClick={remove} className="h-9 rounded-lg bg-red-600 px-3 font-semibold text-white hover:bg-red-700 disabled:opacity-60">
-            {pending ? "Deleting…" : "Delete"}
-          </button>
-        </div>
-      )}
       {error && (
-        <p role="alert" className="mt-2 text-sm text-red-600">
+        <p role="alert" className="mt-2 text-red-600">
           {error}
         </p>
       )}
-      {r.status === "REJECTED" && r.reason && <p className="mt-2 break-words text-sm text-red-700">Reason: {r.reason}</p>}
-
-      <div className="mt-3">
-        <EntryLines lines={lines} />
-      </div>
-      {file && (
-        <ul className="mt-3 border-t border-line">
-          <DocumentTypeRow
-            type={file}
-            formId={r.id}
-            orgSlug={props.orgSlug}
-            employeeId={props.employeeId}
-            rows={props.documents.filter((d) => d.formId === r.id)}
-            canUpload={props.canUpload && canChange}
-            canDelete={props.isHr && canChange}
-          />
-        </ul>
-      )}
-      <p className="mt-3 text-xs text-muted">{r.history.join(" · ")}</p>
-    </article>
+    </div>
   )
 }
 

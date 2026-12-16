@@ -26,8 +26,7 @@ export function FormRequests({ rows, orgSlug }: { rows: FormRequestRow[]; orgSlu
   )
 }
 
-/** The details of one entry, also used on the profile. */
-export function EntryLines({ lines, children }: { lines: Line[]; children?: React.ReactNode }) {
+function EntryLines({ lines, children }: { lines: Line[]; children?: React.ReactNode }) {
   return (
     <dl className="grid gap-x-4 gap-y-3 text-sm sm:grid-cols-2">
       {lines.map((l) => (

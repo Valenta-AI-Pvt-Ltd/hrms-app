@@ -38,6 +38,7 @@ async function find(tx: Db, actor: Actor, id: string) {
   return { ...row, form: row.form }
 }
 
+type Stamp = { by: string; at: string }
 export type EntryRow = {
   id: string
   form: FormName
@@ -47,7 +48,9 @@ export type EntryRow = {
   status: EntryStatus
   reason: string | null
   version: string
-  history: string[] // who added, changed and decided
+  added: Stamp
+  modified: Stamp | null
+  decided: string | null // "Approved by Hema Shah, 15 Dec 2026"
 }
 
 /** All related forms of one person, newest first. The page decides who may see them. */
@@ -57,6 +60,7 @@ export async function entryRows(orgId: string, employeeId: string): Promise<Entr
   const users = await unscopedPrisma.user.findMany({ where: { orgId, id: { in: ids } }, select: { id: true, name: true } })
   const by = (id: string | null) => users.find((u) => u.id === id)?.name ?? "Unknown"
   const show = await getDisplay()
+  const stamp = (id: string | null, d: Date): Stamp => ({ by: by(id), at: `${show.on(d)}, ${show.time(d)}` })
   return rows.flatMap((r) => {
     if (!isFormName(r.form)) return []
     const values = read(r.values)
@@ -69,11 +73,9 @@ export async function entryRows(orgId: string, employeeId: string): Promise<Entr
       status: r.status,
       reason: r.reason,
       version: r.updatedAt.toISOString(),
-      history: [
-        `Added by ${by(r.createdById)}, ${show.on(r.createdAt)}`,
-        ...(r.changedAt ? [`Modified by ${by(r.changedById)}, ${show.on(r.changedAt)}`] : []),
-        ...(r.reviewedAt ? [`${r.status === "REJECTED" ? "Rejected" : "Approved"} by ${by(r.reviewedById)}, ${show.on(r.reviewedAt)}`] : []),
-      ],
+      added: stamp(r.createdById, r.createdAt),
+      modified: r.changedAt && stamp(r.changedById, r.changedAt),
+      decided: r.reviewedAt && `${r.status === "REJECTED" ? "Rejected" : "Approved"} by ${by(r.reviewedById)}, ${show.on(r.reviewedAt)}`,
     }
   })
 }

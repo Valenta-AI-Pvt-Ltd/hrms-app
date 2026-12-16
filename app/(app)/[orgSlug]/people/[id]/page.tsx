@@ -422,21 +422,6 @@ export default async function EmployeeProfilePage({
               <Documents orgSlug={orgSlug} employeeId={employee.id} rows={documents} canUpload={canUpload} canDelete={isHr} />
             </Card>
           )}
-
-          {canSeePersonal && (
-            <Card title="Related forms" note="Visible to HR and the person only">
-              <RelatedForms
-                orgSlug={orgSlug}
-                employeeId={employee.id}
-                rows={entries}
-                documents={documents}
-                isHr={isHr}
-                isSelf={isSelf}
-                canUpload={canUpload}
-                currency={currency}
-              />
-            </Card>
-          )}
         </div>
 
         {/* Side column */}
@@ -554,6 +539,22 @@ export default async function EmployeeProfilePage({
           )}
         </div>
       </div>
+
+      {/* Wide tables, so over the full width */}
+      {canSeePersonal && (
+        <Card title="Related forms" note="Visible to HR and the person only">
+          <RelatedForms
+            orgSlug={orgSlug}
+            employeeId={employee.id}
+            rows={entries}
+            documents={documents}
+            isHr={isHr}
+            isSelf={isSelf}
+            canUpload={canUpload}
+            currency={currency}
+          />
+        </Card>
+      )}
     </div>
   )
 }

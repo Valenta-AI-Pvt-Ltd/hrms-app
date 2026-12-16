@@ -32,8 +32,10 @@ export function Documents(props: Props) {
   )
 }
 
-/** One type of document with its files. formId: the related form they belong to. */
-export function DocumentTypeRow({ type, formId, orgSlug, employeeId, rows, canUpload, canDelete }: Props & { type: DocumentType; formId?: string }) {
+type RowProps = Props & { type: DocumentType; formId?: string; compact?: boolean }
+
+/** One type of document with its files. formId: the related form they belong to. compact: for a table, whose column has the name. */
+export function DocumentTypeRow({ type, formId, compact, orgSlug, employeeId, rows, canUpload, canDelete }: RowProps) {
   const router = useRouter()
   const inputRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
@@ -63,10 +65,10 @@ export function DocumentTypeRow({ type, formId, orgSlug, employeeId, rows, canUp
 
   const working = busy || refreshing
   return (
-    <li className="py-3">
+    <li className={compact ? undefined : "py-3"}>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm text-ink">{type.label}</p>
+          {!compact && <p className="text-sm text-ink">{type.label}</p>}
           {rows.length === 0 && <p className="text-xs text-gray-400">Not added</p>}
         </div>
         {canUpload && (
