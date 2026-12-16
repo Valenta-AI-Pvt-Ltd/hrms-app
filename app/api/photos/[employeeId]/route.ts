@@ -8,7 +8,7 @@ const none = (status: number) => new Response(null, { status, headers: { "Cache-
  * A colleague's profile photo, for signed-in people of the same organisation.
  * ?size=original is the full picture, with the parts that were cropped away, so only its owner gets it.
  */
-export async function GET(req: NextRequest, ctx: RouteContext<"/api/photos/[employeeId]">) {
+export async function GET(req: NextRequest, ctx: { params: Promise<{ employeeId: string }> }) {
   const { employeeId } = await ctx.params
   const original = req.nextUrl.searchParams.get("size") === "original"
   try {
