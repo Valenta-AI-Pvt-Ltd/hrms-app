@@ -23,6 +23,7 @@ describe("payment fields", () => {
   })
   it("hides all but the last 4", () => {
     expect(maskPayment({ bankName: "HDFC", accountNumber: "50100012345678" })).toEqual({ bankName: "HDFC", accountNumber: "••••5678" })
+    expect(maskPayment({ pan: "AB123", accountNumber: "123456" })).toEqual({ pan: "••••3", accountNumber: "••••6" })
     expect(describePayment({}, { pan: "ABCDE1234F" })).toEqual([{ label: "PAN / tax number", from: "", to: "••••234F" }])
     expect(describePayment({}, { pan: "ABCDE1234F" }, true)[0].to).toBe("ABCDE1234F")
   })

@@ -37,8 +37,9 @@ export default async function EditEmployeePage({
   })
   if (!emp) notFound()
 
-  const isHr = HR_ROLES.includes(actor.role)
   const isSelf = !!actor.employeeId && actor.employeeId === emp.id
+  // HR people edit their own record like everybody else, so another HR person approves it
+  const isHr = HR_ROLES.includes(actor.role) && !isSelf
   // Everyone else gets "not found", the same as for an employee who does not exist
   if (!isHr && !isSelf) notFound()
 

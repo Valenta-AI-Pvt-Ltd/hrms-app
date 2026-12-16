@@ -106,7 +106,7 @@ function pickChanged(values: Record<string, FieldValue>, changed: string[]): Aud
   return out
 }
 
-// HR corrects an employee's record.
+// HR corrects an employee's record. Never their own: that goes through updateMyDetails, so somebody else approves it.
 export async function updateEmployee(orgSlug: string, employeeId: string, input: unknown): Promise<EditResult> {
   try {
     const actor = await requireActor(orgSlug, HR_ROLES)
@@ -115,6 +115,7 @@ export async function updateEmployee(orgSlug: string, employeeId: string, input:
 
     const id = z.string().min(1).max(100).safeParse(employeeId)
     if (!id.success) throw new UserError("Employee not found")
+    if (id.data === actor.employeeId) throw new UserError("You cannot change your own record here. Use Edit my details, and another HR person approves it.")
     const parsed = editSchema.safeParse(input)
     if (!parsed.success) throw new UserError(parsed.error.issues[0]?.message ?? "Check the form and try again")
     const d = parsed.data

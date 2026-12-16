@@ -5,6 +5,7 @@ import { requireActor } from "@/lib/access"
 import { revalidatePath } from "next/cache"
 import { getOrgSettings } from "@/lib/settings"
 import { orgWeekStart } from "@/lib/dates"
+import { lockTimesheet } from "@/server/timesheet-lock"
 
 export type TimesheetRow = { project: string; hours: number[] } // 7 numbers, Monday to Sunday
 export type TimesheetResult = { ok: boolean; message?: string }
@@ -66,20 +67,14 @@ export async function saveTimesheet(
     const orgId = actor.orgId
 
     await unscopedPrisma.$transaction(async (tx) => {
-      const existing = await tx.timesheet.findUnique({
-        where: { employeeId_weekStart: { employeeId, weekStart: monday } },
-      })
-      if (existing && existing.status !== "draft") throw new Error("LOCKED")
+      const sheet = await lockTimesheet(tx, orgId, employeeId, monday)
+      if (sheet.status !== "draft") throw new Error("LOCKED")
 
-      const sheet = existing
-        ? await tx.timesheet.update({
-            where: { id: existing.id },
-            // A sheet sent back and submitted again waits afresh, so it can remind again
-            data: { status: submit ? "submitted" : "draft", totalHours: grand, ...(submit ? { remindedAt: null } : {}) },
-          })
-        : await tx.timesheet.create({
-            data: { orgId, employeeId, weekStart: monday, status: submit ? "submitted" : "draft", totalHours: grand },
-          })
+      await tx.timesheet.update({
+        where: { id: sheet.id },
+        // A sheet sent back and submitted again waits afresh, so it can remind again
+        data: { status: submit ? "submitted" : "draft", totalHours: grand, ...(submit ? { remindedAt: null } : {}) },
+      })
 
       await tx.timesheetEntry.deleteMany({ where: { timesheetId: sheet.id, orgId } })
 
