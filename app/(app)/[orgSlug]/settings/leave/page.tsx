@@ -1,4 +1,5 @@
-import Link from "next/link"
+import { CalendarRange } from "lucide-react"
+import { SettingsHeader } from "@/components/settings/settings-header"
 import { requirePageRole } from "@/lib/access"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
@@ -47,20 +48,13 @@ export default async function LeavePolicyPage({ params }: { params: Promise<{ or
     .sort((a, b) => Number(b.isActive) - Number(a.isActive) || a.name.localeCompare(b.name))
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <Link href={`/${orgSlug}/settings`} className="text-sm text-gray-500 hover:text-ink">← Settings</Link>
-        <span className="text-gray-300">/</span>
-        <span className="text-sm font-medium">Leave policy</span>
-      </div>
-      <div>
-        <h1 className="text-2xl font-bold">Leave policy</h1>
-        <p className="text-sm text-gray-500 mt-1">
-          The leave types people can request, how many days each gives per calendar year, and what carries into
-          the next year. Balances are counted per calendar year ({year} now).
-        </p>
-      </div>
+    <>
+      <SettingsHeader
+        icon={CalendarRange}
+        title="Leave policy"
+        description={`The leave types people can request, how many days each gives per calendar year, and what carries into the next year. Balances are counted per calendar year (${year} now).`}
+      />
       <LeavePolicy orgSlug={orgSlug} year={year} types={rows} />
-    </div>
+    </>
   )
 }

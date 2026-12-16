@@ -1,3 +1,5 @@
+import { getDisplay } from "@/lib/preferences"
+import { DisplayProvider } from "@/components/display-provider"
 import { redirect, notFound } from "next/navigation"
 import { requireActor, isServiceError, type Actor } from "@/lib/access"
 import { unscopedPrisma } from "@/lib/prisma"
@@ -25,18 +27,19 @@ export default async function AppLayout({
   }
   if (!actor) redirect("/login")
 
-  const [org, user, unread] = await Promise.all([
+  const [org, user, unread, display] = await Promise.all([
     unscopedPrisma.organization.findUnique({
       where: { id: actor.orgId },
       select: { name: true, plan: true },
     }),
     unscopedPrisma.user.findUnique({
       where: { id: actor.userId },
-      select: { name: true, email: true },
+      select: { name: true, email: true, image: true },
     }),
     unscopedPrisma.notification.count({
       where: { userId: actor.userId, orgId: actor.orgId, isRead: false },
     }),
+    getDisplay(),
   ])
   if (!org) notFound()
 
@@ -47,10 +50,13 @@ export default async function AppLayout({
       plan={org.plan}
       userName={user?.name ?? user?.email ?? "User"}
       userEmail={user?.email ?? ""}
+      userImage={user?.image ?? null}
       role={actor.role}
       unread={unread}
     >
-      {children}
+      <DisplayProvider timeZone={display.timeZone} companyTimeZone={display.companyTimeZone} dateFormat={display.dateFormat}>
+        {children}
+      </DisplayProvider>
     </AppShell>
   )
 }

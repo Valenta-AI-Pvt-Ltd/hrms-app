@@ -2,44 +2,89 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
+import { CalendarHeart, CalendarRange, ChevronRight, Settings2, ShieldCheck, SlidersHorizontal, UsersRound } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 type Group = { title: string; items: { label: string; href: string }[] }
 
+// Icon and one-line hint for each section, by its link
+const META: Record<string, { icon: typeof Settings2; hint: string }> = {
+  "/security": { icon: ShieldCheck, hint: "Password and privacy" },
+  "/preferences": { icon: SlidersHorizontal, hint: "Notifications, dates, language" },
+  "/users": { icon: UsersRound, hint: "Access, roles and invites" },
+  "/leave": { icon: CalendarRange, hint: "Leave types and allowances" },
+  "/holidays": { icon: CalendarHeart, hint: "Weekends and holidays" },
+}
+
 export function SettingsNav({ orgSlug, groups }: { orgSlug: string; groups: Group[] }) {
   const pathname = usePathname()
+  const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/")
 
   return (
-    <nav aria-label="Settings sections" className="space-y-5">
-      {groups.map((g) => (
-        <div key={g.title}>
-          <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
-            {g.title}
-          </p>
-          <ul>
-            {g.items.map((i) => {
-              const href = `/${orgSlug}/settings${i.href}`
-              const active = pathname === href || pathname.startsWith(href + "/")
-              return (
-                <li key={i.href}>
-                  <Link
-                    href={href}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "block rounded-lg px-2 py-1.5 text-sm transition-colors",
-                      active
-                        ? "bg-ink text-white"
-                        : "text-gray-600 hover:bg-gray-100 hover:text-gray-900"
-                    )}
-                  >
-                    {i.label}
-                  </Link>
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      ))}
+    <nav aria-label="Settings sections">
+      {/* Phones and tablets: one row of pills */}
+      <ul className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:hidden [&::-webkit-scrollbar]:hidden">
+        {groups.flatMap((g) => g.items).map((i) => {
+          const href = `/${orgSlug}/settings${i.href}`
+          const on = isActive(href)
+          const Icon = META[i.href]?.icon ?? Settings2
+          return (
+            <li key={i.href} className="flex-shrink-0">
+              <Link
+                href={href}
+                aria-current={on ? "page" : undefined}
+                className={cn(
+                  "inline-flex h-10 items-center gap-2 rounded-lg border px-3.5 text-sm",
+                  on ? "border-brand bg-brand-tint font-semibold text-brand-dark" : "border-line bg-white font-medium text-ink hover:border-brand/40"
+                )}
+              >
+                <Icon className="h-4 w-4" aria-hidden /> {i.label}
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+
+      {/* Desktop: grouped list in a card */}
+      <div className="hidden overflow-hidden rounded-xl border border-line bg-white lg:block">
+        {groups.map((g, gi) => (
+          <div key={g.title} className={cn("p-2", gi > 0 && "border-t border-line")}>
+            <p className="px-3 pb-1.5 pt-2 text-[11px] font-semibold uppercase tracking-wider text-muted">{g.title}</p>
+            <ul className="space-y-0.5">
+              {g.items.map((i) => {
+                const href = `/${orgSlug}/settings${i.href}`
+                const on = isActive(href)
+                const meta = META[i.href]
+                const Icon = meta?.icon ?? Settings2
+                return (
+                  <li key={i.href}>
+                    <Link
+                      href={href}
+                      aria-current={on ? "page" : undefined}
+                      className={cn("group flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors", on ? "bg-brand-tint" : "hover:bg-page")}
+                    >
+                      <span
+                        className={cn(
+                          "flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg",
+                          on ? "bg-brand text-white" : "bg-page text-muted group-hover:text-ink"
+                        )}
+                        aria-hidden
+                      >
+                        <Icon className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className={cn("block truncate text-sm", on ? "font-semibold text-brand-dark" : "font-medium text-ink")}>{i.label}</span>
+                        {meta && <span className="block truncate text-xs text-muted">{meta.hint}</span>}
+                      </span>
+                      {on && <ChevronRight className="h-4 w-4 flex-shrink-0 text-brand" aria-hidden />}
+                    </Link>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        ))}
+      </div>
     </nav>
   )
 }

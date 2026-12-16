@@ -6,6 +6,8 @@ import { DEFAULT_TIMEZONE, getOrgSettings } from "@/lib/settings"
 import { DAY_MS, isoDay, mondayOf, orgMonthStart, orgToday } from "@/lib/dates"
 import { available, balancesFor } from "@/lib/leave-balances"
 import { SENT_BACK } from "@/lib/notify"
+import { countProfileRequests } from "@/server/profile-requests"
+import { countFormRequests } from "@/server/related-forms"
 import { recentJoiners, upcomingAnniversaries, upcomingBirthdays } from "@/lib/celebrations"
 import { ACTIVE_STATUSES, daysOffToday, onLeaveTodayWhere } from "@/server/employees-people"
 import { approvalsFor, isOverdue, remindOverdue } from "@/server/approvals"
@@ -39,6 +41,8 @@ export type AttentionKind =
   | "ticket_updates"
   | "leave_approvals"
   | "timesheet_approvals"
+  | "profile_approvals"
+  | "form_approvals"
   | "overdue_approvals"
   | "stale_invites"
   | "no_manager"
@@ -60,7 +64,7 @@ export type HomeSnapshot = {
   daysPresentThisMonth: number
 }
 
-export type HomePerson = { id: string; name: string; designation: string | null; inTeam: boolean }
+export type HomePerson = { id: string; name: string; image: string | null; designation: string | null; inTeam: boolean }
 
 export type HomeToday = {
   onLeave: (HomePerson & { until: string })[]
@@ -98,6 +102,7 @@ type Ctx = {
   weekStart: Date
   monthStart: Date
   base: string
+  listLimit: number // how many people each Today list returns
 }
 
 /* ---------------- Attendance: my check-in today ---------------- */
@@ -134,7 +139,7 @@ async function attentionBlock(c: Ctx): Promise<AttentionItem[]> {
   const zero = Promise.resolve(0)
   const staleBefore = new Date(c.now.getTime() - INVITE_STALE_DAYS * DAY_MS)
 
-  const [mySheet, notices, approvals, staleInvites, noManager, unassigned] = await Promise.all([
+  const [mySheet, notices, approvals, staleInvites, noManager, unassigned, profileApprovals, formApprovals] = await Promise.all([
     employeeId
       ? prisma.timesheet.findUnique({
           where: { employeeId_weekStart: { employeeId, weekStart: c.weekStart } },
@@ -172,6 +177,8 @@ async function attentionBlock(c: Ctx): Promise<AttentionItem[]> {
     isHr
       ? prisma.helpDeskTicket.count({ where: { orgId, assignedToId: null, status: { in: [...UNRESOLVED_TICKETS] } } })
       : zero,
+    isHr ? countProfileRequests(orgId) : zero,
+    isHr ? countFormRequests(orgId) : zero,
   ])
 
   // Requests waiting too long remind their approver once; this runs on anyone's Home visit
@@ -199,6 +206,8 @@ async function attentionBlock(c: Ctx): Promise<AttentionItem[]> {
   add("ticket_updates", tickets, `${tickets} unread ${plural(tickets, "update", "updates")} on your tickets`, `${b}/helpdesk`)
   add("leave_approvals", leaveApprovals, `${leaveApprovals} leave ${plural(leaveApprovals, "request", "requests")} waiting for you`, `${b}/people/approvals?type=Leave`)
   add("timesheet_approvals", sheetApprovals, `${sheetApprovals} ${plural(sheetApprovals, "timesheet", "timesheets")} waiting for you`, `${b}/people/approvals?type=Timesheet`)
+  add("profile_approvals", profileApprovals, `${profileApprovals} profile ${plural(profileApprovals, "change", "changes")} waiting for you`, `${b}/people/approvals?type=Profile`)
+  add("form_approvals", formApprovals, `${formApprovals} ${plural(formApprovals, "form", "forms")} waiting for you`, `${b}/people/approvals?type=Forms`)
   add("overdue_approvals", overdue, `${overdue} ${plural(overdue, "request has", "requests have")} waited more than ${reminderDays} ${plural(reminderDays, "day", "days")}`, `${b}/people/approvals`)
   add("stale_invites", staleInvites, `${staleInvites} ${plural(staleInvites, "invite has", "invites have")} not been accepted after ${INVITE_STALE_DAYS} days`, `${b}/settings/users`)
   add("no_manager", noManager, `${noManager} active ${plural(noManager, "employee has", "employees have")} no manager`, `${b}/people/directory`)
@@ -239,7 +248,7 @@ async function snapshotBlock(c: Ctx): Promise<HomeSnapshot | null> {
 async function todayBlock(c: Ctx): Promise<HomeToday> {
   const { orgId, role, employeeId } = c.actor
   const active: Prisma.EmployeeWhereInput = { orgId, status: { in: [...ACTIVE_STATUSES] } }
-  const person = { id: true, firstName: true, lastName: true, displayName: true, designation: true, managerId: true } as const
+  const person = { id: true, firstName: true, lastName: true, displayName: true, designation: true, managerId: true, user: { select: { image: true } } } as const
 
   const [leaves, people] = await Promise.all([
     // Who is off today: names only, never the leave type or reason
@@ -254,9 +263,10 @@ async function todayBlock(c: Ctx): Promise<HomeToday> {
   ])
 
   const inTeam = (managerId: string | null) => !!employeeId && managerId === employeeId
-  const toPerson = (e: { id: string; firstName: string; lastName: string; displayName: string | null; designation: string | null; managerId: string | null }): HomePerson => ({
+  const toPerson = (e: { id: string; firstName: string; lastName: string; displayName: string | null; designation: string | null; managerId: string | null; user: { image: string | null } }): HomePerson => ({
     id: e.id,
     name: nameOf(e),
+    image: e.user.image,
     designation: e.designation,
     inTeam: inTeam(e.managerId),
   })
@@ -280,11 +290,11 @@ async function todayBlock(c: Ctx): Promise<HomeToday> {
   const newJoiners = teamFirst(recentJoiners(people, c.today).map((p) => ({ ...toPerson(p), joined: isoDay(p.joinDate!) })))
 
   return {
-    onLeave: onLeave.slice(0, HOME_LIST_LIMIT),
+    onLeave: onLeave.slice(0, c.listLimit),
     onLeaveCount: onLeave.length,
-    birthdays: birthdays.slice(0, HOME_LIST_LIMIT),
-    anniversaries: anniversaries.slice(0, HOME_LIST_LIMIT),
-    newJoiners: newJoiners.slice(0, HOME_LIST_LIMIT),
+    birthdays: birthdays.slice(0, c.listLimit),
+    anniversaries: anniversaries.slice(0, c.listLimit),
+    newJoiners: newJoiners.slice(0, c.listLimit),
     headcount: HR_ROLES.includes(role)
       ? {
           active: people.length,
@@ -313,7 +323,9 @@ async function settle<T>(name: HomeBlock, unavailable: HomeBlock[], run: () => P
  */
 export async function getHomeData(
   actor: Pick<Actor, "userId" | "orgId" | "orgSlug" | "role" | "employeeId">,
-  now: Date = new Date()
+  now: Date = new Date(),
+  // listLimit: the Celebrations page asks for everyone; Home keeps the short default
+  opts: { listLimit?: number } = {}
 ): Promise<HomeData> {
   // Settings only give the time zone here. If they cannot be read, use the default zone
   // rather than failing the whole page.
@@ -332,6 +344,7 @@ export async function getHomeData(
     weekStart: mondayOf(today),
     monthStart: orgMonthStart(timezone, now),
     base: `/${actor.orgSlug}`,
+    listLimit: opts.listLimit ?? HOME_LIST_LIMIT,
   }
 
   const unavailable: HomeBlock[] = []

@@ -83,11 +83,6 @@ export function isoDay(day: Date): string {
   return day.toISOString().slice(0, 10)
 }
 
-/** "02 Jan" for a calendar date stored as midnight UTC. */
-export function formatDay(day: Date): string {
-  return day.toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" })
-}
-
 /** "9:05 AM" for a moment in time, shown in the workspace's time zone. */
 export function formatTime(moment: Date, timeZone: string): string {
   return moment.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone })

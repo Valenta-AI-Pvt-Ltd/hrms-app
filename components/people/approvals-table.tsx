@@ -1,8 +1,10 @@
 "use client"
 
-import { Fragment, useState, useTransition } from "react"
+import { useState, useTransition } from "react"
+import { CalendarOff, Clock, CheckCircle2, AlertTriangle, Check, X } from "lucide-react"
 import { approveMany } from "@/server/actions/dashboard"
 import { rejectTimesheet } from "@/server/actions/timesheet-review"
+import { Avatar } from "@/components/ui/avatar"
 import type { ApprovalRow } from "@/server/employees-people"
 
 export function ApprovalsTable({ rows, orgSlug }: { rows: ApprovalRow[]; orgSlug: string }) {
@@ -12,9 +14,12 @@ export function ApprovalsTable({ rows, orgSlug }: { rows: ApprovalRow[]; orgSlug
     () => new Set(rows.filter((r) => r.safe).map(keyOf))
   )
   const [pending, startTransition] = useTransition()
-  const [message, setMessage] = useState("")
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null)
   const [rejectingKey, setRejectingKey] = useState<string | null>(null)
   const [reason, setReason] = useState("")
+
+  const allKeys = rows.map(keyOf)
+  const allOn = rows.length > 0 && allKeys.every((k) => selected.has(k))
 
   function toggle(k: string) {
     setSelected((prev) => {
@@ -30,24 +35,24 @@ export function ApprovalsTable({ rows, orgSlug }: { rows: ApprovalRow[]; orgSlug
       .filter((r) => selected.has(keyOf(r)))
       .map((r) => ({ kind: r.kind, id: r.id }))
     if (items.length === 0) return
-    setMessage("")
+    setMessage(null)
     startTransition(async () => {
       const res = await approveMany(items, orgSlug)
       setSelected(new Set())
       setMessage(
         res.failed > 0
-          ? `${res.approved} approved, ${res.failed} failed: ${res.firstError ?? "not allowed or already handled"}`
-          : `${res.approved} approved`
+          ? { ok: false, text: `${res.approved} approved, ${res.failed} failed: ${res.firstError ?? "not allowed or already handled"}` }
+          : { ok: true, text: `${res.approved} approved` }
       )
     })
   }
 
   function sendBack(r: ApprovalRow) {
-    setMessage("")
+    setMessage(null)
     startTransition(async () => {
       const res = await rejectTimesheet(orgSlug, r.id, reason)
       if (!res.ok) {
-        setMessage(res.message ?? "Could not send the timesheet back")
+        setMessage({ ok: false, text: res.message ?? "Could not send the timesheet back" })
         return
       }
       setSelected((prev) => {
@@ -57,121 +62,133 @@ export function ApprovalsTable({ rows, orgSlug }: { rows: ApprovalRow[]; orgSlug
       })
       setRejectingKey(null)
       setReason("")
-      setMessage("Timesheet sent back to the employee")
+      setMessage({ ok: true, text: "Timesheet sent back to the employee" })
     })
   }
 
-  return (
-    <div className="rounded-2xl border border-line bg-white">
-      <div className="flex items-center justify-between border-b p-4">
-        <span className="text-sm text-gray-500">{rows.length} pending</span>
-        <div className="flex items-center gap-3">
-          {message && <span className="text-sm text-gray-600">{message}</span>}
-          <button
-            onClick={approveSelected}
-            disabled={pending || selected.size === 0}
-            className="rounded-lg border border-brand bg-brand-tint px-4 py-1.5 text-sm font-medium text-brand-dark disabled:opacity-50"
-          >
-            Approve selected ({selected.size})
-          </button>
-        </div>
+  if (rows.length === 0) {
+    return (
+      <div className="flex flex-col items-center rounded-xl border border-line bg-white px-6 py-14 text-center">
+        <CheckCircle2 className="h-10 w-10 text-emerald-500" aria-hidden />
+        <p className="mt-3 text-[15px] font-semibold text-ink">You&apos;re all caught up</p>
+        <p className="mt-1 text-sm text-muted">New leave requests and timesheets will show here.</p>
+        {message && <p className="mt-3 text-sm text-emerald-700">{message.text}</p>}
       </div>
+    )
+  }
 
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="text-left text-gray-500">
-            <th className="w-10 p-3" />
-            <th className="p-3 font-normal">Employee</th>
-            <th className="p-3 font-normal">Request</th>
-            <th className="p-3 font-normal">Details</th>
-            <th className="p-3 font-normal">Check</th>
-            <th className="p-3 font-normal" />
-          </tr>
-        </thead>
-        <tbody>
+  return (
+    <div className="space-y-3">
+      <div className="overflow-hidden rounded-xl border border-line bg-white">
+        {/* Select all */}
+        <div className="flex items-center gap-3 border-b border-line bg-page/60 px-4 py-2.5">
+          <input
+            type="checkbox"
+            checked={allOn}
+            onChange={() => setSelected(allOn ? new Set() : new Set(allKeys))}
+            aria-label="Select all requests"
+            className="h-4 w-4"
+          />
+          <span className="text-xs font-medium text-muted">
+            {allOn ? "All selected" : `Select all ${rows.length}`}
+          </span>
+        </div>
+
+        <ul className="divide-y divide-line">
           {rows.map((r) => {
             const k = keyOf(r)
+            const on = selected.has(k)
+            const KindIcon = r.kind === "Leave" ? CalendarOff : Clock
             return (
-              <Fragment key={k}>
-                <tr className="border-t">
-                  <td className="p-3">
-                    <input
-                      type="checkbox"
-                      checked={selected.has(k)}
-                      onChange={() => toggle(k)}
-                      className="h-4 w-4 accent-brand"
-                    />
-                  </td>
-                  <td className="p-3 font-medium">{r.employeeName}</td>
-                  <td className="p-3">{r.request}</td>
-                  <td className="p-3 text-gray-500">
-                    {r.details}
-                    <span className={`block text-xs ${r.overdue ? "font-medium text-amber-700" : "text-gray-400"}`}>
-                      {r.waiting}
+              <li key={k} className={on ? "bg-brand-tint/30" : undefined}>
+                <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center">
+                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+                    <input type="checkbox" checked={on} onChange={() => toggle(k)} className="h-4 w-4 flex-shrink-0" />
+                    <Avatar name={r.employeeName} image={r.employeeImage} className="h-10 w-10 text-[13px]" />
+                    <span className="min-w-0">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-sm font-semibold text-ink">{r.employeeName}</span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-page px-2 py-0.5 text-[11px] font-medium text-ink">
+                          <KindIcon className="h-3 w-3 text-brand" aria-hidden /> {r.kind}
+                        </span>
+                      </span>
+                      <span className="block truncate text-sm text-ink">{r.request}</span>
+                      <span className="block truncate text-xs text-muted">{r.details}</span>
+                      <span className={`block text-xs ${r.overdue ? "font-semibold text-amber-800" : "text-muted"}`}>{r.waiting}</span>
                     </span>
-                  </td>
-                  <td className="p-3">
+                  </label>
+
+                  <div className="flex flex-shrink-0 items-center gap-2 pl-7 sm:pl-0">
                     <span
-                      className={`rounded-lg border px-3 py-1 text-xs ${
-                        r.safe
-                          ? "border-green-600 bg-green-50 text-green-800"
-                          : "border-amber-500 bg-amber-50 text-amber-800"
+                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${
+                        r.safe ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-amber-50 text-amber-800 ring-amber-200"
                       }`}
                     >
+                      {r.safe ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> : <AlertTriangle className="h-3.5 w-3.5" aria-hidden />}
                       {r.checkLabel}
                     </span>
-                  </td>
-                  <td className="p-3 text-right">
                     {r.kind === "Timesheet" && (
                       <button
+                        type="button"
                         disabled={pending}
                         onClick={() => {
                           setRejectingKey(rejectingKey === k ? null : k)
                           setReason("")
                         }}
-                        className="rounded-lg border border-red-300 bg-white px-3 py-1 text-xs text-red-700 hover:bg-red-50 disabled:opacity-50"
+                        className="h-8 px-3 inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white text-[13px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
                       >
-                        {rejectingKey === k ? "Cancel" : "Reject"}
+                        {rejectingKey === k ? <><X className="h-3.5 w-3.5" aria-hidden /> Cancel</> : "Reject"}
                       </button>
                     )}
-                  </td>
-                </tr>
+                  </div>
+                </div>
+
                 {rejectingKey === k && (
-                  <tr className="bg-red-50/40">
-                    <td />
-                    <td colSpan={5} className="p-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          value={reason}
-                          onChange={(e) => setReason(e.target.value)}
-                          maxLength={500}
-                          placeholder="Why is it being sent back? The employee will see this."
-                          className="min-w-[16rem] flex-1 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-sm focus:border-red-400 focus:outline-none"
-                          autoFocus
-                        />
-                        <button
-                          disabled={pending || reason.trim().length < 3}
-                          onClick={() => sendBack(r)}
-                          className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
-                        >
-                          Send back
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
+                  <div className="flex flex-col gap-2 px-4 pb-3.5 sm:flex-row sm:pl-[4.75rem]">
+                    <label htmlFor={`reason-${k}`} className="sr-only">Reason for sending back</label>
+                    <input
+                      id={`reason-${k}`}
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                      maxLength={500}
+                      placeholder="Why is it being sent back? The employee will see this."
+                      className="h-10 min-w-0 flex-1 rounded-lg border border-red-200 bg-white px-3 text-sm text-ink focus:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-100"
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      disabled={pending || reason.trim().length < 3}
+                      onClick={() => sendBack(r)}
+                      className="h-10 px-4 rounded-lg bg-red-600 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                    >
+                      Send back
+                    </button>
+                  </div>
                 )}
-              </Fragment>
+              </li>
             )
           })}
-          {rows.length === 0 && (
-            <tr>
-              <td colSpan={6} className="p-6 text-center text-gray-500">
-                Nothing pending
-              </td>
-            </tr>
+        </ul>
+      </div>
+
+      {/* Action bar: stays at the bottom of the screen while scrolling */}
+      <div className="sticky bottom-4 z-10 flex flex-col gap-3 rounded-xl border border-line bg-white/95 px-4 py-3 shadow-[0_8px_24px_rgba(10,39,53,0.10)] backdrop-blur sm:flex-row sm:items-center">
+        <p className="flex-1 text-sm text-ink" aria-live="polite">
+          <span className="font-semibold tabular-nums">{selected.size}</span> of {rows.length} selected
+          {message && (
+            <span className={`ml-3 ${message.ok ? "text-emerald-700" : "text-red-700"}`}>{message.text}</span>
           )}
-        </tbody>
-      </table>
+        </p>
+        <button
+          type="button"
+          onClick={approveSelected}
+          disabled={pending || selected.size === 0}
+          className="h-10 px-5 inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+        >
+          <Check className="h-4 w-4" aria-hidden />
+          {pending ? "Working…" : `Approve selected (${selected.size})`}
+        </button>
+      </div>
     </div>
   )
 }

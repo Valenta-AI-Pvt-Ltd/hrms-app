@@ -1,7 +1,12 @@
-import { DashboardView } from "@/components/people/dashboard"
+import { DashboardView, FilterBar } from "@/components/people/dashboard"
 import { AddEmployees } from "@/components/people/add-employees"
+import { AgentHome } from "@/components/home/agent-home"
 import { getEmployeesDashboard } from "@/server/employees-dashboard"
 import { requireActor } from "@/lib/access"
+import { auth } from "@/lib/auth"
+import { getOrg } from "@/lib/tenant"
+import { getOrgSettings } from "@/lib/settings"
+import { messagesFor, recentConversations } from "@/lib/agent/conversations"
 import { notFound } from "next/navigation"
 
 const ADMIN_ROLES = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
@@ -11,7 +16,7 @@ export default async function EmployeesDashboardPage({
   searchParams,
 }: {
   params: Promise<{ orgSlug: string }>
-  searchParams: Promise<{ department?: string; location?: string; add?: string }>
+  searchParams: Promise<{ department?: string; location?: string; add?: string; chat?: string }>
 }) {
   const { orgSlug } = await params
   const sp = await searchParams
@@ -28,13 +33,41 @@ export default async function EmployeesDashboardPage({
     notFound()
   }
 
+  // The same HR assistant as Home: on or off for this person, their quick prompts and saved chats.
+  // ?chat=<id> reopens a conversation after a reload; someone else's id shows a new chat.
+  const [session, org, { ai }] = await Promise.all([auth(), getOrg(orgSlug), getOrgSettings(actor.orgId)])
+  const aiOn = ai.enabled && ai.roles.includes(actor.role)
+  const [recentChats, openChat] = aiOn
+    ? await Promise.all([
+        recentConversations(actor.userId, actor.orgId),
+        sp.chat ? messagesFor(sp.chat, actor.userId, actor.orgId) : Promise.resolve(null),
+      ])
+    : [[], null]
+
+  const assistant = (
+    <AgentHome
+      orgName={org?.name ?? ""}
+      orgSlug={orgSlug}
+      orgId={actor.orgId}
+      userName={session?.user?.name ?? session?.user?.email ?? "there"}
+      enabled={aiOn}
+      prompts={ai.prompts[actor.role as keyof typeof ai.prompts] ?? []}
+      recent={recentChats}
+      initialConversationId={openChat ? sp.chat! : null}
+      initialMessages={openChat ?? []}
+      heightClass="h-[480px]"
+    />
+  )
+
   return (
     <div className="space-y-5 sm:space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+      <div className="flex flex-col xl:flex-row xl:items-end xl:justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-[28px] font-semibold text-ink leading-tight">People overview</h1>
-          <p className="text-[15px] text-muted mt-1">Headcount, attendance and approvals at a glance.</p>
+          <h1 className="text-xl sm:text-2xl font-semibold text-ink leading-tight">People overview</h1>
+          <p className="text-sm text-muted mt-1">Headcount, attendance and approvals for your workspace.</p>
         </div>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+        <FilterBar departments={data.departments} locations={data.locations} />
         {ADMIN_ROLES.includes(actor.role) && (
           <AddEmployees
             orgSlug={orgSlug}
@@ -43,8 +76,9 @@ export default async function EmployeesDashboardPage({
             initialOpen={sp.add === "1" ? "add" : null}
           />
         )}
+        </div>
       </div>
-      <DashboardView data={data} orgSlug={orgSlug} />
+      <DashboardView data={data} orgSlug={orgSlug} assistant={assistant} />
     </div>
   )
 }

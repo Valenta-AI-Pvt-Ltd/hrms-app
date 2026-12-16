@@ -27,17 +27,23 @@ export default async function HelpdeskPage({
   const isHr = HR_ROLES.includes(actor.role)
   const showAll = sp.show === "all"
 
-  const tickets = await unscopedPrisma.helpDeskTicket.findMany({
-    where: {
-      orgId: actor.orgId,
-      // Employees only ever see their own tickets
-      ...(isHr ? {} : { createdById: actor.userId }),
-      ...(showAll ? {} : { status: { notIn: ["RESOLVED", "CLOSED"] } }),
-    },
-    include: { createdBy: { select: { name: true, email: true } } },
-    orderBy: { createdAt: "desc" },
-    take: 100,
-  })
+  // Employees only ever see their own tickets
+  const scope = { orgId: actor.orgId, ...(isHr ? {} : { createdById: actor.userId }) }
+
+  const [tickets, counts] = await Promise.all([
+    unscopedPrisma.helpDeskTicket.findMany({
+      where: { ...scope, ...(showAll ? {} : { status: { notIn: ["RESOLVED", "CLOSED"] } }) },
+      include: {
+        createdBy: { select: { name: true, email: true } },
+        assignedTo: { select: { name: true, email: true } },
+        _count: { select: { replies: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    }),
+    // Tickets per status, for the figures at the top
+    unscopedPrisma.helpDeskTicket.groupBy({ by: ["status"], where: scope, _count: { _all: true } }),
+  ])
 
   return (
     <HelpdeskList
@@ -51,7 +57,12 @@ export default async function HelpdeskPage({
         status: t.status,
         createdAt: t.createdAt.toISOString(),
         by: t.createdBy.name ?? t.createdBy.email,
+        priority: t.priority,
+        assignee: t.assignedTo ? t.assignedTo.name ?? t.assignedTo.email : null,
+        updatedAt: t.updatedAt.toISOString(),
+        replies: t._count.replies,
       }))}
+      counts={Object.fromEntries(counts.map((c) => [c.status, c._count._all]))}
     />
   )
 }

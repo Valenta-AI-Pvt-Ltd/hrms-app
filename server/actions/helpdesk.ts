@@ -3,7 +3,7 @@
 import { unscopedPrisma } from "@/lib/prisma"
 import { requireActor } from "@/lib/access"
 import { allowCall } from "@/lib/rate-limit"
-import { safeLink } from "@/lib/notify"
+import { notifyUser as notify } from "@/lib/notify"
 import { revalidatePath } from "next/cache"
 import type { Role, TicketStatus } from "@prisma/client"
 
@@ -15,13 +15,7 @@ export type TicketResult = { ok: boolean; message?: string; id?: string }
 
 // Best effort: a failed notification never blocks the ticket action
 async function notifyUser(orgId: string, userId: string, title: string, body: string, link: string) {
-  try {
-    await unscopedPrisma.notification.create({
-      data: { orgId, userId, title: title.slice(0, 120), body: body.slice(0, 500), type: "helpdesk", link: safeLink(link) },
-    })
-  } catch {
-    // ignore
-  }
+  await notify({ orgId, userId, title, body, type: "helpdesk", link })
 }
 
 export async function createTicket(

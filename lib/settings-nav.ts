@@ -13,7 +13,10 @@ const ADMINS: Role[] = ["SUPER_ADMIN", "HR_ADMIN"]
 export const SETTINGS_NAV: SettingsGroup[] = [
   {
     title: "Personal",
-    items: [{ label: "Password and security", href: "/security", roles: ALL }],
+    items: [
+      { label: "Password and security", href: "/security", roles: ALL },
+      { label: "Personal preferences", href: "/preferences", roles: ALL },
+    ],
   },
   {
     title: "Workspace",

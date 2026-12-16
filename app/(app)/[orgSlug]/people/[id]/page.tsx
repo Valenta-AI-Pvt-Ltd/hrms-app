@@ -1,12 +1,12 @@
+import { getDisplay } from "@/lib/preferences"
 import { notFound } from "next/navigation"
 import { requireActor } from "@/lib/access"
 import { unscopedPrisma } from "@/lib/prisma"
 import Link from "next/link"
 import {
   ArrowLeft, Mail, Phone, Building2, Calendar, User, Award, MapPin, Briefcase, Clock, Globe, Layers, Lock,
-  CalendarOff, Timer, CalendarCheck, Hourglass, Info, ChevronRight, KeyRound,
+  CalendarOff, Timer, CalendarCheck, Hourglass, ChevronRight, KeyRound, Pencil, IdCard, FileText,
 } from "lucide-react"
-import { format } from "date-fns"
 import { cn } from "@/lib/utils"
 import { InviteButton } from "@/components/people/invite-button"
 import { LeaverActions } from "@/components/people/leaver-actions"
@@ -14,6 +14,23 @@ import { getOrgSettings } from "@/lib/settings"
 import { orgToday, orgWeekStart } from "@/lib/dates"
 import { balancesFor, entitled } from "@/lib/leave-balances"
 import { AdjustLeave } from "@/components/people/adjust-leave"
+import { PhotoMenu } from "@/components/people/photo-menu"
+import { ProfileScoreCard } from "@/components/people/profile-score"
+import { WaitingForHr } from "@/components/people/profile-requests"
+import { waitingRequest } from "@/server/profile-requests"
+import { PaymentView } from "@/components/people/payment"
+import { maskedPayment } from "@/server/payment-details"
+import { Documents } from "@/components/people/documents"
+import { documentRows } from "@/server/documents"
+import { RelatedForms } from "@/components/people/related-forms"
+import { entryRows } from "@/server/related-forms"
+import { storageReady } from "@/lib/storage"
+import { CoverMenu } from "@/components/home/cover-menu"
+import { profileScore } from "@/lib/profile-score"
+import { ProfileList } from "@/components/people/profile-lists"
+import { ageOn, fieldsOf, PROFILE_FIELDS, type ProfileSection } from "@/lib/profile-fields"
+import { listRows, profileValues } from "@/server/profile-details"
+import { Avatar } from "@/components/ui/avatar"
 
 const HR_ROLES = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
 function tenure(from: Date | null, today: Date) {
@@ -48,15 +65,15 @@ const pretty = (s: string) => s.replace(/_/g, " ").toLowerCase().replace(/^\w/, 
 type IconType = React.ComponentType<{ className?: string }>
 
 /** One label / value pair. Shows a dash instead of hiding, so the layout stays steady. */
-function Field({ icon: Icon, label, value }: { icon: IconType; label: string; value?: string | null }) {
+function Field({ icon: Icon, label, value, wide }: { icon: IconType; label: string; value?: string | null; wide?: boolean }) {
   return (
-    <div className="flex items-start gap-3 min-w-0">
+    <div className={cn("flex items-start gap-3 min-w-0", wide && "sm:col-span-2")}>
       <span className="h-9 w-9 rounded-lg bg-page text-muted flex items-center justify-center flex-shrink-0">
         <Icon className="h-4 w-4" />
       </span>
       <div className="min-w-0">
         <dt className="text-xs font-medium text-muted">{label}</dt>
-        <dd className={cn("text-[15px] break-words", value ? "font-medium text-ink" : "text-gray-400")}>
+        <dd className={cn("text-[15px] break-words whitespace-pre-line", value ? "font-medium text-ink" : "text-gray-400")}>
           {value || "Not added"}
         </dd>
       </div>
@@ -105,14 +122,14 @@ export default async function EmployeeProfilePage({
     notFound()
   }
 
-  const { timezone } = await getOrgSettings(actor.orgId)
+  const { timezone, currency } = await getOrgSettings(actor.orgId)
   const today = orgToday(timezone)
   const year = today.getUTCFullYear()
 
   const employee = await unscopedPrisma.employee.findFirst({
     where: { id, orgId: actor.orgId },
     include: {
-      user: { select: { name: true, email: true } },
+      user: { select: { name: true, email: true, image: true } },
       department: { select: { name: true } },
       location: { select: { name: true, city: true } },
       manager: { include: { user: { select: { name: true } } } },
@@ -163,11 +180,41 @@ export default async function EmployeeProfilePage({
 
   const leaveLeft = balancesToShow.reduce((a, b) => a + entitled(b) - b.used, 0)
   const initials = `${employee.firstName[0] ?? ""}${employee.lastName[0] ?? ""}`.toUpperCase()
+  const avatarCls = "h-20 w-20 sm:h-24 sm:w-24 rounded-2xl bg-brand text-white text-2xl font-bold ring-4 ring-white"
   const fullName = `${employee.firstName} ${employee.lastName}`
   const employmentType = employee.employeeTypeLabel ?? pretty(employee.employmentType)
-  const fmtDate = (d: Date | null) => (d ? format(new Date(d), "d MMM yyyy") : null)
+  const show = await getDisplay()
+  const fmtDate = (d: Date | null) => (d ? show.day(d) : null)
 
-  const hasWork = !!(employee.companyName || employee.workMode || employee.workLocation || employee.shiftTimings || employee.serviceLine || employee.serviceRegion)
+  // The extra details: HR and the person see all, their manager some, colleagues none.
+  // Only what may be seen is loaded.
+  const visible = PROFILE_FIELDS.filter((f) => canSeePersonal || (canSeePrivate && f.team))
+  const [details, jobs, education, dependents] = await Promise.all([
+    profileValues(unscopedPrisma, actor.orgId, employee.id, visible.map((f) => f.key)),
+    canSeePrivate ? listRows(unscopedPrisma, actor.orgId, employee.id, "workExperience") : [],
+    canSeePrivate ? listRows(unscopedPrisma, actor.orgId, employee.id, "education") : [],
+    canSeePersonal ? listRows(unscopedPrisma, actor.orgId, employee.id, "dependents") : [],
+  ])
+  const buddy = details.buddyId
+    ? await unscopedPrisma.employee.findFirst({ where: { id: details.buddyId, orgId: actor.orgId }, select: { firstName: true, lastName: true } })
+    : null
+  const extra = (section: ProfileSection) =>
+    fieldsOf(section)
+      .filter((f) => visible.includes(f) && !(f.hideEmpty && !details[f.key]))
+      .map((f) => {
+        const raw = details[f.key]
+        const value = f.type === "employee" ? (buddy ? `${buddy.firstName} ${buddy.lastName}` : null) : f.type === "date" && raw ? show.day(raw) : raw
+        const icon = f.type === "date" ? Calendar : f.type === "phone" ? Phone : f.type === "employee" ? User : f.key.endsWith("Address") ? MapPin : FileText
+        return <Field key={f.key} icon={icon} label={f.label} value={value} wide={f.type === "long"} />
+      })
+  const employmentDates = extra("dates")
+
+  const payment = canSeePersonal ? await maskedPayment(unscopedPrisma, actor.orgId, employee.id) : null // last 4 only
+  const documents = canSeePersonal ? await documentRows(actor.orgId, employee.id) : []
+  const entries = canSeePersonal ? await entryRows(actor.orgId, employee.id) : []
+  const canUpload = canSeePersonal && (await storageReady())
+  const waiting = canSeePersonal ? await waitingRequest(unscopedPrisma, actor.orgId, employee.id) : null
+  const score = canSeePersonal ? profileScore({ ...employee, photo: employee.user.image }, details, education.length) : null
 
   const stats = [
     { label: "Leave left", value: String(leaveLeft), sub: "days this year", icon: CalendarOff },
@@ -187,13 +234,25 @@ export default async function EmployeeProfilePage({
       </Link>
 
       {/* Header */}
-      <section className="bg-white border border-line rounded-2xl p-5 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
-          <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl bg-brand text-white flex items-center justify-center text-xl sm:text-2xl font-bold flex-shrink-0">
-            {initials}
+      <section className="bg-white border border-line rounded-2xl">
+        {/* The same cover as on Home */}
+        <div
+          className="flex h-24 items-start justify-end rounded-t-2xl bg-ink p-4 sm:h-28"
+          style={{ backgroundImage: "radial-gradient(rgba(255,255,255,0.09) 1px, transparent 1px)", backgroundSize: "18px 18px" }}
+        >
+          {canSeePersonal && <CoverMenu base={`/${orgSlug}`} employeeId={employee.id} isSelf={isSelf} />}
+        </div>
+        <div className="px-5 pb-5 sm:px-6 sm:pb-6">
+        <div className="flex flex-col sm:flex-row sm:items-start gap-4 sm:gap-5">
+          <div className="-mt-10 w-fit">
+            {isSelf ? (
+              <PhotoMenu orgSlug={orgSlug} code={employee.employeeCode} name={fullName} initials={initials} image={employee.user.image} avatarClassName={avatarCls} />
+            ) : (
+              <Avatar name={fullName} initials={initials} image={employee.user.image} className={avatarCls} />
+            )}
           </div>
 
-          <div className="flex-1 min-w-0">
+          <div className="flex-1 min-w-0 sm:pt-4">
             <h1 className="text-xl sm:text-2xl font-bold text-ink leading-tight break-words">
               {fullName}
               {isSelf && <span className="ml-2 align-middle text-sm font-medium text-muted">(you)</span>}
@@ -222,13 +281,27 @@ export default async function EmployeeProfilePage({
             </div>
           </div>
 
-          {canSeePrivate && (
-            <a
-              href={`mailto:${employee.user.email}`}
-              className="h-10 px-4 inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white text-sm font-semibold text-ink hover:bg-page self-start sm:self-center flex-shrink-0"
-            >
-              <Mail className="h-4 w-4" aria-hidden /> Email
-            </a>
+          {(canSeePrivate || canEdit) && (
+            <div className="flex flex-shrink-0 items-center gap-2 sm:pt-4">
+              {canSeePrivate && (
+                <a
+                  href={`mailto:${employee.user.email}`}
+                  className="h-10 px-4 inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white text-sm font-semibold text-ink hover:bg-page"
+                >
+                  <Mail className="h-4 w-4" aria-hidden /> Email
+                </a>
+              )}
+              {canEdit && (
+                <Link
+                  href={`/${orgSlug}/people/${employee.id}/edit`}
+                  aria-label={isSelf ? "Edit my details" : `Edit ${fullName}`}
+                  title="Edit"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-gray-300 bg-white text-ink hover:bg-page"
+                >
+                  <Pencil className="h-4 w-4" aria-hidden />
+                </Link>
+              )}
+            </div>
           )}
         </div>
 
@@ -237,7 +310,12 @@ export default async function EmployeeProfilePage({
             {employee.aboutMe}
           </p>
         )}
+        </div>
       </section>
+
+      {waiting && <WaitingForHr orgSlug={orgSlug} labels={waiting.labels} isSelf={isSelf} />}
+
+      {score && <ProfileScoreCard score={score} splitByWho={!isHr} />}
 
       {/* Key numbers */}
       {canSeePrivate && (
@@ -257,51 +335,91 @@ export default async function EmployeeProfilePage({
         </section>
       )}
 
-      {isSelf && !employee.phone && (
-        <div role="note" className="flex items-start gap-3 rounded-xl bg-brand-tint px-4 py-3 text-sm text-ink">
-          <Info className="h-5 w-5 text-brand flex-shrink-0 mt-px" aria-hidden />
-          <p>Your phone number is not on file yet. <Link href={`/${orgSlug}/people/${employee.id}/edit`} className="font-semibold underline">Add it</Link>, or ask HR.</p>
-        </div>
-      )}
-
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 sm:gap-6 items-start">
         {/* Main column */}
         <div className="xl:col-span-2 space-y-5 sm:space-y-6">
-          <Card title="Details" action={canEdit ? <Link href={`/${orgSlug}/people/${employee.id}/edit`} className="text-sm font-semibold text-brand hover:underline">Edit</Link> : undefined}>
+          <Card title="Basic info">
             <dl className="grid gap-5 sm:grid-cols-2">
+              <Field icon={IdCard} label="Employee ID" value={employee.employeeCode} />
+              <Field icon={User} label="Employee status" value={pretty(employee.status)} />
               {canSeePrivate && <Field icon={Mail} label="Work email" value={employee.user.email} />}
               {canSeePrivate && <Field icon={Phone} label="Phone" value={employee.phone} />}
-              <Field icon={Building2} label="Department" value={employee.department?.name} />
-              <Field icon={MapPin} label="Location" value={employee.location?.name} />
-              <Field icon={Briefcase} label="Employment type" value={employmentType} />
-              <Field icon={Calendar} label="Joined" value={fmtDate(employee.joinDate)} />
-              <Field icon={User} label="Reports to" value={employee.manager ? `${employee.manager.firstName} ${employee.manager.lastName}` : null} />
-              {canSeePrivate && <Field icon={Award} label="Level" value={employee.grade} />}
             </dl>
           </Card>
 
+          {canSeePrivate && (
+            <Card title="Skill matrix">
+              <dl className="grid gap-5">{extra("skills")}</dl>
+            </Card>
+          )}
+
           <Card title="Work">
-            {hasWork ? (
-              <dl className="grid gap-5 sm:grid-cols-2">
-                <Field icon={Building2} label="Company" value={employee.companyName} />
-                <Field icon={Globe} label="Work mode" value={employee.workMode} />
-                <Field icon={MapPin} label="Work location" value={employee.workLocation} />
-                <Field icon={Clock} label="Shift timings" value={employee.shiftTimings} />
-                <Field icon={Layers} label="Service line" value={employee.serviceLine} />
-                <Field icon={Globe} label="Service region" value={employee.serviceRegion} />
-              </dl>
-            ) : (
-              <p className="text-sm text-muted">No work details on file.</p>
-            )}
+            <dl className="grid gap-5 sm:grid-cols-2">
+              <Field icon={Award} label="Designation" value={employee.designation} />
+              <Field icon={User} label="Role" value={employee.employeeRole} />
+              <Field icon={Building2} label="Department" value={employee.department?.name} />
+              <Field icon={User} label="Reports to" value={employee.manager ? `${employee.manager.firstName} ${employee.manager.lastName}` : null} />
+              <Field icon={Briefcase} label="Employment type" value={employmentType} />
+              <Field icon={Calendar} label="Date of joining" value={fmtDate(employee.joinDate)} />
+              <Field icon={MapPin} label="Location" value={employee.location?.name} />
+              <Field icon={MapPin} label="Work location" value={employee.workLocation} />
+              <Field icon={Building2} label="Company" value={employee.companyName} />
+              <Field icon={Globe} label="Work mode" value={employee.workMode} />
+              <Field icon={Clock} label="Shift timings" value={employee.shiftTimings} />
+              <Field icon={Layers} label="Service line" value={employee.serviceLine} />
+              <Field icon={Globe} label="Service region" value={employee.serviceRegion} />
+              {canSeePrivate && <Field icon={Award} label="Level" value={employee.grade} />}
+              {extra("work")}
+            </dl>
           </Card>
+
+          {employmentDates.length > 0 && (
+            <Card title="Employment dates" note="Visible to HR and the person only">
+              <dl className="grid gap-5 sm:grid-cols-2">{employmentDates}</dl>
+            </Card>
+          )}
 
           {canSeePersonal && (
             <Card title="Personal" note="Visible to HR and the person only">
               <dl className="grid gap-5 sm:grid-cols-2">
                 <Field icon={Mail} label="Personal email" value={employee.personalEmail} />
-                <Field icon={Calendar} label="Date of birth" value={fmtDate(employee.dateOfBirth)} />
+                <Field icon={Calendar} label="Date of birth" value={employee.dateOfBirth ? `${fmtDate(employee.dateOfBirth)} (age ${ageOn(employee.dateOfBirth, today)})` : null} />
+                <Field icon={User} label="Gender" value={employee.gender} />
                 <Field icon={Lock} label="Marital status" value={employee.maritalStatus} />
+                {extra("personal")}
               </dl>
+            </Card>
+          )}
+
+          {canSeePrivate && (
+            <>
+              <Card title="Summary">
+                <dl className="grid gap-5">{extra("summary")}</dl>
+              </Card>
+              <Card title="Work experience">
+                <ProfileList name="workExperience" rows={jobs} />
+              </Card>
+              <Card title="Education">
+                <ProfileList name="education" rows={education} />
+              </Card>
+            </>
+          )}
+
+          {canSeePersonal && (
+            <Card title="Dependents" note="Visible to HR and the person only">
+              <ProfileList name="dependents" rows={dependents} />
+            </Card>
+          )}
+
+          {payment && (
+            <Card title="Payment details" note="Visible to HR and the person only">
+              <PaymentView orgSlug={orgSlug} employeeId={employee.id} {...payment} />
+            </Card>
+          )}
+
+          {canSeePersonal && (
+            <Card title="Documents" note="Visible to HR and the person only. PDF, JPG, PNG or Word, up to 10 MB each.">
+              <Documents orgSlug={orgSlug} employeeId={employee.id} rows={documents} canUpload={canUpload} canDelete={isHr} />
             </Card>
           )}
         </div>
@@ -383,7 +501,7 @@ export default async function EmployeeProfilePage({
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-ink truncate">{r.leaveType.name}</p>
                         <p className="text-xs text-muted mt-0.5">
-                          {format(new Date(r.fromDate), "d MMM")} – {format(new Date(r.toDate), "d MMM yyyy")} · {r.days} day{r.days === 1 ? "" : "s"}
+                          {show.range(r.fromDate, r.toDate)} · {r.days} day{r.days === 1 ? "" : "s"}
                         </p>
                       </div>
                       <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset whitespace-nowrap", STATUS_CLS[r.status] ?? STATUS_CLS.PENDING)}>
@@ -421,6 +539,22 @@ export default async function EmployeeProfilePage({
           )}
         </div>
       </div>
+
+      {/* Wide tables, so over the full width */}
+      {canSeePersonal && (
+        <Card title="Related forms" note="Visible to HR and the person only">
+          <RelatedForms
+            orgSlug={orgSlug}
+            employeeId={employee.id}
+            rows={entries}
+            documents={documents}
+            isHr={isHr}
+            isSelf={isSelf}
+            canUpload={canUpload}
+            currency={currency}
+          />
+        </Card>
+      )}
     </div>
   )
 }

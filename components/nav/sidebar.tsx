@@ -7,9 +7,10 @@ import {
   LayoutDashboard, Bot, Users, UserPlus, ClipboardList, DoorOpen,
   CalendarOff, Timer, Clock, TrendingUp, DollarSign, GraduationCap,
   Heart, Headphones, BarChart2, FileText, Settings,
-  ChevronRight, ChevronUp, User, Lock, LogOut, X,
+  ChevronRight, ChevronUp, User, Lock, LogOut, SlidersHorizontal, X,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { Avatar } from "@/components/ui/avatar"
 import { signOutAction } from "@/server/actions/signout"
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -90,6 +91,7 @@ type Props = {
   plan: string
   userName: string
   userEmail: string
+  userImage: string | null
   role: string
   unread?: number // not shown here: the bell in the top bar carries the count
   /** Mobile only: whether the slide-out menu is open. Always visible from lg up. */
@@ -102,24 +104,19 @@ type Props = {
 function UserMenu({
   orgSlug,
   userName,
+  userImage,
   role,
   onClose,
 }: {
   orgSlug: string
   userName: string
+  userImage: string | null
   role: string
   onClose?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const wrapperRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
-
-  const initials = userName
-    .split(" ")
-    .map((n) => n[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase()
 
   useEffect(() => {
     if (!open) return
@@ -166,6 +163,12 @@ function UserMenu({
             </Link>
           </li>
           <li>
+            <Link href={`/${orgSlug}/settings/preferences`} onClick={follow} className={itemClass}>
+              <SlidersHorizontal className="h-4 w-4 flex-shrink-0" aria-hidden />
+              Personal preferences
+            </Link>
+          </li>
+          <li>
             <Link href={`/${orgSlug}/settings/security`} onClick={follow} className={itemClass}>
               <Lock className="h-4 w-4 flex-shrink-0" aria-hidden />
               Password and security
@@ -191,9 +194,7 @@ function UserMenu({
         aria-controls="user-menu"
         className="flex w-full items-center gap-2.5 rounded-lg px-1 py-1 text-left hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-light"
       >
-        <div className="h-9 w-9 rounded-full bg-white/10 flex items-center justify-center text-xs font-bold flex-shrink-0">
-          {initials}
-        </div>
+        <Avatar name={userName} image={userImage} className="h-9 w-9 bg-white/10 text-xs font-bold text-white" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold truncate">{userName}</p>
           <p className="text-xs text-white/60 truncate capitalize">{role.replace(/_/g, " ").toLowerCase()}</p>
@@ -206,7 +207,7 @@ function UserMenu({
     </div>
   )
 }
-export function Sidebar({ orgSlug, orgName, plan, userName, role, open = false, onClose }: Props) {
+export function Sidebar({ orgSlug, orgName, plan, userName, userImage, role, open = false, onClose }: Props) {
   const pathname = usePathname()
 
   // Only show the items this role can use, and drop sections that end up empty
@@ -219,7 +220,7 @@ export function Sidebar({ orgSlug, orgName, plan, userName, role, open = false, 
     <aside
       id="app-sidebar"
       className={cn(
-        "fixed left-0 top-0 h-dvh w-72 max-w-[85vw] lg:w-60 bg-ink text-white flex flex-col z-40 lg:z-20 overflow-hidden",
+        "print:hidden fixed left-0 top-0 h-dvh w-72 max-w-[85vw] lg:w-60 bg-ink text-white flex flex-col z-40 lg:z-20 overflow-hidden",
         "transition-transform duration-200 ease-out lg:translate-x-0",
         open ? "translate-x-0 shadow-2xl" : "-translate-x-full"
       )}
@@ -282,7 +283,7 @@ export function Sidebar({ orgSlug, orgName, plan, userName, role, open = false, 
         ))}
       </nav>
 
-      <UserMenu orgSlug={orgSlug} userName={userName} role={role} onClose={onClose} />
+      <UserMenu orgSlug={orgSlug} userName={userName} userImage={userImage} role={role} onClose={onClose} />
 
     </aside>
   )

@@ -1,4 +1,5 @@
-import Link from "next/link"
+import { CalendarHeart } from "lucide-react"
+import { SettingsHeader } from "@/components/settings/settings-header"
 import { requirePageRole } from "@/lib/access"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
@@ -35,19 +36,12 @@ export default async function HolidaysPage({
   ])
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <Link href={`/${orgSlug}/settings`} className="text-sm text-gray-500 hover:text-ink">← Settings</Link>
-        <span className="text-gray-300">/</span>
-        <span className="text-sm font-medium">Holidays and working week</span>
-      </div>
-      <div>
-        <h1 className="text-2xl font-bold">Holidays and working week</h1>
-        <p className="mt-1 text-sm text-gray-500">
-          Weekend days and holidays are not counted when leave is taken, and nobody is expected to check in on them.
-          A holiday with no location applies to everyone; a location&apos;s holiday only to people based there.
-        </p>
-      </div>
+    <>
+      <SettingsHeader
+        icon={CalendarHeart}
+        title="Holidays and working week"
+        description="Weekend days and holidays are not counted when leave is taken, and nobody is expected to check in on them. A holiday with no location applies to everyone; a location’s holiday only to people based there."
+      />
       <HolidaySettings
         orgSlug={orgSlug}
         year={year}
@@ -64,6 +58,6 @@ export default async function HolidaysPage({
           location: h.location?.name ?? null,
         }))}
       />
-    </div>
+    </>
   )
 }

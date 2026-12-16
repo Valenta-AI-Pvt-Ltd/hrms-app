@@ -1,5 +1,6 @@
 "use client"
 
+import { useDisplay } from "@/components/display-provider"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useTransition } from "react"
@@ -19,6 +20,7 @@ const isInternal = (link: string | null): link is string =>
   !!link && link.startsWith("/") && !link.startsWith("//") && !link.includes("\\")
 
 export function NotificationsList({ orgSlug, items }: { orgSlug: string; items: Item[] }) {
+  const show = useDisplay()
   const router = useRouter()
   const [pending, start] = useTransition()
   const unread = items.filter((i) => !i.isRead).length
@@ -69,7 +71,7 @@ export function NotificationsList({ orgSlug, items }: { orgSlug: string; items: 
                   <div className={`text-sm ${n.isRead ? "text-gray-700" : "font-semibold"}`}>{n.title}</div>
                   <div className="mt-0.5 text-sm text-gray-600">{n.body}</div>
                   <div className="mt-1 text-xs text-gray-400" suppressHydrationWarning>
-                    {new Date(n.createdAt).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
+                    {show.at(n.createdAt)}
                   </div>
                 </div>
               </div>

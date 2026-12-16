@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
+import { Search } from "lucide-react"
 
 type Suggestion = { id: string; name: string; designation: string }
 
@@ -79,8 +80,10 @@ export function DirectorySearch({ orgSlug, defaultValue, view, department, locat
 
   return (
     <div ref={boxRef} className="relative">
-      <form className="flex gap-2">
+      <form className="relative">
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-[18px] w-[18px] text-gray-400" aria-hidden />
         <input
+          aria-label="Search people"
           name="q"
           value={value}
           onChange={(e) => {
@@ -94,7 +97,8 @@ export function DirectorySearch({ orgSlug, defaultValue, view, department, locat
           role="combobox"
           aria-expanded={open && shown.length > 0}
           aria-controls="people-suggestions"
-          className="w-full rounded-xl border-2 border-brand bg-white px-4 py-2.5 text-sm"
+          className="w-full h-10 rounded-lg border border-gray-300 bg-white pl-10 pr-4 text-sm text-ink placeholder:text-gray-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+          style={{ paddingLeft: 40 }}
         />
         {view && <input type="hidden" name="view" value={view} />}
         {department && <input type="hidden" name="department" value={department} />}
@@ -105,7 +109,7 @@ export function DirectorySearch({ orgSlug, defaultValue, view, department, locat
         <ul
           id="people-suggestions"
           role="listbox"
-          className="absolute left-0 right-0 top-full z-20 mt-1 overflow-hidden rounded-2xl border border-line bg-white shadow-lg"
+          className="absolute left-0 right-0 top-full z-20 mt-1 overflow-hidden rounded-xl border border-line bg-white shadow-lg"
         >
           {shown.map((s, i) => (
             <li key={s.id} role="option" aria-selected={i === active}>
@@ -115,15 +119,15 @@ export function DirectorySearch({ orgSlug, defaultValue, view, department, locat
                 onClick={() => pick(s)}
                 onMouseEnter={() => setActive(i)}
                 className={`flex w-full items-center justify-between gap-3 px-4 py-2 text-left text-sm ${
-                  i === active ? "bg-brand-tint" : "hover:bg-gray-50"
+                  i === active ? "bg-brand-tint" : "hover:bg-page"
                 }`}
               >
-                <span className="truncate font-medium">{s.name}</span>
-                <span className="truncate text-xs text-gray-500">{s.designation}</span>
+                <span className="truncate font-medium text-ink">{s.name}</span>
+                <span className="truncate text-xs text-muted">{s.designation}</span>
               </button>
             </li>
           ))}
-          <li role="presentation" className="border-t bg-gray-50 px-4 py-1.5 text-xs text-gray-500">
+          <li role="presentation" className="border-t border-line bg-page px-4 py-1.5 text-xs text-muted">
             Press Enter to search the whole list
           </li>
         </ul>

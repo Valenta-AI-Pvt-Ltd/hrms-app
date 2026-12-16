@@ -7,6 +7,8 @@ import { approvalsFor, canSeeApprovals, remindOverdue } from "@/server/approvals
 import { daysWaiting } from "@/lib/approval-routing"
 import type { Role } from "@prisma/client"
 import { getOrgSettings } from "@/lib/settings"
+import { SHORT_DATE } from "@/lib/display"
+import { getDisplay } from "@/lib/preferences"
 import { orgToday } from "@/lib/dates"
 import { onLeaveTodayWhere } from "@/lib/leave-today"
 
@@ -26,8 +28,11 @@ async function todayFor(orgId: string) {
   return orgToday(timezone)
 }
 
-const fmtDay = (d: Date) =>
-  d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" })
+// "15 Dec", the way the signed-in person wants it
+async function shortDay() {
+  const show = await getDisplay()
+  return (d: Date) => show.day(d, SHORT_DATE)
+}
 
 const fullName = (e: { firstName: string; lastName: string; displayName: string | null }) =>
   e.displayName ?? `${e.firstName} ${e.lastName}`.trim()
@@ -180,8 +185,10 @@ async function clashMap(
 
 export type PersonCard = {
   id: string
+  code: string
   name: string
   initials: string
+  image: string | null
   designation: string
   department: string
   location: string
@@ -193,7 +200,8 @@ export async function getDirectory(
   orgSlug: string,
   viewer: Viewer,
   f: { q?: string; view?: string; department?: string; location?: string; status?: string },
-  opts: { limit?: number } = {}
+  // limit: most rows read from the database. show: how many matching people to send back (paging).
+  opts: { limit?: number; show?: number } = {}
 ) {
   const org = await requireOrg(orgSlug, viewer)
   const today = await todayFor(org.id)
@@ -206,28 +214,47 @@ export async function getDirectory(
     ...(f.q ? searchWhere(f.q) : {}),
   }
 
-  const [people, statusOf, depts, locs, exCount, activeCount] = await Promise.all([
+  const [people, statusOf, depts, locs, exCount, activeCount, dept, perDept] = await Promise.all([
     prisma.employee.findMany({
       where,
-      include: { department: { select: { name: true } }, location: { select: { name: true } } },
+      include: { department: { select: { name: true } }, location: { select: { name: true } }, user: { select: { image: true } } },
       orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
-      take: opts.limit ?? 300,
+      take: opts.limit ?? 5000,
     }),
     liveStatus(org.id, today),
-    prisma.department.findMany({ where: { orgId: org.id }, select: { name: true } }),
+    prisma.department.findMany({ where: { orgId: org.id }, select: { id: true, name: true } }),
     prisma.location.findMany({ where: { orgId: org.id }, select: { name: true } }),
     prisma.employee.count({ where: { orgId: org.id, status: "SEPARATED" } }),
     prisma.employee.count({ where: { orgId: org.id, status: { in: [...ACTIVE_STATUSES] } } }),
+    // The chosen department and its head, for the header bar
+    f.department
+      ? prisma.department.findFirst({
+          where: { orgId: org.id, name: f.department },
+          select: {
+            name: true,
+            head: { select: { id: true, firstName: true, lastName: true, displayName: true, employeeCode: true, designation: true, user: { select: { image: true } } } },
+          },
+        })
+      : Promise.resolve(null),
+    // Active people per department, whatever filter is on (for the sidebar)
+    prisma.employee.groupBy({
+      by: ["departmentId"],
+      where: { orgId: org.id, status: ex ? "SEPARATED" : { in: [...ACTIVE_STATUSES] } },
+      _count: { _all: true },
+    }),
   ])
 
+  const fmtDay = await shortDay()
   const all: PersonCard[] = people.map((p) => {
     const live = ex
       ? { status: "exited" as LiveStatus, label: p.exitDate ? `Left ${fmtDay(p.exitDate)}` : "Former employee" }
       : statusOf(p.id)
     return {
       id: p.id,
+      code: p.employeeCode,
       name: fullName(p),
       initials: `${p.firstName[0] ?? ""}${p.lastName[0] ?? ""}`.toUpperCase(),
+      image: p.user.image,
       designation: p.designation ?? "No designation",
       department: p.department?.name ?? "No department",
       location: p.location?.name ?? "No location",
@@ -237,14 +264,38 @@ export async function getDirectory(
   })
 
   const pendingCount = all.filter((c) => c.status === "pending").length
-  const cards = f.status && !ex ? all.filter((c) => c.status === f.status) : all
+  // How many people have each live status (before any status filter), for the filter chips
+  const statusCounts: Partial<Record<LiveStatus, number>> = {}
+  for (const card of all) statusCounts[card.status] = (statusCounts[card.status] ?? 0) + 1
+  const matching = f.status && !ex ? all.filter((c) => c.status === f.status) : all
+  const cards = opts.show ? matching.slice(0, opts.show) : matching
 
   return {
     cards,
+    total: matching.length,
+    hasMore: cards.length < matching.length,
     pendingCount,
+    statusCounts,
     activeCount,
     exCount,
+    department: dept
+      ? {
+          name: dept.name,
+          head: dept.head
+            ? {
+                id: dept.head.id,
+                name: fullName(dept.head),
+                code: dept.head.employeeCode,
+                initials: `${dept.head.firstName[0] ?? ""}${dept.head.lastName[0] ?? ""}`.toUpperCase(),
+                image: dept.head.user.image,
+              }
+            : null,
+        }
+      : null,
     departments: depts.map((d) => d.name).sort(),
+    departmentCounts: perDept
+      .map((g) => ({ name: depts.find((d) => d.id === g.departmentId)?.name ?? "No department", count: g._count._all }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
     locations: locs.map((l) => l.name).sort(),
   }
 }
@@ -255,6 +306,7 @@ export type ApprovalRow = {
   kind: "Leave" | "Timesheet"
   id: string
   employeeName: string
+  employeeImage: string | null
   request: string
   details: string
   safe: boolean
@@ -288,12 +340,12 @@ export async function getApprovalRows(orgSlug: string, viewer: Viewer, type?: st
   const [leaves, sheets] = await Promise.all([
     prisma.leaveRequest.findMany({
       where: { orgId: org.id, status: "PENDING", id: { in: ids(mine.leave) } },
-      include: { employee: true, leaveType: { select: { name: true } } },
+      include: { employee: { include: { user: { select: { image: true } } } }, leaveType: { select: { name: true } } },
       orderBy: { createdAt: "asc" },
     }),
     prisma.timesheet.findMany({
       where: { orgId: org.id, status: SUBMITTED, id: { in: ids(mine.timesheet) } },
-      include: { employee: true },
+      include: { employee: { include: { user: { select: { image: true } } } } },
       orderBy: { updatedAt: "asc" },
     }),
   ])
@@ -309,6 +361,7 @@ export async function getApprovalRows(orgSlug: string, viewer: Viewer, type?: st
     }),
   ])
 
+  const fmtDay = await shortDay()
   const rows: ApprovalRow[] = []
 
   for (const t of sheets) {
@@ -318,6 +371,7 @@ export async function getApprovalRows(orgSlug: string, viewer: Viewer, type?: st
       kind: "Timesheet",
       id: t.id,
       employeeName: fullName(t.employee),
+      employeeImage: t.employee.user.image,
       request: `Timesheet, week of ${fmtDay(t.weekStart)}`,
       details: safe
         ? `${t.totalHours} hrs, matches schedule`
@@ -353,6 +407,7 @@ export async function getApprovalRows(orgSlug: string, viewer: Viewer, type?: st
       kind: "Leave",
       id: l.id,
       employeeName: fullName(l.employee),
+      employeeImage: l.employee.user.image,
       request: `${l.leaveType.name}, ${l.days} day${l.days === 1 ? "" : "s"}`,
       details,
       safe,
@@ -401,6 +456,7 @@ export async function getTeamReport(
     }),
     prisma.employee.findMany({
       where: { orgId: org.id, status: "SEPARATED", exitDate: { gte: yearAgo }, ...scope },
+      include: { user: { select: { image: true } } },
       orderBy: { exitDate: "desc" },
     }),
     prisma.department.findMany({ where: { orgId: org.id }, select: { name: true } }),
@@ -418,6 +474,7 @@ export async function getTeamReport(
     byLocation.set(loc, (byLocation.get(loc) ?? 0) + 1)
   }
 
+  const fmtDay = await shortDay()
   const alerts: string[] = []
   if (availability.pending > 0) alerts.push(`${availability.pending} yet to check in`)
   if (stuckSheets > 0) alerts.push(`${stuckSheets} timesheet${stuckSheets === 1 ? "" : "s"} waiting for approval`)
@@ -434,6 +491,7 @@ export async function getTeamReport(
     alerts,
     exits: exits.slice(0, 5).map((e) => ({
       name: fullName(e),
+      image: e.user.image,
       date: e.exitDate ? fmtDay(e.exitDate) : "-",
       tenure: tenure(e.joinDate, e.exitDate),
     })),
@@ -447,10 +505,14 @@ export async function getTeamReport(
 export type OrgCard = {
   id: string
   name: string
+  image: string | null
   designation: string
+  department: string
+  location: string
   status: LiveStatus
   statusLabel: string
-  size: number
+  size: number // everyone under this person, at any depth
+  direct: number // people reporting straight to this person
 }
 
 export type OrgColumn = { title: string; selectedId: string | null; cards: OrgCard[] }
@@ -469,6 +531,9 @@ export async function getOrgChart(
       select: {
         id: true, firstName: true, lastName: true, displayName: true,
         designation: true, managerId: true,
+        department: { select: { name: true } },
+        location: { select: { name: true } },
+        user: { select: { image: true } },
       },
     }),
     liveStatus(org.id, today),
@@ -493,10 +558,14 @@ export async function getOrgChart(
     return {
       id: e.id,
       name: fullName(e),
+      image: e.user.image,
       designation: e.designation ?? "No designation",
+      department: e.department?.name ?? "",
+      location: e.location?.name ?? "",
       status: s.status,
       statusLabel: s.label,
       size: size(e.id),
+      direct: (kids.get(e.id) ?? []).length,
     }
   }
   const sorted = (list: typeof emps) =>
@@ -525,8 +594,8 @@ export async function getOrgChart(
     path.push(id)
     parent = id
   }
-  // Nothing chosen yet: open the first manager who has a team
-  if (path.length === 0) {
+  // Nothing chosen yet: open the first manager who has a team (path=top keeps the top person open instead)
+  if (path.length === 0 && sel.path !== "top") {
     const first = sorted(kids.get(root.id) ?? []).find((r) => r.size > 0)
     if (first) path.push(first.id)
   }
@@ -562,5 +631,7 @@ export async function getOrgChart(
     path,
     summary,
     otherRoots: roots.filter((r) => r.id !== root.id),
+    // The next level down for each person in the shown team (for "expand" on their card)
+    teamOf: Object.fromEntries(last.cards.map((m) => [m.id, sorted(kids.get(m.id) ?? [])])) as Record<string, OrgCard[]>,
   }
 }

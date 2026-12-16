@@ -28,6 +28,10 @@ const securityHeaders = [
 ]
 
 const nextConfig: NextConfig = {
+  // In dev, Next.js prints the values given to server functions: passwords, bank numbers
+  logging: { serverFunctions: false },
+  // Documents are up to 10 MB, and the form around the file needs a little more
+  experimental: { proxyClientMaxBodySize: "11mb" },
   typescript: {
     ignoreBuildErrors: false,
   },

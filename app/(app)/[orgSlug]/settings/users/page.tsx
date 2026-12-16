@@ -1,4 +1,5 @@
-import Link from "next/link"
+import { UsersRound } from "lucide-react"
+import { SettingsHeader } from "@/components/settings/settings-header"
 import { requirePageRole } from "@/lib/access"
 import { unscopedPrisma } from "@/lib/prisma"
 import { UsersAndRoles, type UserRow, type InviteRow } from "@/components/settings/users-and-roles"
@@ -18,6 +19,7 @@ export default async function UsersPage({ params }: { params: Promise<{ orgSlug:
         id: true,
         email: true,
         name: true,
+        image: true,
         role: true,
         isActive: true,
         passwordHash: true, // only turned into a yes/no below, never sent to the browser
@@ -42,6 +44,7 @@ export default async function UsersPage({ params }: { params: Promise<{ orgSlug:
         [u.employee?.firstName, u.employee?.lastName].filter(Boolean).join(" ") ||
         u.name ||
         u.email,
+      image: u.image,
       email: u.email,
       designation: u.employee?.designation ?? null,
       role: u.role,
@@ -63,12 +66,8 @@ export default async function UsersPage({ params }: { params: Promise<{ orgSlug:
   })
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <Link href={`/${orgSlug}/settings`} className="text-sm text-gray-500 hover:text-ink">← Settings</Link>
-        <span className="text-gray-300">/</span>
-        <span className="text-sm font-medium">Users and roles</span>
-      </div>
+    <>
+      <SettingsHeader icon={UsersRound} title="Users and roles" description="Who can sign in, and what each person can do." />
       <UsersAndRoles
         orgSlug={orgSlug}
         actorRole={actor.role}
@@ -77,6 +76,6 @@ export default async function UsersPage({ params }: { params: Promise<{ orgSlug:
         seatsUsed={users.filter((u) => u.isActive).length}
         maxSeats={org?.maxSeats ?? 50}
       />
-    </div>
+    </>
   )
 }
