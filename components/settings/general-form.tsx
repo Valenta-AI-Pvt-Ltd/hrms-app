@@ -56,7 +56,7 @@ export function GeneralForm({
             <input className={inputCls} inputMode="decimal" value={weeklyHours} onChange={(e) => setWeeklyHours(e.target.value)} />
           </label>
           <label className="block text-sm">
-            <span className="text-muted">Most rows on a timesheet (1 to 50)</span>
+            <span className="text-muted">Most entries on a day (1 to 50)</span>
             <input className={inputCls} inputMode="numeric" value={rows} onChange={(e) => setRows(e.target.value)} />
           </label>
         </div>

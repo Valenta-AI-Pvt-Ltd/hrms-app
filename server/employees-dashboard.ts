@@ -147,7 +147,7 @@ export async function getEmployeesDashboard(
     asOf: show.time(now),
     approvals: [
       ...pendingSheets.map((t) => ({
-        id: t.id, employeeName: nameOf(t.employee), employeeImage: t.employee.user.image, kind: "Timesheet" as const, detail: fmt(t.weekStart),
+        id: t.id, employeeName: nameOf(t.employee), employeeImage: t.employee.user.image, kind: "Timesheet" as const, detail: t.day ? fmt(t.day) : `week of ${fmt(t.weekStart)}`,
       })),
       ...pendingLeaves.map((l) => ({
         id: l.id, employeeName: nameOf(l.employee), employeeImage: l.employee.user.image, kind: "Leave" as const,

@@ -1,14 +1,24 @@
 import "server-only"
 import type { Prisma } from "@prisma/client"
+import { mondayOf } from "@/lib/dates"
+import { UserError } from "@/lib/employee-edit"
+
+export const SENT = ["submitted", "approved"]
 
 /**
- * The timesheet of one week, created when it is missing, and locked until the transaction ends.
- * Everything that rewrites the rows of a timesheet calls this before it reads anything, so two
- * changes at the same moment run one after the other and the second one sees the first.
+ * The timesheet of one day, created when it is missing, and locked until the transaction ends.
+ * Everything that changes the work of a day calls this first, so a day cannot be sent and changed
+ * at the same moment. Throws when the day was sent already.
  */
-export async function lockTimesheet(tx: Prisma.TransactionClient, orgId: string, employeeId: string, weekStart: Date) {
-  await tx.timesheet.createMany({ data: [{ orgId, employeeId, weekStart }], skipDuplicates: true })
-  const { id } = await tx.timesheet.findUniqueOrThrow({ where: { employeeId_weekStart: { employeeId, weekStart } }, select: { id: true } })
-  const [sheet] = await tx.$queryRaw<{ id: string; status: string }[]>`SELECT "id", "status" FROM "timesheets" WHERE "id" = ${id} FOR UPDATE`
+export async function lockOpenDay(tx: Prisma.TransactionClient, orgId: string, employeeId: string, day: Date) {
+  const weekStart = mondayOf(day)
+  await tx.timesheet.createMany({ data: [{ orgId, employeeId, weekStart, day }], skipDuplicates: true })
+  const { id } = await tx.timesheet.findUniqueOrThrow({ where: { employeeId_day: { employeeId, day } }, select: { id: true } })
+  const [sheet] = await tx.$queryRaw<{ id: string; status: string; number: number | null }[]>`SELECT "id", "status", "number" FROM "timesheets" WHERE "id" = ${id} FOR UPDATE`
+  if (sheet.status === "submitted") throw new UserError("This day is waiting for approval and cannot be changed")
+  if (sheet.status === "approved") throw new UserError("This day is approved and cannot be changed")
+  // From before timesheets were per day: the whole week was sent at once
+  const week = await tx.timesheet.findFirst({ where: { orgId, employeeId, weekStart, day: null, status: { in: SENT } }, select: { id: true } })
+  if (week) throw new UserError("This week was already sent as one timesheet and cannot be changed")
   return sheet
 }

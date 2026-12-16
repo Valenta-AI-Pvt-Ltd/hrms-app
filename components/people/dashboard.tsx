@@ -9,7 +9,7 @@ import {
 import { Avatar } from "@/components/ui/avatar"
 import type { DashboardData } from "@/server/employees-dashboard"
 import { approveItem } from "@/server/actions/dashboard"
-import { rejectTimesheet } from "@/server/actions/timesheet-review"
+import { reviewTimesheet } from "@/server/actions/timesheets"
 
 /* ---------- Tabs (used by people/layout.tsx) ---------- */
 
@@ -293,7 +293,7 @@ function ApprovalsInbox({
   function sendBack(a: DashboardData["approvals"][number]) {
     setError("")
     startTransition(async () => {
-      const res = await rejectTimesheet(orgSlug, a.id, reason)
+      const res = await reviewTimesheet(orgSlug, a.id, false, reason)
       if (!res.ok) {
         setError(res.message ?? "Could not send the timesheet back")
         return

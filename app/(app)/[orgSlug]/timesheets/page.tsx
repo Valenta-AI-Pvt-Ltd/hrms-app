@@ -1,35 +1,32 @@
+import Link from "next/link"
+import { notFound } from "next/navigation"
 import { SHORT_DATE } from "@/lib/display"
 import { getDisplay } from "@/lib/preferences"
-import { notFound } from "next/navigation"
-import { unscopedPrisma } from "@/lib/prisma"
 import { requireActor } from "@/lib/access"
-import { TimesheetsPanel } from "@/components/timesheets/timesheets-panel"
+import { unscopedPrisma } from "@/lib/prisma"
 import { TimesheetTabs, type TimesheetTab } from "@/components/timesheets/timesheet-tabs"
+import { MyTimesheet } from "@/components/timesheets/my-timesheet"
+import { TeamApprovals } from "@/components/timesheets/team-approvals"
 import { TimeLogs } from "@/components/timesheets/time-logs"
 import { Jobs } from "@/components/timesheets/jobs"
 import { ProjectsView, ScheduleView } from "@/components/timesheets/work-views"
 import { getOrgSettings } from "@/lib/settings"
-import { employeeContext, dayOff, isWorkingDay } from "@/lib/holidays"
-import { orgToday, orgWeekStart } from "@/lib/dates"
+import { DAY_MS, isoDay, orgToday, orgWeekStart } from "@/lib/dates"
+import { WEEKS_BACK } from "@/lib/time-log"
+import { cn } from "@/lib/utils"
+import { approvalsFor, canSeeApprovals } from "@/server/approvals"
 import { assignable, jobRows } from "@/server/jobs"
 import { timeLogData } from "@/server/time-logs"
+import { myWeek, teamApprovals } from "@/server/timesheets"
+import { workBetween } from "@/server/work-totals"
 
 export const metadata = { title: "Timesheets" }
 
-const DAY = 86400000
-const DAYS = 7
-const NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-const TABS: TimesheetTab[] = ["logs", "timesheet", "jobs", "projects", "schedule"]
+const TABS: TimesheetTab[] = ["logs", "timesheet", "approvals", "jobs", "projects", "schedule"]
 
-const iso = (t: number) => new Date(t).toISOString().slice(0, 10)
+type Search = { week?: string; tab?: string; month?: string; view?: string; day?: string; id?: string }
 
-export default async function TimesheetsPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ orgSlug: string }>
-  searchParams: Promise<{ week?: string; tab?: string; month?: string; view?: string; day?: string }>
-}) {
+export default async function TimesheetsPage({ params, searchParams }: { params: Promise<{ orgSlug: string }>; searchParams: Promise<Search> }) {
   const { orgSlug } = await params
   const sp = await searchParams
 
@@ -40,139 +37,85 @@ export default async function TimesheetsPage({
     notFound()
   }
 
-  if (!actor.employeeId) {
-    return <p className="py-20 text-center text-gray-500">No employee record found for your account.</p>
-  }
-
-  const tab: TimesheetTab = TABS.includes(sp.tab as TimesheetTab) ? (sp.tab as TimesheetTab) : "timesheet"
   const base = `/${orgSlug}/timesheets`
-  const href = (q: Record<string, string>) => `${base}?${new URLSearchParams(q).toString()}`
+  const { routing, mine } = await approvalsFor(actor)
+  const approves = canSeeApprovals(routing, actor)
+  const wanted = TABS.find((t) => t === sp.tab) ?? "timesheet"
+  if (wanted === "approvals" && !approves) notFound()
+  // HR accounts without an employee record have no time of their own, but they can approve
+  const tab = !actor.employeeId && approves ? "approvals" : wanted
+  if (!actor.employeeId && !approves) return <p className="py-20 text-center text-gray-500">No employee record found for your account.</p>
 
-  const { timezone, weeklyHours } = await getOrgSettings(actor.orgId)
-  const thisMonday = orgWeekStart(timezone).getTime()
-  const todayT = orgToday(timezone).getTime()
-  const minWeek = thisMonday - 12 * 7 * DAY
-  const maxWeek = thisMonday + 7 * DAY
-
-  // The chosen week must be a Monday inside the allowed range, otherwise use this week
-  let week = thisMonday
-  if (sp.week && /^\d{4}-\d{2}-\d{2}$/.test(sp.week)) {
-    const t = new Date(`${sp.week}T00:00:00Z`).getTime()
-    if (!isNaN(t) && new Date(t).getUTCDay() === 1 && t >= minWeek && t <= maxWeek) week = t
-  }
-  const monday = new Date(week)
-  const show = await getDisplay()
-  const weekLabel = `Week of ${show.day(monday, SHORT_DATE)} to ${show.day(new Date(week + 6 * DAY), SHORT_DATE)}`
-  const todayIdx = todayT >= week && todayT < week + DAYS * DAY ? Math.round((todayT - week) / DAY) : -1
-
-  const [sheet, calendar, history, logs, jobs] = await Promise.all([
-    unscopedPrisma.timesheet.findUnique({
-      where: { employeeId_weekStart: { employeeId: actor.employeeId, weekStart: monday } },
-      include: { entries: { orderBy: { date: "asc" } } },
-    }),
-    // Weekend columns follow the workspace settings; holidays are labelled and lower the hours expected
-    employeeContext(actor.orgId, actor.employeeId, monday, new Date(week + 6 * DAY)),
-    // Every hour in the timesheets of the range, for the projects and schedule tabs
-    tab !== "projects" && tab !== "schedule"
-      ? Promise.resolve([])
-      : unscopedPrisma.timesheetEntry.findMany({
-          where: {
-            orgId: actor.orgId,
-            timesheet: { employeeId: actor.employeeId },
-            date: { gte: new Date(minWeek), lte: new Date(maxWeek + 6 * DAY) },
-            hours: { gt: 0 },
-          },
-          select: { date: true, project: true, hours: true, timesheet: { select: { status: true } } },
-          orderBy: { date: "asc" },
-        }),
-    tab === "logs" ? timeLogData(actor, sp) : null,
-    tab === "jobs" ? Promise.all([jobRows(actor), assignable(actor)]) : null,
-  ])
-
-  // Group entries by project into Monday to Sunday columns
-  const byProject = new Map<string, number[]>()
-  for (const e of sheet?.entries ?? []) {
-    const idx = Math.round((e.date.getTime() - week) / DAY)
-    if (idx < 0 || idx >= DAYS) continue
-    const key = e.project ?? "Other"
-    if (!byProject.has(key)) byProject.set(key, new Array<number>(DAYS).fill(0))
-    byProject.get(key)![idx] += e.hours
-  }
-  const initialRows = Array.from(byProject.entries()).map(([project, hours]) => ({ project, hours }))
-
-  const status = !sheet
-    ? "none"
-    : sheet.status === "submitted" || sheet.status === "approved"
-      ? sheet.status
-      : "draft"
-
-  const weekendIdx = Array.from({ length: DAYS }, (_, i) => i).filter((i) => calendar.weekend.has(new Date(week + i * DAY).getUTCDay()))
-  const workdaysPerWeek = DAYS - weekendIdx.length
-  const workdaysThisWeek = Array.from({ length: DAYS }, (_, i) => new Date(week + i * DAY)).filter((d) => isWorkingDay(calendar, d)).length
-  const scheduled = workdaysPerWeek > 0 ? Math.round((weeklyHours * workdaysThisWeek) / workdaysPerWeek * 4) / 4 : 0
-
-  const dayLabels = Array.from({ length: DAYS }, (_, i) => {
-    const d = new Date(week + i * DAY)
-    const off = dayOff(calendar, d)
-    return `${NAMES[i]} ${d.getUTCDate()}${off?.kind === "holiday" ? ` · ${off.name}` : ""}`
-  })
-
-  const entries = history.map((e) => ({
-    date: e.date.toISOString().slice(0, 10),
-    project: e.project ?? "Other",
-    hours: e.hours,
-    submitted: e.timesheet.status === "submitted" || e.timesheet.status === "approved",
-  }))
-
-  const header = (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold leading-tight text-ink sm:text-2xl">Timesheets</h1>
-        <p className="mt-1 text-sm text-muted">Track your time, fill in your week and send it for approval.</p>
-      </div>
-      <TimesheetTabs active={tab} hrefOf={(t) => (t === "timesheet" ? base : href({ tab: t }))} />
-    </div>
+  const me = actor.employeeId
+    ? await unscopedPrisma.employee.findFirst({ where: { id: actor.employeeId, orgId: actor.orgId }, select: { firstName: true, lastName: true, displayName: true } })
+    : null
+  const switchTo = (href: string, label: string, on: boolean, count = 0) => (
+    <Link href={href} aria-current={on ? "page" : undefined} className={cn("inline-flex h-9 items-center gap-2 rounded-full px-4 text-sm font-semibold", on ? "bg-ink text-white" : "text-ink hover:bg-page")}>
+      {label}
+      {count > 0 && <span className="rounded-full bg-orange-600 px-1.5 py-0.5 text-[11px] leading-none text-white">{count}</span>}
+    </Link>
   )
 
   return (
     <div className="space-y-5">
-      {header}
-
-      {tab === "timesheet" && (
-        <TimesheetsPanel
-          key={iso(week)}
-          orgSlug={orgSlug}
-          weekStart={iso(week)}
-          weekLabel={weekLabel}
-          dayLabels={dayLabels}
-          weekendIdx={weekendIdx}
-          scheduled={scheduled}
-          status={status}
-          initialRows={initialRows}
-          todayIdx={todayIdx}
-          thisWeekHref={week !== thisMonday ? base : null}
-          prevHref={week > minWeek ? href({ week: iso(week - 7 * DAY) }) : null}
-          nextHref={week < maxWeek ? href({ week: iso(week + 7 * DAY) }) : null}
-        />
-      )}
-
-      {logs && <TimeLogs orgSlug={orgSlug} data={logs} initialView={sp.month || sp.view === "calendar" ? "calendar" : "list"} base={href({ tab: "logs" })} timesheetHref={base} />}
-
-      {jobs && <Jobs orgSlug={orgSlug} rows={jobs[0]} people={jobs[1]} />}
-
-      {tab === "projects" && <ProjectsView entries={entries} todayIso={iso(todayT)} thisMonday={iso(thisMonday)} />}
-
-      {tab === "schedule" && (
-        <ScheduleView
-          weekStart={iso(week)}
-          weekLabel={weekLabel}
-          todayIdx={todayIdx}
-          weekendIdx={weekendIdx}
-          entries={entries}
-          prevHref={week > minWeek ? href({ tab: "schedule", week: iso(week - 7 * DAY) }) : null}
-          nextHref={week < maxWeek ? href({ tab: "schedule", week: iso(week + 7 * DAY) }) : null}
-        />
-      )}
+      <div className="space-y-4 print:hidden">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-sm text-muted">Time{me && ` · ${me.displayName ?? `${me.firstName} ${me.lastName}`}`}</p>
+            <h1 className="text-xl font-semibold leading-tight text-ink sm:text-2xl">{tab === "approvals" ? "Timesheets to approve" : tab === "timesheet" ? "My timesheet" : "Timesheets"}</h1>
+          </div>
+          {approves && actor.employeeId && (
+            <nav aria-label="Whose timesheets" className="flex rounded-full border border-line bg-white p-1">
+              {switchTo(base, "My timesheet", tab !== "approvals")}
+              {switchTo(`${base}?tab=approvals`, "Team approvals", tab === "approvals", mine.timesheet.length)}
+            </nav>
+          )}
+        </div>
+        {tab !== "approvals" && <TimesheetTabs active={tab} hrefOf={(t) => (t === "timesheet" ? base : `${base}?tab=${t}`)} />}
+      </div>
+      <Tab tab={tab} sp={sp} actor={actor} base={base} />
     </div>
+  )
+}
+
+async function Tab({ tab, sp, actor, base }: { tab: TimesheetTab; sp: Search; actor: Awaited<ReturnType<typeof requireActor>>; base: string }) {
+  const { orgSlug, orgId } = actor
+  if (tab === "approvals") return <TeamApprovals orgSlug={orgSlug} {...(await teamApprovals(actor, sp.id))} />
+  if (tab === "timesheet") {
+    const data = await myWeek(actor, sp)
+    // Another day starts with its own note
+    return data && <MyTimesheet key={data.day.date} orgSlug={orgSlug} data={data} />
+  }
+  if (tab === "logs") {
+    const data = await timeLogData(actor, sp)
+    return data && <TimeLogs orgSlug={orgSlug} data={data} initialView={sp.month || sp.view === "calendar" ? "calendar" : "list"} base={`${base}?tab=logs`} timesheetHref={base} />
+  }
+  if (tab === "jobs") {
+    const [rows, people] = await Promise.all([jobRows(actor), assignable(actor)])
+    return <Jobs orgSlug={orgSlug} rows={rows} people={people} />
+  }
+
+  const { timezone, weekendDays } = await getOrgSettings(orgId)
+  const today = orgToday(timezone).getTime()
+  const thisMonday = orgWeekStart(timezone).getTime()
+  const oldest = thisMonday - WEEKS_BACK * 7 * DAY_MS
+  const iso = (t: number) => isoDay(new Date(t))
+  const entries = await workBetween(orgId, actor.employeeId!, new Date(oldest), new Date(thisMonday + 6 * DAY_MS))
+  if (tab === "projects") return <ProjectsView entries={entries} todayIso={iso(today)} thisMonday={iso(thisMonday)} />
+
+  // The chosen week must be a Monday in the range, otherwise use this week
+  const asked = sp.week && /^\d{4}-\d{2}-\d{2}$/.test(sp.week) ? Date.parse(`${sp.week}T00:00:00Z`) : NaN
+  const week = asked >= oldest && asked <= thisMonday && new Date(asked).getUTCDay() === 1 ? asked : thisMonday
+  const show = await getDisplay()
+  return (
+    <ScheduleView
+      weekStart={iso(week)}
+      weekLabel={`Week of ${show.day(iso(week), SHORT_DATE)} to ${show.day(iso(week + 6 * DAY_MS), SHORT_DATE)}`}
+      todayIdx={week === thisMonday ? Math.round((today - week) / DAY_MS) : -1}
+      weekendIdx={[0, 1, 2, 3, 4, 5, 6].filter((i) => weekendDays.includes((i + 1) % 7))}
+      entries={entries}
+      prevHref={week > oldest ? `${base}?tab=schedule&week=${iso(week - 7 * DAY_MS)}` : null}
+      nextHref={week < thisMonday ? `${base}?tab=schedule&week=${iso(week + 7 * DAY_MS)}` : null}
+    />
   )
 }

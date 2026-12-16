@@ -30,6 +30,8 @@ import { profileScore } from "@/lib/profile-score"
 import { ProfileList } from "@/components/people/profile-lists"
 import { ageOn, fieldsOf, PROFILE_FIELDS, type ProfileSection } from "@/lib/profile-fields"
 import { listRows, profileValues } from "@/server/profile-details"
+import { weekTotals } from "@/server/work-totals"
+import { duration } from "@/lib/time-log"
 import { Avatar } from "@/components/ui/avatar"
 
 const HR_ROLES = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
@@ -164,10 +166,7 @@ export default async function EmployeeProfilePage({
       })
     : 0
   const sheet = canSeePrivate
-    ? await unscopedPrisma.timesheet.findUnique({
-        where: { employeeId_weekStart: { employeeId: employee.id, weekStart: thisMonday } },
-        select: { totalHours: true },
-      })
+    ? (await weekTotals(actor.orgId, employee.id, [thisMonday]))[0]
     : null
   const requests = canSeePrivate
     ? await unscopedPrisma.leaveRequest.findMany({
@@ -218,7 +217,7 @@ export default async function EmployeeProfilePage({
 
   const stats = [
     { label: "Leave left", value: String(leaveLeft), sub: "days this year", icon: CalendarOff },
-    { label: "Hours this week", value: String(sheet?.totalHours ?? 0), sub: "of 40 scheduled", icon: Timer },
+    { label: "Hours this week", value: duration(sheet?.minutes ?? 0), sub: "of 40 scheduled", icon: Timer },
     { label: "Present", value: String(presentDays), sub: "days this month", icon: CalendarCheck },
     { label: "Tenure", value: tenure(employee.joinDate, today), sub: "with the company", icon: Hourglass },
   ]

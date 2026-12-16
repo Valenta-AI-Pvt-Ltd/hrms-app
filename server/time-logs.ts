@@ -5,20 +5,21 @@ import { DAY_MS, isoDay, mondayOf, orgToday } from "@/lib/dates"
 import { UserError } from "@/lib/employee-edit"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
-import { DAY_MINUTES, mergeIntoSheet, minutesBetween, WEEKS_BACK } from "@/lib/time-log"
+import { BREAK, DAY_MINUTES, minutesBetween, WEEKS_BACK } from "@/lib/time-log"
 import { me } from "@/server/run"
-import { lockTimesheet } from "@/server/timesheet-lock"
+import { lockOpenDay, SENT } from "@/server/timesheet-lock"
 
 const toDay = (iso: string) => new Date(`${iso}T00:00:00Z`)
 const todayOf = async (actor: Actor) => orgToday((await getOrgSettings(actor.orgId)).timezone)
 const firstDay = (today: Date) => new Date(mondayOf(today).getTime() - WEEKS_BACK * 7 * DAY_MS)
 
-export type TimeLogRow = { id: string; project: string; task: string; billable: boolean; startedAt: string | null; minutes: number | null }
+export type TimeLogRow = { id: string; client: string; project: string; task: string; billable: boolean; startedAt: string | null; minutes: number | null }
 export type TimeLogData = {
   today: string
   day: string // the day in the list
   firstDay: string // the oldest day that can be opened
   month: string // "2026-12", of the calendar
+  locked: boolean // that day was sent for approval
   logs: TimeLogRow[]
   running: (TimeLogRow & { startedAt: string }) | null
   monthLogs: { date: string; project: string; hours: number; submitted: boolean }[]
@@ -46,36 +47,38 @@ export async function timeLogData(actor: Actor, asked: { day?: string; month?: s
     unscopedPrisma.timeLog.findMany({ where: { ...own, date: day }, orderBy: { createdAt: "desc" } }),
     unscopedPrisma.timeLog.findUnique({ where: { runningFor: employeeId } }),
     unscopedPrisma.timeLog.findMany({ where: { ...own, date: { gte: from, lte: to }, minutes: { not: null } }, select: { date: true, project: true, minutes: true } }),
-    unscopedPrisma.timesheet.findMany({ where: { ...own, weekStart: { gte: mondayOf(from), lte: to }, status: { in: ["submitted", "approved"] } }, select: { weekStart: true } }),
+    unscopedPrisma.timesheet.findMany({ where: { ...own, OR: [{ weekStart: { gte: mondayOf(from), lte: to } }, { weekStart: mondayOf(day) }], status: { in: SENT } }, select: { weekStart: true, day: true } }),
     unscopedPrisma.workJob.findMany({ where: { orgId, done: false, members: { some: { employeeId } } }, select: { name: true }, orderBy: { name: "asc" } }),
-    unscopedPrisma.timesheetEntry.findMany({
-      where: { orgId, timesheet: { employeeId }, date: { gte: oldest }, project: { not: null } },
+    unscopedPrisma.timeLog.findMany({
+      where: { ...own, date: { gte: oldest }, project: { not: BREAK } },
       select: { project: true },
       distinct: ["project"],
       take: 50,
     }),
   ])
   const toRow = (l: (typeof logs)[number]): TimeLogRow => ({
-    id: l.id, project: l.project, task: l.task ?? "", billable: l.billable, startedAt: l.startedAt?.toISOString() ?? null, minutes: l.minutes,
+    id: l.id, client: l.client ?? "", project: l.project, task: l.task ?? "", billable: l.billable, startedAt: l.startedAt?.toISOString() ?? null, minutes: l.minutes,
   })
-  const sent = new Set(sheets.map((s) => isoDay(s.weekStart)))
+  // A timesheet without a day is an older one, of the whole week
+  const isSent = (d: Date) => sheets.some((s) => (s.day ?? d).getTime() === d.getTime() && s.weekStart.getTime() === mondayOf(d).getTime())
   return {
     today: isoDay(today),
     day: isoDay(day),
     firstDay: isoDay(oldest),
     month,
+    locked: isSent(day),
     logs: logs.map(toRow),
     running: running?.startedAt ? { ...toRow(running), startedAt: running.startedAt.toISOString() } : null,
-    monthLogs: monthLogs.map((l) => ({ date: isoDay(l.date), project: l.project, hours: l.minutes! / 60, submitted: sent.has(isoDay(mondayOf(l.date))) })),
-    projects: [...new Set([...jobs.map((j) => j.name), ...earlier.flatMap((e) => e.project ?? [])])],
+    monthLogs: monthLogs.map((l) => ({ date: isoDay(l.date), project: l.project, hours: l.minutes! / 60, submitted: isSent(l.date) })),
+    projects: [...new Set([...jobs.map((j) => j.name), ...earlier.map((e) => e.project)])],
     weekend: weekendDays,
   }
 }
 
-type What = { project: string; task: string | null; billable: boolean }
+type What = { client: string | null; project: string; task: string | null; billable: boolean }
 
 // A project with the name of one of the person's open jobs counts for that job
-async function withJob(tx: Prisma.TransactionClient, orgId: string, employeeId: string, w: What) {
+export async function withJob(tx: Prisma.TransactionClient, orgId: string, employeeId: string, w: What) {
   const job = await tx.workJob.findFirst({
     where: { orgId, done: false, name: { equals: w.project, mode: "insensitive" }, members: { some: { employeeId } } },
     select: { id: true, name: true },
@@ -100,6 +103,7 @@ export async function startTimer(actor: Actor, w: What) {
   const date = await todayOf(actor)
   try {
     await unscopedPrisma.$transaction(async (tx) => {
+      await lockOpenDay(tx, orgId, employeeId, date)
       await stopRunning(tx, employeeId)
       await tx.timeLog.create({ data: { orgId, employeeId, date, ...(await withJob(tx, orgId, employeeId, w)), startedAt: new Date(), runningFor: employeeId } })
     })
@@ -122,6 +126,7 @@ export async function addTime(actor: Actor, day: string, minutes: number, w: Wha
   if (date > today) throw new UserError("You cannot log time for a day that has not come yet")
   if (date < firstDay(today)) throw new UserError("That day is too long ago")
   await unscopedPrisma.$transaction(async (tx) => {
+    await lockOpenDay(tx, orgId, employeeId, date)
     const { _sum } = await tx.timeLog.aggregate({ where: { orgId, employeeId, date }, _sum: { minutes: true } })
     if ((_sum.minutes ?? 0) + minutes > DAY_MINUTES) throw new UserError("A day cannot have more than 24 hours")
     await tx.timeLog.create({ data: { orgId, employeeId, date, ...(await withJob(tx, orgId, employeeId, w)), minutes } })
@@ -129,34 +134,11 @@ export async function addTime(actor: Actor, day: string, minutes: number, w: Wha
 }
 
 export async function deleteTime(actor: Actor, id: string) {
-  const { count } = await unscopedPrisma.timeLog.deleteMany({ where: { id, orgId: actor.orgId, employeeId: me(actor) } })
-  if (!count) throw new UserError("This was already deleted. Reload the page.")
-}
-
-/** Copies the logged time of the week around `day` into that week's timesheet, as a draft. */
-export async function addToTimesheet(actor: Actor, day: string) {
-  const employeeId = me(actor)
-  const { orgId } = actor
-  const weekStart = mondayOf(toDay(day))
-  const today = await todayOf(actor)
-  if (weekStart < firstDay(today) || weekStart > today) throw new UserError("That week cannot be changed")
-  const range = { gte: weekStart, lt: new Date(weekStart.getTime() + 7 * DAY_MS) }
+  const own = { orgId: actor.orgId, employeeId: me(actor) }
   await unscopedPrisma.$transaction(async (tx) => {
-    const sheet = await lockTimesheet(tx, orgId, employeeId, weekStart)
-    if (sheet.status !== "draft") throw new UserError("This week's timesheet is already submitted")
-    const logs = await tx.timeLog.findMany({ where: { orgId, employeeId, date: range, minutes: { gt: 0 } } })
-    if (!logs.length) throw new UserError("There is no finished time log in this week")
-    const saved = await tx.timesheetEntry.findMany({ where: { orgId, timesheetId: sheet.id } })
-    const entries = mergeIntoSheet(
-      saved.map((e) => ({ project: e.project ?? "Other", date: isoDay(e.date), hours: e.hours })),
-      logs.map((l) => ({ project: l.project, date: isoDay(l.date), minutes: l.minutes! }))
-    )
-    const perDay = new Map<string, number>()
-    for (const e of entries) perDay.set(e.date, (perDay.get(e.date) ?? 0) + e.hours)
-    if ([...perDay.values()].some((h) => h > 24)) throw new UserError("A day in the timesheet would have more than 24 hours. Change it there first.")
-    if (new Set(entries.map((e) => e.project)).size > 20) throw new UserError("A timesheet can have up to 20 projects")
-    await tx.timesheetEntry.deleteMany({ where: { orgId, timesheetId: sheet.id } })
-    await tx.timesheetEntry.createMany({ data: entries.map((e) => ({ orgId, timesheetId: sheet.id, project: e.project, hours: e.hours, date: toDay(e.date) })) })
-    await tx.timesheet.update({ where: { id: sheet.id }, data: { totalHours: entries.reduce((a, e) => a + e.hours, 0) } })
+    const log = await tx.timeLog.findFirst({ where: { id, ...own }, select: { date: true } })
+    if (log) await lockOpenDay(tx, own.orgId, own.employeeId, log.date)
+    const { count } = await tx.timeLog.deleteMany({ where: { id, ...own } })
+    if (!count) throw new UserError("This was already deleted. Reload the page.")
   })
 }

@@ -4,6 +4,7 @@ import { orgToday, DAY_MS } from "@/lib/dates"
 import { employeeContext, dayOff } from "@/lib/holidays"
 import { balancesFor, available } from "@/lib/leave-balances"
 import { parseShift, type Shift } from "@/lib/shift"
+import { daysToSend, weekTotals } from "@/server/work-totals"
 
 /** How someone's day is going, for the coloured status line under their name. */
 export type DayStatus = "office" | "wfh" | "leave" | "pending" | "off" | "done"
@@ -46,7 +47,7 @@ export type MySpace = {
   memberCount: number
   week: SpaceDay[]
   balances: { id: string; name: string; code: string; color: string | null; available: number; booked: number; entitled: number }[]
-  timesheet: { status: string; hours: number } | null
+  timesheet: { toSend: string[]; minutes: number } // days not sent yet, and the work of this week
   courses: { id: string; title: string; progress: number; url: string | null; due: string | null }[]
   holidays: { id: string; name: string; date: string; optional: boolean }[]
 }
@@ -87,7 +88,7 @@ export async function getMySpace(orgId: string, employeeId: string, timezone: st
     ? { orgId, departmentId: me.departmentId, status: "ACTIVE" as const, id: { not: me.id } }
     : null
 
-  const [members, memberCount, week, calendar, balances, sheet, enrollments, holidays] = await Promise.all([
+  const [members, memberCount, week, calendar, balances, [sheet], toSend, enrollments, holidays] = await Promise.all([
     memberWhere
       ? unscopedPrisma.employee.findMany({ where: memberWhere, select: person, orderBy: { firstName: "asc" }, take: 4 })
       : Promise.resolve([]),
@@ -98,10 +99,8 @@ export async function getMySpace(orgId: string, employeeId: string, timezone: st
     }),
     employeeContext(orgId, employeeId, monday, sunday),
     balancesFor(orgId, employeeId, today.getUTCFullYear()),
-    unscopedPrisma.timesheet.findUnique({
-      where: { employeeId_weekStart: { employeeId, weekStart: monday } },
-      select: { status: true, totalHours: true },
-    }),
+    weekTotals(orgId, employeeId, [monday]),
+    daysToSend(orgId, employeeId, today),
     // Courses I still have to finish
     unscopedPrisma.courseEnrollment.findMany({
       where: { orgId, employeeId, completedAt: null, status: { not: "completed" }, course: { isActive: true } },
@@ -218,7 +217,7 @@ export async function getMySpace(orgId: string, employeeId: string, timezone: st
         booked: b.used + b.pending,
         entitled: b.allocated + b.carried + b.adjusted,
       })),
-    timesheet: sheet ? { status: sheet.status, hours: sheet.totalHours } : null,
+    timesheet: { toSend, minutes: sheet.minutes },
     courses: enrollments.map((e) => ({
       id: e.id,
       title: e.course.title,

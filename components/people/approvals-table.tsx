@@ -1,9 +1,10 @@
 "use client"
 
 import { useState, useTransition } from "react"
+import Link from "next/link"
 import { CalendarOff, Clock, CheckCircle2, AlertTriangle, Check, X } from "lucide-react"
 import { approveMany } from "@/server/actions/dashboard"
-import { rejectTimesheet } from "@/server/actions/timesheet-review"
+import { reviewTimesheet } from "@/server/actions/timesheets"
 import { Avatar } from "@/components/ui/avatar"
 import type { ApprovalRow } from "@/server/employees-people"
 
@@ -50,7 +51,7 @@ export function ApprovalsTable({ rows, orgSlug }: { rows: ApprovalRow[]; orgSlug
   function sendBack(r: ApprovalRow) {
     setMessage(null)
     startTransition(async () => {
-      const res = await rejectTimesheet(orgSlug, r.id, reason)
+      const res = await reviewTimesheet(orgSlug, r.id, false, reason)
       if (!res.ok) {
         setMessage({ ok: false, text: res.message ?? "Could not send the timesheet back" })
         return
@@ -127,6 +128,9 @@ export function ApprovalsTable({ rows, orgSlug }: { rows: ApprovalRow[]; orgSlug
                       {r.safe ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> : <AlertTriangle className="h-3.5 w-3.5" aria-hidden />}
                       {r.checkLabel}
                     </span>
+                    {r.kind === "Timesheet" && (
+                      <Link href={`/${orgSlug}/timesheets?tab=approvals&id=${r.id}`} className="inline-flex h-8 items-center rounded-lg border border-line bg-white px-3 text-[13px] font-semibold text-ink hover:bg-page">View</Link>
+                    )}
                     {r.kind === "Timesheet" && (
                       <button
                         type="button"

@@ -1,28 +1,46 @@
-// Pure rules for time logs. No database access here.
+// Pure rules for time logs and the timesheets made of them. No database access here.
+import { zonedParts } from "@/lib/dates"
+
 export const DAY_MINUTES = 24 * 60
-export const WEEKS_BACK = 12 // the same limit as timesheets
+export const WEEKS_BACK = 12 // how far back a person can still log time and send a day
+export const BREAK = "Break" // the project name of a break: never billable, no client
 
 /** A stopped timer counts at least a minute and at most a day. */
 export const minutesBetween = (start: Date, end: Date) => Math.min(DAY_MINUTES, Math.max(1, Math.round((end.getTime() - start.getTime()) / 60000)))
 
-/** Timesheets work in quarters of an hour. Anything logged counts as at least one. */
-export const toQuarters = (minutes: number) => Math.max(0.25, Math.round(minutes / 15) / 4)
+/** 584 minutes → "9:44" */
+export const duration = (minutes: number) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`
 
-type Entry = { project: string; date: string; hours: number }
+/** "09:44" → 584. Anything else is null. */
+export function clockMinutes(clock: string): number | null {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(clock)
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null
+}
 
-/**
- * Puts logged time into a week's timesheet entries. For one project on one day the higher number
- * wins, so doing it twice adds nothing and hours typed in by hand are never lowered.
- */
-export function mergeIntoSheet(sheet: Entry[], logs: { project: string; date: string; minutes: number }[]): Entry[] {
-  const key = (e: { project: string; date: string }) => `${e.date}|${e.project}`
-  const hours = new Map<string, Entry>()
-  for (const e of sheet) {
-    const now = hours.get(key(e))
-    hours.set(key(e), { ...e, hours: (now?.hours ?? 0) + e.hours })
+/** "09:44" of a moment, in the workspace's time zone. */
+export function clockOf(moment: Date, timeZone: string): string {
+  const { hour, minute } = zonedParts(timeZone, moment)
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
+}
+
+/** The moment a wall clock in the time zone shows this many minutes after midnight on a calendar day. */
+export function momentAt(day: Date, minutes: number, timeZone: string): Date {
+  const wanted = day.getTime() + minutes * 60000
+  let t = wanted
+  // The second round corrects days on which the clock changes
+  for (let i = 0; i < 2; i++) {
+    const p = zonedParts(timeZone, new Date(t))
+    t += wanted - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute)
   }
-  const logged = new Map<string, { project: string; date: string; minutes: number }>()
-  for (const l of logs) logged.set(key(l), { ...l, minutes: (logged.get(key(l))?.minutes ?? 0) + l.minutes })
-  for (const [k, l] of logged) hours.set(k, { project: l.project, date: l.date, hours: Math.max(hours.get(k)?.hours ?? 0, toQuarters(l.minutes)) })
-  return [...hours.values()]
+  return new Date(t)
+}
+
+type Span = { startedAt: Date | null; minutes: number | null }
+
+/** Whether two pieces of work share time. Typed hours have no start, so they never clash. */
+export function overlaps(a: Span, b: Span): boolean {
+  if (!a.startedAt || !b.startedAt || a.minutes === null || b.minutes === null) return false
+  // A timer starts at any second, so compare whole minutes
+  const from = (s: Span) => Math.floor(s.startedAt!.getTime() / 60000)
+  return from(a) < from(b) + b.minutes && from(b) < from(a) + a.minutes
 }

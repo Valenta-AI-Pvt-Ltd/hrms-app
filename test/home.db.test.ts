@@ -146,11 +146,12 @@ describe.skipIf(!enabled)("getHomeData", () => {
 
   it("gives each role its own attention items, and leaves out zeros", async () => {
     const { getHomeData } = await import("@/server/home")
+    // Nobody sent a day of the last week, which always has five working days
     const kinds = async (k: string, role: Role) => (await getHomeData(actor(k, role))).attention.map((i) => `${i.kind}:${i.count}`).sort()
-    expect(await kinds("emp", "EMPLOYEE")).toEqual(["leave_sent_back:1", "ticket_updates:1", "timesheet_due:1"])
-    expect(await kinds("mgr", "MANAGER")).toEqual(["leave_approvals:1", "timesheet_approvals:1", "timesheet_due:1"])
+    expect(await kinds("emp", "EMPLOYEE")).toEqual(["leave_sent_back:1", "ticket_updates:1", "timesheet_due:5"])
+    expect(await kinds("mgr", "MANAGER")).toEqual(["leave_approvals:1", "timesheet_approvals:1", "timesheet_due:5"])
     expect(await kinds("hr", "HR_ADMIN")).toEqual([
-      "leave_approvals:2", "no_manager:2", "stale_invites:1", "timesheet_approvals:2", "timesheet_due:1", "unassigned_tickets:1",
+      "leave_approvals:2", "no_manager:2", "stale_invites:1", "timesheet_approvals:2", "timesheet_due:5", "unassigned_tickets:1",
     ])
   })
 
@@ -208,9 +209,9 @@ describe.skipIf(!enabled)("getHomeData", () => {
     const { getHomeData } = await import("@/server/home")
     const spy = vi.spyOn(console, "error").mockImplementation(() => {})
     try {
-      // The Today block's "who is on leave" query (the only one selecting toDate)
+      // The Today block's "who is on leave" query (the only one selecting the employee)
       failOn = "LeaveRequest.findMany"
-      failOnlyWithField = "toDate"
+      failOnlyWithField = "employee"
       const home = await getHomeData(actor("hr", "HR_ADMIN"))
       expect(home.unavailable).toEqual(["today"])
       expect(home.today).toBeNull()

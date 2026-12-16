@@ -5,7 +5,8 @@ import { SHORT_DATE } from "@/lib/display"
 import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
 import { entryCode, isFormName, RELATED_FORMS } from "@/lib/related-forms"
-import { WEEKS_BACK } from "@/lib/time-log"
+import { duration, WEEKS_BACK } from "@/lib/time-log"
+import { weekTotals, type SheetWeek } from "@/server/work-totals"
 
 export type RequestState = "waiting" | "approved" | "rejected" | "withdrawn"
 export type MyRequest = { id: string; what: string; detail: string; state: RequestState; sent: string; reason: string | null; href: string }
@@ -34,8 +35,8 @@ export async function myRequests(actor: Actor): Promise<MyRequest[]> {
       state: STATE[l.status] ?? "withdrawn", reason: l.rejectionNote, at: l.createdAt, href: `${base}/leave`,
     })),
     ...sheets.map((s) => ({
-      id: s.id, what: "Timesheet", detail: `Week of ${show.day(s.weekStart, SHORT_DATE)}, ${s.totalHours} hours`,
-      state: STATE[s.status] ?? "withdrawn", reason: null, at: s.updatedAt, href: `${base}/timesheets?week=${isoDay(s.weekStart)}`,
+      id: s.id, what: "Timesheet", detail: `${s.day ? "" : "Week of "}${show.day(s.day ?? s.weekStart, SHORT_DATE)}, ${duration(Math.round(s.totalHours * 60))} hours`,
+      state: STATE[s.status] ?? "withdrawn", reason: null, at: s.updatedAt, href: `${base}/timesheets?${s.day ? `day=${isoDay(s.day)}` : `week=${isoDay(s.weekStart)}`}`,
     })),
     ...changes.map((c) => ({
       id: c.id, what: "Profile change", detail: `${c.fields.length} ${c.fields.length === 1 ? "detail" : "details"}`,
@@ -53,20 +54,10 @@ export async function myRequests(actor: Actor): Promise<MyRequest[]> {
     .map(({ at, ...r }) => ({ ...r, sent: show.on(at) }))
 }
 
-export type SheetWeek = { week: string; hours: number; status: "none" | "draft" | "submitted" | "approved" }
-
 /** This week and the weeks before it that can still be opened. */
 export async function myWeeks(actor: Actor, today: Date): Promise<SheetWeek[]> {
   if (!actor.employeeId) return []
   const monday = mondayOf(today).getTime()
   const weeks = Array.from({ length: WEEKS_BACK + 1 }, (_, i) => new Date(monday - i * 7 * DAY_MS))
-  const sheets = await unscopedPrisma.timesheet.findMany({
-    where: { orgId: actor.orgId, employeeId: actor.employeeId, weekStart: { in: weeks } },
-    select: { weekStart: true, status: true, totalHours: true },
-  })
-  return weeks.map((w) => {
-    const s = sheets.find((x) => x.weekStart.getTime() === w.getTime())
-    const status = !s ? "none" : s.status === "submitted" || s.status === "approved" ? s.status : "draft"
-    return { week: isoDay(w), hours: s?.totalHours ?? 0, status }
-  })
+  return weekTotals(actor.orgId, actor.employeeId, weeks)
 }
