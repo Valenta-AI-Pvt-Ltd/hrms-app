@@ -6,5 +6,8 @@ export const NOTICE_TYPES = [
   { key: "goal", label: "Goals", hint: "A new comment on your goal" },
   { key: "helpdesk", label: "Help desk", hint: "Replies and changes on your tickets" },
   { key: "people", label: "Team changes", hint: "New people report to you" },
+  { key: "feed", label: "Feeds", hint: "A comment on your post" },
+  { key: "feedback", label: "Feedback", hint: "A colleague gave you feedback" },
+  { key: "job", label: "Jobs", hint: "You were added to a job" },
 ] as const
 export const mutable = (type: string) => NOTICE_TYPES.some((t) => t.key === type)

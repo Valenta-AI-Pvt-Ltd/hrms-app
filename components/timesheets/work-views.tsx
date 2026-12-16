@@ -1,12 +1,12 @@
 import { getDisplay } from "@/lib/preferences"
 import Link from "next/link"
-import { Briefcase, CalendarClock, ChevronLeft, ChevronRight, Clock, FolderKanban, Plus, UserRound } from "lucide-react"
+import { CalendarClock, ChevronLeft, ChevronRight, Clock, FolderKanban, Plus } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { DAY, type LoggedEntry, byProject, hhmm, isoOf, utc } from "./shared"
 
 const soon = "Coming soon"
 
-function Empty({ icon: Icon, title, text }: { icon: typeof Briefcase; title: string; text: string }) {
+function Empty({ icon: Icon, title, text }: { icon: typeof FolderKanban; title: string; text: string }) {
   return (
     <div className="flex flex-col items-center rounded-xl border border-line bg-white px-6 py-16 text-center">
       <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-tint text-brand" aria-hidden>
@@ -23,108 +23,6 @@ function SoonButton({ children }: { children: React.ReactNode }) {
     <button type="button" disabled title={soon} className="inline-flex h-10 cursor-not-allowed items-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-white opacity-60">
       {children}
     </button>
-  )
-}
-
-// ---------------------------------------------------------------- Jobs
-
-export async function JobsView({ entries, todayIso }: { entries: LoggedEntry[]; todayIso: string }) {
-  const show = await getDisplay()
-  const rows = byProject(entries)
-  const max = Math.max(1, ...rows.map((r) => r.hours))
-  const recent = isoOf(utc(todayIso).getTime() - 14 * DAY)
-  const active = rows.filter((r) => r.last >= recent).length
-  const total = rows.reduce((a, r) => a + r.hours, 0)
-  const days = new Set(entries.map((e) => e.date)).size
-
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-muted">Work you&apos;ve logged time against over the last 3 months.</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg bg-page p-1" role="group" aria-label="Group by">
-            <span className="inline-flex h-8 items-center rounded-md bg-white px-3 text-sm font-semibold text-ink shadow-sm">Me</span>
-            <span title={soon} className="inline-flex h-8 cursor-not-allowed items-center px-3 text-sm font-medium text-gray-400">Department</span>
-            <span title={soon} className="inline-flex h-8 cursor-not-allowed items-center px-3 text-sm font-medium text-gray-400">Division</span>
-          </div>
-          <SoonButton><Plus className="h-4 w-4" aria-hidden /> Add job</SoonButton>
-        </div>
-      </div>
-
-      <section aria-label="Summary" className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line lg:grid-cols-4">
-        {[
-          { label: "Active jobs", sub: "Time in the last 2 weeks", value: String(active) },
-          { label: "All jobs", sub: "Last 3 months", value: String(rows.length) },
-          { label: "Hours logged", sub: "Last 3 months", value: hhmm(total) },
-          { label: "Days with time", sub: "Last 3 months", value: String(days) },
-        ].map((f) => (
-          <div key={f.label} className="bg-white px-5 py-4">
-            <span className="block text-[26px] font-semibold leading-none text-ink tabular-nums">{f.value}</span>
-            <span className="mt-2 block text-sm text-ink">{f.label}</span>
-            <span className="block text-xs text-muted">{f.sub}</span>
-          </div>
-        ))}
-      </section>
-
-      {rows.length === 0 ? (
-        <Empty icon={Briefcase} title="No jobs yet" text="Jobs appear here once you log hours against a project in your timesheet." />
-      ) : (
-        <section aria-label="Jobs" className="overflow-hidden rounded-xl border border-line bg-white">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] text-sm">
-              <thead className="bg-page/70">
-                <tr className="text-left text-xs text-muted">
-                  <th scope="col" className="px-5 py-3 font-medium">Job</th>
-                  <th scope="col" className="px-3 py-3 font-medium">First logged</th>
-                  <th scope="col" className="px-3 py-3 font-medium">Last logged</th>
-                  <th scope="col" className="px-3 py-3 font-medium">Estimated</th>
-                  <th scope="col" className="w-56 px-3 py-3 font-medium">Logged hours</th>
-                  <th scope="col" className="px-3 py-3 font-medium">Status</th>
-                  <th scope="col" className="px-5 py-3 font-medium">People</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {rows.map((r) => {
-                  const on = r.last >= recent
-                  return (
-                    <tr key={r.project} className="hover:bg-page/60">
-                      <td className="px-5 py-3.5">
-                        <span className="flex items-center gap-3">
-                          <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-brand-tint text-xs font-semibold text-brand" aria-hidden>
-                            {r.project.slice(0, 2).toUpperCase()}
-                          </span>
-                          <span className="font-medium text-ink">{r.project}</span>
-                        </span>
-                      </td>
-                      <td className="px-3 py-3.5 text-muted">{show.day(r.first, { day: "2-digit", month: "short" })}</td>
-                      <td className="px-3 py-3.5 text-muted">{show.day(r.last, { day: "2-digit", month: "short" })}</td>
-                      <td className="px-3 py-3.5 text-gray-300">—</td>
-                      <td className="px-3 py-3.5">
-                        <span className="font-semibold text-ink tabular-nums">{hhmm(r.hours)} hrs</span>
-                        <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-page">
-                          <span className="block h-full rounded-full bg-brand" style={{ width: `${(r.hours / max) * 100}%` }} />
-                        </span>
-                      </td>
-                      <td className="px-3 py-3.5">
-                        <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium", on ? "bg-emerald-50 text-emerald-700" : "bg-page text-muted")}>
-                          <span className={cn("h-1.5 w-1.5 rounded-full", on ? "bg-emerald-500" : "bg-gray-400")} aria-hidden />
-                          {on ? "In progress" : "Quiet"}
-                        </span>
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <span className="inline-flex items-center gap-1.5 text-muted">
-                          <UserRound className="h-4 w-4" aria-hidden /> You
-                        </span>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
-    </div>
   )
 }
 

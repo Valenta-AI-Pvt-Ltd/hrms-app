@@ -52,6 +52,10 @@ export const AUDIT_ACTIONS = {
   formApproved: "form.approved",
   formRejected: "form.rejected",
   profilePrinted: "profile.printed",
+  jobCreated: "job.created",
+  jobUpdated: "job.updated",
+  jobDeleted: "job.deleted",
+  feedRemoved: "feed.removed", // HR removed what somebody else wrote
   photoUpdated: "photo.updated",
   photoRemoved: "photo.removed",
 

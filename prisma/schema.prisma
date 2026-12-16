@@ -301,6 +301,11 @@ model Employee {
   payment           EmployeePayment?
   reviews2          PerformanceReview2[]     @relation("Emp2Reviews")
   timesheets        Timesheet[]
+  feedPosts         FeedPost[]
+  feedComments      FeedComment[]
+  feedLikes         FeedLike[]
+  jobs              WorkJobMember[]
+  timeLogs          TimeLog[]
 
   @@unique([orgId, employeeCode])
   @@index([orgId, status])
@@ -602,6 +607,102 @@ model TimesheetEntry {
   timesheet   Timesheet @relation(fields: [timesheetId], references: [id])
 
   @@map("timesheet_entries")
+}
+
+// Work that time is logged against. Not a vacancy: that is JobPosting.
+model WorkJob {
+  id             String          @id @default(cuid())
+  orgId          String
+  name           String
+  description    String?
+  estimatedHours Float?
+  startDate      DateTime?       @db.Date
+  endDate        DateTime?       @db.Date
+  done           Boolean         @default(false)
+  createdById    String // user id
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  members        WorkJobMember[]
+  timeLogs       TimeLog[]
+
+  @@index([orgId, done])
+  @@map("work_jobs")
+}
+
+model WorkJobMember {
+  orgId      String
+  jobId      String
+  employeeId String
+  job        WorkJob  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@id([jobId, employeeId])
+  @@index([employeeId])
+  @@map("work_job_members")
+}
+
+// Time on one piece of work. Hours reach a timesheet only when the person adds them.
+model TimeLog {
+  id         String    @id @default(cuid())
+  orgId      String
+  employeeId String
+  jobId      String?
+  date       DateTime  @db.Date
+  project    String
+  task       String?
+  billable   Boolean   @default(true)
+  startedAt  DateTime? // empty: the hours were typed in
+  minutes    Int? // empty: the timer is running
+  runningFor String?   @unique // the employee id while the timer runs, so there is only one
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  job        WorkJob?  @relation(fields: [jobId], references: [id])
+
+  @@index([employeeId, date])
+  @@index([jobId])
+  @@map("time_logs")
+}
+
+// The company feed on Home
+model FeedPost {
+  id           String        @id @default(cuid())
+  orgId        String
+  authorId     String // employee id
+  departmentId String? // empty: for everyone
+  text         String
+  createdAt    DateTime      @default(now())
+  author       Employee      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  comments     FeedComment[]
+  likes        FeedLike[]
+
+  @@index([orgId, createdAt])
+  @@map("feed_posts")
+}
+
+model FeedComment {
+  id        String   @id @default(cuid())
+  orgId     String
+  postId    String
+  authorId  String // employee id
+  text      String
+  createdAt DateTime @default(now())
+  post      FeedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author    Employee @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([postId, createdAt])
+  @@map("feed_comments")
+}
+
+model FeedLike {
+  orgId      String
+  postId     String
+  employeeId String
+  post       FeedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@id([postId, employeeId])
+  @@map("feed_likes")
 }
 
 model JobPosting {

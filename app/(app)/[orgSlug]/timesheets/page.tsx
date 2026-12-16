@@ -6,10 +6,13 @@ import { requireActor } from "@/lib/access"
 import { TimesheetsPanel } from "@/components/timesheets/timesheets-panel"
 import { TimesheetTabs, type TimesheetTab } from "@/components/timesheets/timesheet-tabs"
 import { TimeLogs } from "@/components/timesheets/time-logs"
-import { JobsView, ProjectsView, ScheduleView } from "@/components/timesheets/work-views"
+import { Jobs } from "@/components/timesheets/jobs"
+import { ProjectsView, ScheduleView } from "@/components/timesheets/work-views"
 import { getOrgSettings } from "@/lib/settings"
 import { employeeContext, dayOff, isWorkingDay } from "@/lib/holidays"
 import { orgToday, orgWeekStart } from "@/lib/dates"
+import { assignable, jobRows } from "@/server/jobs"
+import { timeLogData } from "@/server/time-logs"
 
 export const metadata = { title: "Timesheets" }
 
@@ -25,7 +28,7 @@ export default async function TimesheetsPage({
   searchParams,
 }: {
   params: Promise<{ orgSlug: string }>
-  searchParams: Promise<{ week?: string; tab?: string; month?: string; view?: string }>
+  searchParams: Promise<{ week?: string; tab?: string; month?: string; view?: string; day?: string }>
 }) {
   const { orgSlug } = await params
   const sp = await searchParams
@@ -62,42 +65,28 @@ export default async function TimesheetsPage({
   const weekLabel = `Week of ${show.day(monday, SHORT_DATE)} to ${show.day(new Date(week + 6 * DAY), SHORT_DATE)}`
   const todayIdx = todayT >= week && todayT < week + DAYS * DAY ? Math.round((todayT - week) / DAY) : -1
 
-  // Month for the time log calendar, kept inside the weeks the timesheet allows
-  const today = new Date(todayT)
-  let month = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1))
-  if (sp.month && /^\d{4}-\d{2}$/.test(sp.month)) {
-    const m = new Date(`${sp.month}-01T00:00:00Z`)
-    const mEnd = Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 0)
-    if (!isNaN(m.getTime()) && mEnd >= minWeek && m.getTime() <= maxWeek + 6 * DAY) month = m
-  }
-  const monthEnd = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 0))
-  const monthKey = (d: Date) => d.toISOString().slice(0, 7)
-  const prevMonth = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() - 1, 1))
-  const nextMonth = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1))
-
-  const historyFrom = new Date(Math.min(minWeek, month.getTime()))
-  const historyTo = new Date(Math.max(maxWeek + 6 * DAY, monthEnd.getTime()))
-
-  const [sheet, calendar, history] = await Promise.all([
+  const [sheet, calendar, history, logs, jobs] = await Promise.all([
     unscopedPrisma.timesheet.findUnique({
       where: { employeeId_weekStart: { employeeId: actor.employeeId, weekStart: monday } },
       include: { entries: { orderBy: { date: "asc" } } },
     }),
     // Weekend columns follow the workspace settings; holidays are labelled and lower the hours expected
     employeeContext(actor.orgId, actor.employeeId, monday, new Date(week + 6 * DAY)),
-    // Every hour logged in the range, for the time logs, jobs, projects and schedule tabs
-    tab === "timesheet"
+    // Every hour in the timesheets of the range, for the projects and schedule tabs
+    tab !== "projects" && tab !== "schedule"
       ? Promise.resolve([])
       : unscopedPrisma.timesheetEntry.findMany({
           where: {
             orgId: actor.orgId,
             timesheet: { employeeId: actor.employeeId },
-            date: { gte: historyFrom, lte: historyTo },
+            date: { gte: new Date(minWeek), lte: new Date(maxWeek + 6 * DAY) },
             hours: { gt: 0 },
           },
           select: { date: true, project: true, hours: true, timesheet: { select: { status: true } } },
           orderBy: { date: "asc" },
         }),
+    tab === "logs" ? timeLogData(actor, sp) : null,
+    tab === "jobs" ? Promise.all([jobRows(actor), assignable(actor)]) : null,
   ])
 
   // Group entries by project into Monday to Sunday columns
@@ -134,7 +123,6 @@ export default async function TimesheetsPage({
     hours: e.hours,
     submitted: e.timesheet.status === "submitted" || e.timesheet.status === "approved",
   }))
-  const weekendDays = [...calendar.weekend] // 0 = Sunday
 
   const header = (
     <div className="space-y-4">
@@ -168,20 +156,9 @@ export default async function TimesheetsPage({
         />
       )}
 
-      {tab === "logs" && (
-        <TimeLogs
-          todayIso={iso(todayT)}
-          initialView={sp.view === "calendar" ? "calendar" : "list"}
-          entries={entries}
-          weekendDays={weekendDays}
-          monthIso={monthKey(month)}
-          prevMonthHref={prevMonth.getTime() + 31 * DAY >= minWeek ? href({ tab: "logs", view: "calendar", month: monthKey(prevMonth) }) : null}
-          nextMonthHref={nextMonth.getTime() <= maxWeek + 6 * DAY ? href({ tab: "logs", view: "calendar", month: monthKey(nextMonth) }) : null}
-          timesheetHref={base}
-        />
-      )}
+      {logs && <TimeLogs orgSlug={orgSlug} data={logs} initialView={sp.month || sp.view === "calendar" ? "calendar" : "list"} base={href({ tab: "logs" })} timesheetHref={base} />}
 
-      {tab === "jobs" && <JobsView entries={entries} todayIso={iso(todayT)} />}
+      {jobs && <Jobs orgSlug={orgSlug} rows={jobs[0]} people={jobs[1]} />}
 
       {tab === "projects" && <ProjectsView entries={entries} todayIso={iso(todayT)} thisMonday={iso(thisMonday)} />}
 

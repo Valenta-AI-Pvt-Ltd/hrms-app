@@ -23,10 +23,12 @@ import {
   LeaveTab,
   ProfileTab,
   ReportingTo,
-  TimeTab,
 } from "@/components/home/my-space"
 import { SPACE_TABS, type SpaceTab } from "@/components/home/space-tab-list"
 import { SpaceTabs } from "@/components/home/space-tabs"
+import { SpaceMore } from "@/components/home/space-more"
+import { HomeCalendar } from "@/components/home/calendar"
+import { calendarMonth, monthOf } from "@/server/calendar"
 import { Avatar } from "@/components/ui/avatar"
 
 const HR_ROLES = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
@@ -88,7 +90,7 @@ export default async function OrgHomePage({
   searchParams,
 }: {
   params: Promise<{ orgSlug: string }>
-  searchParams: Promise<{ chat?: string; view?: string; tab?: string }>
+  searchParams: Promise<{ chat?: string; view?: string; tab?: string; day?: string; month?: string; show?: string }>
 }) {
   const { orgSlug } = await params
   const sp = await searchParams
@@ -100,8 +102,8 @@ export default async function OrgHomePage({
 
   const actor = await requireActor(orgSlug)
   const isHR = HR_ROLES.includes(actor.role)
-  const view = sp.view === "dashboard" ? "dashboard" : "overview"
-  const { timezone, ai } = await getOrgSettings(org.id)
+  const view = sp.view === "dashboard" || sp.view === "calendar" ? sp.view : "overview"
+  const { timezone, currency, ai } = await getOrgSettings(org.id)
   // HR figures and lists, plus the shared Home data (my day, attention, celebrations) for every role
   const [overview, home] = await Promise.all([
     isHR && view === "dashboard" ? loadOverview(org.id, orgToday(timezone)) : Promise.resolve(null),
@@ -136,6 +138,7 @@ export default async function OrgHomePage({
       {[
         { id: "overview", label: "Overview", href: base },
         { id: "dashboard", label: "Dashboard", href: `${base}?view=dashboard` },
+        { id: "calendar", label: "Calendar", href: `${base}?view=calendar` },
       ].map((t) => (
         <Link
           key={t.id}
@@ -150,6 +153,17 @@ export default async function OrgHomePage({
     </nav>
     </div>
   )
+
+  if (view === "calendar") {
+    const today = orgToday(timezone)
+    const data = await calendarMonth(actor, monthOf(sp.month, today), today)
+    return (
+      <div className="space-y-5">
+        {viewTabs}
+        <HomeCalendar key={data.month} data={data} base={base} />
+      </div>
+    )
+  }
 
   const assistant = (heightClass: string) => (
     <AgentHome
@@ -169,6 +183,8 @@ export default async function OrgHomePage({
   if (view === "overview") {
     const space = actor.employeeId ? await getMySpace(org.id, actor.employeeId, timezone) : null
     const tab: SpaceTab = SPACE_TABS.some((t) => t.id === sp.tab) ? (sp.tab as SpaceTab) : "activities"
+    // The same counts as on Activities and on the Approvals page
+    const waiting = home.attention.filter((a) => a.kind.endsWith("_approvals")).reduce((n, a) => n + a.count, 0)
     const dateLine = show.day(orgToday(timezone), { weekday: "long", day: "numeric", month: "long" })
 
     return (
@@ -207,7 +223,7 @@ export default async function OrgHomePage({
 
             {/* Right: tabs */}
             <div className="min-w-0 space-y-4 lg:-mt-8 lg:flex lg:min-h-0 lg:flex-col lg:space-y-0 lg:gap-4">
-              <div className="lg:flex-shrink-0"><SpaceTabs active={tab} base={base} /></div>
+              <div className="lg:flex-shrink-0"><SpaceTabs active={tab} base={base} waiting={waiting} /></div>
               <div className="space-y-4 pb-1 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1 [scrollbar-width:thin]">
               {tab === "activities" && (
                 <ActivitiesTab
@@ -224,7 +240,8 @@ export default async function OrgHomePage({
               {tab === "profile" && space && <ProfileTab me={space.me} shift={space.shift} base={base} />}
               {tab === "leave" && space && <LeaveTab balances={space.balances} base={base} />}
               {tab === "attendance" && space && <AttendanceTab week={space.week} shift={space.shift} base={base} />}
-              {tab === "time" && space && <TimeTab timesheet={space.timesheet} week={space.week} base={base} />}
+              {space && <SpaceMore tab={tab} actor={actor} today={orgToday(timezone)} department={space.me.department} currency={currency} query={sp} />}
+              {!space && tab !== "activities" && tab !== "assistant" && <p className="rounded-xl border border-line bg-white p-6 text-sm text-muted">Your account is not linked to an employee record, so there is nothing to show here.</p>}
               {tab === "assistant" && assistant("h-[calc(100dvh-14rem)] min-h-[460px] lg:h-full lg:min-h-0")}
               </div>
             </div>

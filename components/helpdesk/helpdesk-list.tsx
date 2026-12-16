@@ -29,7 +29,7 @@ import {
 import { createTicket } from "@/server/actions/helpdesk"
 import { cn } from "@/lib/utils"
 
-type Ticket = {
+export type Ticket = {
   id: string
   title: string
   category: string
@@ -53,7 +53,7 @@ const CATEGORY_ICON: Record<string, typeof Laptop> = {
   Other: HelpCircle,
 }
 
-const STATUS: Record<string, { label: string; cls: string; dot: string }> = {
+export const STATUS: Record<string, { label: string; cls: string; dot: string }> = {
   OPEN: { label: "Open", cls: "bg-amber-50 text-amber-800", dot: "bg-amber-500" },
   IN_PROGRESS: { label: "In progress", cls: "bg-brand-tint text-brand-dark", dot: "bg-brand" },
   ON_HOLD: { label: "On hold", cls: "bg-page text-muted", dot: "bg-gray-400" },
@@ -68,7 +68,7 @@ const PRIORITY: Record<string, { label: string; cls: string }> = {
   URGENT: { label: "Urgent", cls: "text-red-600" },
 }
 
-function ago(show: Display, iso: string) {
+export function ago(show: Display, iso: string) {
   const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
   if (min < 1) return "just now"
   if (min < 60) return `${min} min ago`
@@ -313,7 +313,7 @@ export function HelpdeskList({
   )
 }
 
-function NewTicket({ orgSlug, onClose }: { orgSlug: string; onClose: () => void }) {
+export function NewTicket({ orgSlug, onClose }: { orgSlug: string; onClose: () => void }) {
   const router = useRouter()
   const [category, setCategory] = useState(CATEGORIES[0])
   const [title, setTitle] = useState("")
