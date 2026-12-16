@@ -6,13 +6,14 @@ import { CountBadge } from "@/components/leave/count-badge"
 import { cn } from "@/lib/utils"
 
 /** Title and main menu of the leave tracker. It stays in place while the page below changes. */
-export function LeaveHeader({ orgSlug, name, team, waiting }: { orgSlug: string; name: string; team: boolean; waiting: number }) {
+export function LeaveHeader({ orgSlug, name, team, waiting, wfh }: { orgSlug: string; name: string; team: boolean; waiting: number; wfh: number }) {
   const pathname = usePathname()
   const base = `/${orgSlug}/leave`
   const items = [
     { label: "My leave", title: "My leave", href: base, count: 0 },
     ...(team ? [{ label: "Team", title: "Your team", href: `${base}/team`, count: waiting }] : []),
     { label: "Holidays", title: "Holidays", href: `${base}/holidays`, count: 0 },
+    { label: "Work from home", title: "Work from home", href: `${base}/work-from-home`, count: wfh },
   ]
   const active = items.find((i) => i.href !== base && pathname.startsWith(i.href)) ?? items[0]
   return (

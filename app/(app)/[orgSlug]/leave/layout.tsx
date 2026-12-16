@@ -3,7 +3,9 @@ import { LeaveHeader } from "@/components/leave/leave-header"
 import { isServiceError, requireActor, type Actor } from "@/lib/access"
 import { unscopedPrisma } from "@/lib/prisma"
 import { canSeeApprovals } from "@/server/approvals"
+import { waitingCompOff } from "@/server/leave-credits"
 import { leaveApprovals } from "@/server/leave-team"
+import { waitingWfh } from "@/server/wfh"
 
 export default async function LeaveLayout({ children, params }: { children: React.ReactNode; params: Promise<{ orgSlug: string }> }) {
   const { orgSlug } = await params
@@ -14,9 +16,11 @@ export default async function LeaveLayout({ children, params }: { children: Reac
     if (isServiceError(e)) throw e
     redirect("/login")
   }
-  const [approvals, user] = await Promise.all([
+  const [approvals, user, compOff, wfh] = await Promise.all([
     leaveApprovals(actor),
     unscopedPrisma.user.findUnique({ where: { id: actor.userId }, select: { name: true, email: true } }),
+    waitingCompOff(actor),
+    waitingWfh(actor),
   ])
   return (
     <div className="space-y-5">
@@ -24,7 +28,8 @@ export default async function LeaveLayout({ children, params }: { children: Reac
         orgSlug={orgSlug}
         name={user?.name ?? user?.email ?? ""}
         team={canSeeApprovals(approvals.routing, actor)}
-        waiting={approvals.mine.leave.length}
+        waiting={approvals.mine.leave.length + compOff.length}
+        wfh={wfh.length}
       />
       {children}
     </div>

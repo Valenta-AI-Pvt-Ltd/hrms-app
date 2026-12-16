@@ -1,9 +1,11 @@
 "use server"
 
 import { unscopedPrisma } from "@/lib/prisma"
-import { requireActor, type Actor } from "@/lib/access"
-import { approverFor, canAct, loadRouting } from "@/server/approvals"
-import { notifyEmployee, notifyHr, SENT_BACK } from "@/lib/notify"
+import { requireActor } from "@/lib/access"
+import { canAct, loadRouting } from "@/server/approvals"
+import { notifyEmployee, SENT_BACK } from "@/lib/notify"
+import { creditsNotFor } from "@/lib/load-credits"
+import { tellApprover } from "@/server/tell-approver"
 import { ensureBalances } from "@/lib/leave-balances"
 import { employeeContext, workingDays } from "@/lib/holidays"
 import { available } from "@/lib/leave-math"
@@ -79,29 +81,6 @@ async function settleBalance(
   })
 }
 
-// Tells the person who has to decide, or HR when nobody is routed. Same type as the reminders,
-// which cannot be switched off. Best effort: the request is saved already.
-async function tellApprover(actor: Actor, employeeId: string, from: Date, days: number) {
-  try {
-    const [routing, me] = await Promise.all([
-      loadRouting(unscopedPrisma, actor.orgId),
-      unscopedPrisma.employee.findFirstOrThrow({ where: { id: employeeId, orgId: actor.orgId }, select: { firstName: true, lastName: true, displayName: true } }),
-    ])
-    const notice = {
-      orgId: actor.orgId,
-      title: "Leave request",
-      body: `${me.displayName ?? `${me.firstName} ${me.lastName}`} asked for ${days} day${days === 1 ? "" : "s"} of leave from ${shortDate(from)}.`,
-      type: "approval",
-      link: `/${actor.orgSlug}/leave/team?tab=requests`,
-    }
-    const approver = approverFor(routing, "leave", employeeId)
-    if (approver) await notifyEmployee({ ...notice, employeeId: approver })
-    else await notifyHr({ ...notice, exceptUserId: actor.userId })
-  } catch (e) {
-    console.error("[leave] the approver was not told", e)
-  }
-}
-
 // orgId and employeeId are accepted so existing pages keep compiling,
 // but they are ignored. The server uses the signed-in user instead.
 export async function applyLeave(data: {
@@ -154,8 +133,11 @@ export async function applyLeave(data: {
         // Checked again inside the transaction in case the type was archived a moment ago
         const stillOffered = await tx.leaveType.count({ where: { id: leaveType.id, isActive: true } })
         if (!stillOffered) throw new UserError("This leave type is no longer offered")
-        const left = available(balance)
-        if (days > left) throw new UserError("Insufficient balance. Available: " + left + " days")
+        // Granted days and comp off have an end date, so they may not cover these dates
+        const notThen = await creditsNotFor(tx, actor.orgId, employeeId, leaveType.id, from)
+        const left = available(balance) - notThen
+        if (days > left)
+          throw new UserError(`Insufficient balance. Available: ${left} days${notThen ? `. ${notThen} extra ${notThen === 1 ? "day" : "days"} cannot be used on these dates` : ""}`)
 
         const overlap = await tx.leaveRequest.findFirst({
           where: {
@@ -188,7 +170,7 @@ export async function applyLeave(data: {
       },
       { isolationLevel: "Serializable" }
     ))
-    await tellApprover(actor, employeeId, from, days)
+    await tellApprover(actor, "Leave request", `asked for ${days} day${days === 1 ? "" : "s"} of leave from ${shortDate(from)}.`, "team?tab=requests")
 
     revalidatePath("/" + actor.orgSlug + "/leave", "layout") // the counts in the menu too
     return { ok: true, days }

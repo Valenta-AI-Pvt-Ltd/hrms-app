@@ -10,7 +10,7 @@ import { changedFields, pickFields } from "@/lib/audit-values"
 import { getOrgSettings } from "@/lib/settings"
 import { orgYear } from "@/lib/dates"
 import { ensureBalances } from "@/lib/leave-balances"
-import { available, canApplyAllowance } from "@/lib/leave-math"
+import { available, availableToKeep, canApplyAllowance } from "@/lib/leave-math"
 
 // Leave policy is a settings change; balance adjustments are day-to-day HR work
 const POLICY_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN"]
@@ -168,7 +168,7 @@ export async function updateLeaveType(
         const rows = await tx.leaveBalance.findMany({
           where: { orgId: actor.orgId, leaveTypeId: before.id, year: { gte: year }, allocated: { not: after.daysAllowed } },
           select: {
-            id: true, allocated: true, adjusted: true, carried: true, used: true, pending: true, year: true,
+            id: true, allocated: true, adjusted: true, carried: true, creditUsed: true, used: true, pending: true, year: true,
             employee: { select: { firstName: true, lastName: true, displayName: true } },
           },
         })
@@ -293,9 +293,9 @@ export async function adjustLeaveBalance(
         where: { orgId: actor.orgId, employeeId: emp.id, leaveTypeId: type.id, year },
       })
       if (!row) throw new UserError(`${type.name} is archived and this person has no balance for it this year`)
-      if (available(row) + data.days < 0)
+      if (availableToKeep(row) + data.days < 0)
         throw new UserError(
-          `That would leave fewer days than are already used or pending. At most ${available(row)} can be removed.`
+          `That would leave fewer days than are already used or pending. At most ${Math.max(0, availableToKeep(row))} can be removed.`
         )
 
       const updated = await tx.leaveBalance.update({

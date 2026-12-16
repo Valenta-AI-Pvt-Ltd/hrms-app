@@ -163,6 +163,7 @@ async function leaveBalancesFor(orgId: string, employeeId: string, year: number)
     code: b.code,
     allocated: b.allocated,
     adjustedByHr: b.adjusted,
+    extraDays: b.creditUsed + b.creditLeft, // granted or comp off
     carriedForward: b.carried,
     used: b.used,
     pending: b.pending,

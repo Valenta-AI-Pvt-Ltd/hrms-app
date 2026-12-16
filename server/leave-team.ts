@@ -19,31 +19,37 @@ import { ACTIVE_STATUSES, clashMap, liveStatus, type LiveStatus } from "@/server
 
 const MOST = 50
 const APPROVED: LeaveStatus[] = ["APPROVED", "AUTO_APPROVED"]
-const person = { id: true, employeeCode: true, firstName: true, lastName: true, displayName: true, departmentId: true, user: { select: { image: true } } } as const
+export const person = { id: true, employeeCode: true, firstName: true, lastName: true, displayName: true, departmentId: true, user: { select: { image: true } } } as const
 
-type Person = { id: string; code: string; name: string; image: string | null }
+export type Person = { id: string; code: string; name: string; image: string | null }
 type PersonRow = { id: string; employeeCode: string; firstName: string; lastName: string; displayName: string | null; user: { image: string | null } }
-const toPerson = (e: PersonRow): Person => ({ id: e.id, code: e.employeeCode, name: e.displayName ?? `${e.firstName} ${e.lastName}`.trim(), image: e.user.image })
+export const toPerson = (e: PersonRow): Person => ({ id: e.id, code: e.employeeCode, name: e.displayName ?? `${e.firstName} ${e.lastName}`.trim(), image: e.user.image })
 
 /** Who approves what. The layout and the page both need it, so it is read once per request. */
 const load = cache((orgId: string, role: Role, employeeId: string | null) => approvalsFor({ orgId, role, employeeId }))
 export const leaveApprovals = (a: Actor) => load(a.orgId, a.role, a.employeeId)
 
 const reports = (a: Actor): Prisma.EmployeeWhereInput => ({ orgId: a.orgId, managerId: a.employeeId ?? "none", status: { in: [...ACTIVE_STATUSES] } })
-const covered = (a: Actor): Prisma.EmployeeWhereInput =>
+export const covered = (a: Actor): Prisma.EmployeeWhereInput =>
   isHrApprover(a.role) ? { orgId: a.orgId, status: { in: [...ACTIVE_STATUSES] } } : reports(a)
 
 export type Reportee = Person & { status: LiveStatus; label: string; waiting: boolean }
 
 /** The people who report to me, what they do today, and whether they wait for an answer on leave. */
 export async function reportees(actor: Actor, today: Date): Promise<Reportee[]> {
-  const [people, statusOf, waiting] = await Promise.all([
+  const [people, statusOf, waiting, atHome] = await Promise.all([
     unscopedPrisma.employee.findMany({ where: reports(actor), select: person, orderBy: [{ firstName: "asc" }, { lastName: "asc" }] }),
     liveStatus(actor.orgId, today),
     unscopedPrisma.leaveRequest.findMany({ where: { orgId: actor.orgId, status: "PENDING", employee: reports(actor) }, select: { employeeId: true } }),
+    unscopedPrisma.wfhRequest.findMany({ where: { orgId: actor.orgId, status: "APPROVED", fromDate: { lte: today }, toDate: { gte: today }, employee: reports(actor) }, select: { employeeId: true } }),
   ])
   const asked = new Set(waiting.map((w) => w.employeeId))
-  return people.map((p) => ({ ...toPerson(p), ...statusOf(p.id), waiting: asked.has(p.id) }))
+  const home = new Set(atHome.map((w) => w.employeeId))
+  return people.map((p) => {
+    const now = statusOf(p.id)
+    // Approved work from home counts before the person has checked in
+    return { ...toPerson(p), ...now, ...(now.status === "pending" && home.has(p.id) ? { status: "wfh" as const } : {}), waiting: asked.has(p.id) }
+  })
 }
 
 export type AwayRow = Person & { key: string; type: string; location: string | null; when: string; asked: string; approved: boolean }

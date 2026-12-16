@@ -1,7 +1,9 @@
 import "server-only"
 import type { Prisma, PrismaClient } from "@prisma/client"
 import { unscopedPrisma } from "@/lib/prisma"
-import { carryFor, type BalanceNumbers } from "@/lib/leave-math"
+import { COMP_OFF_CODE } from "@/lib/leave-credits"
+import { carryFor, entitled, type BalanceNumbers } from "@/lib/leave-math"
+import { loadCredits } from "@/lib/load-credits"
 
 export { available, entitled, carryFor } from "@/lib/leave-math"
 
@@ -17,7 +19,7 @@ type Db = PrismaClient | Prisma.TransactionClient
  * one UPDATE that only touches rows whose value differs.
  *
  * Carry forward: for types with carryForward on, carried = the lower of last year's
- * unused days (allocated + adjusted + carried - used - pending, never below 0) and maxCarry
+ * unused days (allocated + adjusted + carried + creditUsed - used - pending, never below 0) and maxCarry
  * (no limit when maxCarry is empty). Other types carry nothing. Because pending days are
  * excluded, approving last year's pending leave does not change the carry; applying for
  * more of last year's leave, or having it rejected or cancelled, does.
@@ -32,7 +34,7 @@ export async function ensureBalances(db: Db, orgId: string, employeeIds: string[
     }),
     db.leaveBalance.findMany({
       where: { orgId, employeeId: { in: employeeIds }, year: year - 1 },
-      select: { employeeId: true, leaveTypeId: true, allocated: true, adjusted: true, carried: true, used: true, pending: true },
+      select: { employeeId: true, leaveTypeId: true, allocated: true, adjusted: true, carried: true, creditUsed: true, used: true, pending: true },
     }),
   ])
 
@@ -55,6 +57,8 @@ export async function ensureBalances(db: Db, orgId: string, employeeIds: string[
     })
   }
 
+  await syncCredits(db, orgId, employeeIds)
+
   // Rows that already existed (for example January leave booked in December) follow
   // last year's figures as they change. Same formula as carryFor().
   await db.$executeRaw`
@@ -65,7 +69,7 @@ export async function ensureBalances(db: Db, orgId: string, employeeIds: string[
         CASE WHEN lt."carryForward" THEN
           LEAST(
             COALESCE(lt."maxCarry", 'Infinity'::float8),
-            GREATEST(0, COALESCE(prev."allocated" + prev."adjusted" + prev."carried" - prev."used" - prev."pending", 0))
+            GREATEST(0, COALESCE(prev."allocated" + prev."adjusted" + prev."carried" + prev."creditUsed" - prev."used" - prev."pending", 0))
           )
         ELSE 0 END AS c
       FROM "leave_balances" cur
@@ -79,6 +83,25 @@ export async function ensureBalances(db: Db, orgId: string, employeeIds: string[
         AND cur."employeeId" = ANY(${employeeIds})
     ) AS x
     WHERE b."id" = x."id" AND b."carried" IS DISTINCT FROM x.c`
+}
+
+/**
+ * Writes the extra days of these people into their balances: what each year's leave has taken, and
+ * what is still open. Days that expired simply stop counting here, so nothing has to run at midnight.
+ */
+async function syncCredits(db: Db, orgId: string, employeeIds: string[]) {
+  const { credits, thisYear } = await loadCredits(db, orgId, employeeIds)
+  if (!credits.length) return
+  const rows = await db.leaveBalance.findMany({
+    where: { orgId, employeeId: { in: [...new Set(credits.map((c) => c.employeeId))] } },
+    select: { id: true, employeeId: true, leaveTypeId: true, year: true, creditUsed: true, creditLeft: true },
+  })
+  for (const r of rows) {
+    const own = credits.filter((c) => c.employeeId === r.employeeId && c.leaveTypeId === r.leaveTypeId)
+    const creditUsed = own.reduce((n, c) => n + (c.takenIn.get(r.year) ?? 0), 0)
+    const creditLeft = r.year < thisYear ? 0 : own.filter((c) => c.startsOn.getUTCFullYear() <= r.year && c.validUntil.getUTCFullYear() >= r.year).reduce((n, c) => n + c.left, 0)
+    if (creditUsed !== r.creditUsed || creditLeft !== r.creditLeft) await db.leaveBalance.update({ where: { id: r.id }, data: { creditUsed, creditLeft } })
+  }
 }
 
 export type BalanceView = Required<BalanceNumbers> & {
@@ -102,6 +125,7 @@ export async function balancesFor(orgId: string, employeeId: string, year: numbe
     include: { leaveType: { select: { name: true, code: true, isPaid: true, color: true, isActive: true } } },
   })
   return rows
+    .filter((b) => b.leaveType.code !== COMP_OFF_CODE || entitled(b) > 0) // only for people who have some
     .map((b) => ({
       id: b.id,
       leaveTypeId: b.leaveTypeId,
@@ -112,6 +136,8 @@ export async function balancesFor(orgId: string, employeeId: string, year: numbe
       isActive: b.leaveType.isActive,
       allocated: b.allocated,
       adjusted: b.adjusted,
+      creditUsed: b.creditUsed,
+      creditLeft: b.creditLeft,
       carried: b.carried,
       used: b.used,
       pending: b.pending,

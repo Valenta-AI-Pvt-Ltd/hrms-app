@@ -22,6 +22,8 @@ type LeaveBalance = {
   id: string
   allocated: number
   adjusted?: number
+  creditUsed?: number
+  creditLeft?: number
   used: number
   pending: number
   carried: number
@@ -47,6 +49,8 @@ type Props = {
   myRequests: LeaveRequest[]
   calendar: CalendarData // weekend days and holidays, so the count matches what the server deducts
   locationId: string | null
+  extra: React.ReactNode // comp off and granted days
+  extraCount: number // comp off requests that wait
 }
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
@@ -72,10 +76,10 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.
   },
 }
 
-type Tab = "balances" | "apply" | "history"
+type Tab = "balances" | "apply" | "history" | "extra"
 
 export function LeaveDashboard({
-  orgId, orgSlug, employeeId, leaveTypes, leaveBalances, myRequests, calendar, locationId,
+  orgId, orgSlug, employeeId, leaveTypes, leaveBalances, myRequests, calendar, locationId, extra, extraCount,
 }: Props) {
   const show = useDisplay()
   const [tab, setTab] = useState<Tab>("balances")
@@ -151,6 +155,7 @@ export function LeaveDashboard({
     { id: "balances", label: "My balances" },
     { id: "apply", label: "Apply for leave" },
     { id: "history", label: "My requests", count: myRequests.filter((r) => r.status === "PENDING").length || undefined },
+    { id: "extra", label: "Comp off and extra days", count: extraCount || undefined },
   ]
 
   // Summary figures for the strip
@@ -288,6 +293,9 @@ export function LeaveDashboard({
                     <span className="rounded-md bg-page px-2 py-1 text-ink">Used <span className="font-semibold tabular-nums">{b.used}</span></span>
                     {b.pending > 0 && (
                       <span className="rounded-md bg-amber-50 px-2 py-1 text-amber-800">Pending <span className="font-semibold tabular-nums">{b.pending}</span></span>
+                    )}
+                    {(b.creditLeft ?? 0) > 0 && (
+                      <span className="rounded-md bg-brand-tint px-2 py-1 text-brand-dark">Extra, with an end date <span className="font-semibold tabular-nums">{b.creditLeft}</span></span>
                     )}
                     {b.carried > 0 && (
                       <span className="rounded-md bg-page px-2 py-1 text-ink">Carried <span className="font-semibold tabular-nums">{b.carried}</span></span>
@@ -493,6 +501,8 @@ export function LeaveDashboard({
           </aside>
         </form>
       )}
+
+      {tab === "extra" && extra}
 
       {tab === "history" && (
         <div>

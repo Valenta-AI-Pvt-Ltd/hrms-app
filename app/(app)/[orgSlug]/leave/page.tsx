@@ -1,7 +1,12 @@
 import { redirect } from "next/navigation"
 import { unscopedPrisma } from "@/lib/prisma"
 import { requireActor, type Actor } from "@/lib/access"
+import { ExtraDays } from "@/components/leave/extra-days"
 import { LeaveDashboard } from "@/components/leave/leave-dashboard"
+import { isoDay, orgToday } from "@/lib/dates"
+import { COMP_OFF_CODE } from "@/lib/leave-credits"
+import { entitled } from "@/lib/leave-math"
+import { myCredits } from "@/server/leave-credits"
 import { getOrgSettings } from "@/lib/settings"
 import { orgYear } from "@/lib/dates"
 import { ensureBalances } from "@/lib/leave-balances"
@@ -52,7 +57,7 @@ export default async function LeavePage({
   // person's holidays. Requests can be for this year or next.
   const calendarRange = loadCalendar(orgId, new Date(Date.UTC(currentYear, 0, 1)), new Date(Date.UTC(currentYear + 1, 11, 31)))
 
-  const [leaveTypes, balances, myRequests, calendar] = await Promise.all([
+  const [types, allBalances, myRequests, calendar, credits] = await Promise.all([
     // Only active types can be chosen for a new request
     unscopedPrisma.leaveType.findMany({
       where: { orgId, isActive: true },
@@ -73,7 +78,12 @@ export default async function LeavePage({
     }),
 
     calendarRange,
+    myCredits(actor),
   ])
+
+  // Comp off shows only to people who have some
+  const balances = allBalances.filter((b) => b.leaveType.code !== COMP_OFF_CODE || entitled(b) > 0)
+  const leaveTypes = types.filter((t) => t.code !== COMP_OFF_CODE || balances.some((b) => b.leaveTypeId === t.id))
 
   const leaveBalances = balances.sort(
     (a, b) => Number(b.leaveType.isActive) - Number(a.leaveType.isActive) || a.leaveType.name.localeCompare(b.leaveType.name)
@@ -89,6 +99,8 @@ export default async function LeavePage({
       myRequests={myRequests}
       calendar={calendar}
       locationId={employee.locationId}
+      extraCount={credits.filter((c) => c.status === "PENDING").length}
+      extra={<ExtraDays orgSlug={orgSlug} rows={credits} today={isoDay(orgToday(timezone))} />}
     />
   )
 }
