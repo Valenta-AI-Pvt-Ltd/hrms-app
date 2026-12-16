@@ -1,9 +1,9 @@
 "use server"
 
 import { unscopedPrisma } from "@/lib/prisma"
-import { requireActor } from "@/lib/access"
-import { canAct, loadRouting } from "@/server/approvals"
-import { notifyEmployee, SENT_BACK } from "@/lib/notify"
+import { requireActor, type Actor } from "@/lib/access"
+import { approverFor, canAct, loadRouting } from "@/server/approvals"
+import { notifyEmployee, notifyHr, SENT_BACK } from "@/lib/notify"
 import { ensureBalances } from "@/lib/leave-balances"
 import { employeeContext, workingDays } from "@/lib/holidays"
 import { available } from "@/lib/leave-math"
@@ -77,6 +77,29 @@ async function settleBalance(
     where: { id: balance.id, pending: { lt: 0 } },
     data: { pending: 0 },
   })
+}
+
+// Tells the person who has to decide, or HR when nobody is routed. Same type as the reminders,
+// which cannot be switched off. Best effort: the request is saved already.
+async function tellApprover(actor: Actor, employeeId: string, from: Date, days: number) {
+  try {
+    const [routing, me] = await Promise.all([
+      loadRouting(unscopedPrisma, actor.orgId),
+      unscopedPrisma.employee.findFirstOrThrow({ where: { id: employeeId, orgId: actor.orgId }, select: { firstName: true, lastName: true, displayName: true } }),
+    ])
+    const notice = {
+      orgId: actor.orgId,
+      title: "Leave request",
+      body: `${me.displayName ?? `${me.firstName} ${me.lastName}`} asked for ${days} day${days === 1 ? "" : "s"} of leave from ${shortDate(from)}.`,
+      type: "approval",
+      link: `/${actor.orgSlug}/leave/team?tab=requests`,
+    }
+    const approver = approverFor(routing, "leave", employeeId)
+    if (approver) await notifyEmployee({ ...notice, employeeId: approver })
+    else await notifyHr({ ...notice, exceptUserId: actor.userId })
+  } catch (e) {
+    console.error("[leave] the approver was not told", e)
+  }
 }
 
 // orgId and employeeId are accepted so existing pages keep compiling,
@@ -165,8 +188,9 @@ export async function applyLeave(data: {
       },
       { isolationLevel: "Serializable" }
     ))
+    await tellApprover(actor, employeeId, from, days)
 
-    revalidatePath("/" + actor.orgSlug + "/leave")
+    revalidatePath("/" + actor.orgSlug + "/leave", "layout") // the counts in the menu too
     return { ok: true, days }
   } catch (e) {
     return fail(e)
@@ -212,7 +236,7 @@ export async function approveLeave(data: { requestId: string; orgId?: string; or
       })
     }
 
-    revalidatePath("/" + actor.orgSlug + "/leave")
+    revalidatePath("/" + actor.orgSlug + "/leave", "layout") // the counts in the menu too
     return { ok: true }
   } catch (e) {
     return fail(e)
@@ -263,7 +287,7 @@ export async function rejectLeave(data: { requestId: string; reason: string; org
       })
     }
 
-    revalidatePath("/" + actor.orgSlug + "/leave")
+    revalidatePath("/" + actor.orgSlug + "/leave", "layout") // the counts in the menu too
     return { ok: true }
   } catch (e) {
     return fail(e)
@@ -292,7 +316,7 @@ export async function cancelLeave(data: { requestId: string; orgId?: string; org
       await settleBalance(tx, req, false)
     }))
 
-    revalidatePath("/" + actor.orgSlug + "/leave")
+    revalidatePath("/" + actor.orgSlug + "/leave", "layout") // the counts in the menu too
     return { ok: true }
   } catch (e) {
     return fail(e)

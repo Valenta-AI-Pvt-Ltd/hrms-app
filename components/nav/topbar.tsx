@@ -38,6 +38,7 @@ const SUB_LABELS: Record<string, string> = {
   approvals: "Approvals",
   print: "Print",
   reports: "Reports",
+  team: "Your team",
   users: "Users and roles",
   holidays: "Holidays",
   security: "Password and security",

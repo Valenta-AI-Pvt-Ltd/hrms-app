@@ -87,7 +87,9 @@ function Card({
   action,
   children,
   className,
+  id,
 }: {
+  id?: string
   title: string
   note?: string
   action?: React.ReactNode
@@ -95,7 +97,7 @@ function Card({
   className?: string
 }) {
   return (
-    <section className={cn("bg-white border border-line rounded-2xl", className)}>
+    <section id={id} className={cn("scroll-mt-20 bg-white border border-line rounded-2xl", className)}>
       <div className="flex items-center justify-between gap-3 px-5 sm:px-6 py-4 border-b border-line">
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-ink">{title}</h2>
@@ -446,7 +448,7 @@ export default async function EmployeeProfilePage({
           )}
 
           {canSeePrivate && (
-            <Card title="Leave balances" note={String(year)}>
+            <Card id="leave" title="Leave balances" note={String(year)}>
               {balancesToShow.length === 0 ? (
                 <p className="text-sm text-muted">No leave types are set up yet.</p>
               ) : (

@@ -157,7 +157,7 @@ export async function liveStatus(orgId: string, today: Date) {
 }
 
 /* Pending leave that overlaps someone else's leave in the same department */
-async function clashMap(
+export async function clashMap(
   orgId: string,
   today: Date,
   pending: { id: string; employeeId: string; fromDate: Date; toDate: Date; employee: { departmentId: string | null } }[]
