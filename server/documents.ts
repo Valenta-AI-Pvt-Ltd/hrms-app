@@ -64,14 +64,20 @@ export async function addDocument(actor: Actor, employeeId: string, type: string
     const who = { isHr: HR_ROLES.includes(actor.role), isSelf: actor.employeeId === employeeId }
     if (!mayChange(who, kind.form as FormName, entry.status)) throw new UserError("You can no longer add files here")
   }
-  const max = kind.max ?? MAX_FILES_PER_TYPE
-  if ((await unscopedPrisma.employeeDocument.count({ where: { orgId, employeeId, type, formId } })) >= max)
-    throw new UserError(`${kind.label}: at most ${max} files. Ask HR to delete an old one.`)
+  const checkLimit = async (db: Prisma.TransactionClient) => {
+    const max = kind.max ?? MAX_FILES_PER_TYPE
+    if ((await db.employeeDocument.count({ where: { orgId, employeeId, type, formId } })) >= max)
+      throw new UserError(`${kind.label}: at most ${max} files. Ask HR to delete an old one.`)
+  }
+  await checkLimit(unscopedPrisma) // before the file is sent to the storage
 
   // First the file, then the row: a row never points to a file that is not there
   const fileUrl = await saveFile(`${orgId}/${employeeId}/${randomUUID()}`, file.data, contentType)
   try {
     await unscopedPrisma.$transaction(async (tx) => {
+      // One upload at a time per person, so two at the same moment cannot both take the last place
+      await tx.$queryRaw`SELECT "id" FROM "employees" WHERE "id" = ${employeeId} FOR NO KEY UPDATE`
+      await checkLimit(tx)
       if (formId) await touchEntry(tx, actor, employeeId, formId)
       const row = await tx.employeeDocument.create({
         data: { orgId, employeeId, type, formId, name, contentType, fileUrl, fileSize: file.data.length, uploadedBy: actor.userId },

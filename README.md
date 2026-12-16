@@ -18,7 +18,7 @@ Bank, PAN, Aadhaar, UAN and PF numbers are encrypted before they are stored. Set
 node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 ```
 
-Use a different key for each database, and keep a safe copy: **if the key is lost or changed, the saved numbers cannot be read again.**
+Use a different key for each database, and keep a safe copy: **if the key is lost or changed, the saved numbers cannot be read again.** There is no way yet to change the key and keep the saved numbers.
 
 ## Document storage
 

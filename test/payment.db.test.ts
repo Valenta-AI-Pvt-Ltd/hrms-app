@@ -129,6 +129,27 @@ describe.skipIf(!enabled)("bank and ID details", () => {
     expect((await db!.profileChangeRequest.findFirstOrThrow({ where: { id: row.id } })).payment).toBeNull()
   })
 
+  it("HR cannot change their own record; their request waits for another HR person", async () => {
+    const own = { where: { id: people.hr.employeeId } }
+    const was = await db!.employee.findUniqueOrThrow(own)
+    const direct = await hrSave("hr", "hr", { accountNumber: ACCOUNT })
+    expect([direct.ok, direct.message]).toEqual([false, expect.stringContaining("your own record")])
+    expect(await db!.employeePayment.count({ where: { employeeId: people.hr.employeeId } })).toBe(0)
+    expect(await db!.employee.findUniqueOrThrow(own)).toEqual(was)
+    expect(await logs()).toEqual([])
+
+    const { updateMyDetails } = await import("@/server/actions/employee-edit")
+    expect((await updateMyDetails(as("hr").orgSlug, { phone: "", personalEmail: "", aboutMe: "", request: { fields: {}, payment: { accountNumber: ACCOUNT } } })).message).toBe("Sent to HR")
+    expect(await show("hr", "hr")).toEqual({ ok: true, values: {} })
+    const { profileRequestRows } = await import("@/server/profile-requests")
+    const [row] = await profileRequestRows(people.hr)
+    const { approveProfileRequest } = await import("@/server/actions/profile-requests")
+    expect((await approveProfileRequest(as("hr").orgSlug, row)).message).toBe("You cannot decide on your own request")
+    people.hr2 = { ...people.boss, role: "HR_ADMIN" }
+    expect((await approveProfileRequest(as("hr2").orgSlug, row)).ok).toBe(true)
+    expect(await show("hr", "hr")).toEqual({ ok: true, values: { accountNumber: ACCOUNT } })
+  })
+
   it("refuses wrong numbers, and saves nothing", async () => {
     expect((await ask({ aadhaar: "123", bankName: "X" })).message).toBe("Aadhaar number must be 12 digits")
     expect(await db!.profileChangeRequest.count({ where: { orgId: people.hr.orgId } })).toBe(0)

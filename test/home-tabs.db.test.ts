@@ -199,6 +199,54 @@ describe.skipIf(!enabled)("Home tabs", () => {
     expect((await t.logsToTimesheet(slug, today)).message).toMatch(/already submitted/)
   })
 
+  it("never counts hours twice when a timesheet is changed twice at the same moment", async () => {
+    const t = await logs()
+    const { saveTimesheet } = await import("@/server/actions/timesheets")
+    const { timeLogData } = await import("@/server/time-logs")
+    const { mondayOf } = await import("@/lib/dates")
+    const slug = people.emp.orgSlug
+    as("emp")
+    const today = (await timeLogData(people.emp, {}))!.today
+    const monday = iso(mondayOf(new Date(today)))
+    await t.addTimeLog(slug, today, 3, work)
+    const hours = [0, 1, 2, 3, 4, 5, 6].map((i) => (iso(new Date(Date.parse(monday) + i * DAY)) === today ? 2 : 0))
+    for (let round = 0; round < 8; round++) {
+      await db.timesheetEntry.deleteMany({ where: { orgId: orgs[0].id } })
+      await db.timesheet.deleteMany({ where: { orgId: orgs[0].id } })
+      const submit = round % 2 === 1
+      const typed = [{ project: "Beta", hours }]
+      const done = await Promise.all([t.logsToTimesheet(slug, today), saveTimesheet(slug, monday, typed, submit), t.logsToTimesheet(slug, today), saveTimesheet(slug, monday, typed, submit)])
+      const sheet = await db.timesheet.findFirstOrThrow({ where: { employeeId: people.emp.employeeId }, include: { entries: true } })
+      const names = sheet.entries.map((e) => e.project)
+      expect(new Set(names).size, names.join()).toBe(names.length)
+      expect(sheet.totalHours).toBe(sheet.entries.reduce((a, e) => a + e.hours, 0))
+      if (submit) {
+        expect([done[1].ok, done[3].ok].filter(Boolean).length).toBe(1)
+        expect([sheet.status, names]).toEqual(["submitted", ["Beta"]])
+      } else expect(done.every((r) => r.ok), JSON.stringify(done)).toBe(true)
+    }
+  })
+
+  it("a timer left running gets only what is left of its day", async () => {
+    const t = await logs()
+    const slug = people.emp.orgSlug
+    as("emp")
+    const { timeLogData } = await import("@/server/time-logs")
+    const today = (await timeLogData(people.emp, {}))!.today
+    await t.addTimeLog(slug, today, 23, work)
+    const forgotten = async () => {
+      await t.startTimeLog(slug, work)
+      const where = { runningFor: people.emp.employeeId }
+      const { id } = await db.timeLog.update({ where, data: { startedAt: new Date(Date.now() - 10 * 3600000) } })
+      expect((await t.stopTimeLog(slug)).ok).toBe(true)
+      return (await db.timeLog.findUniqueOrThrow({ where: { id } })).minutes
+    }
+    expect(await forgotten()).toBe(60)
+    expect(await forgotten()).toBe(0)
+    expect((await t.logsToTimesheet(slug, today)).ok).toBe(true)
+    expect((await db.timesheet.findFirstOrThrow({ where: { employeeId: people.emp.employeeId } })).totalHours).toBe(24)
+  })
+
   it("shows others' leave only to people near them, without type or reason", async () => {
     const { calendarMonth, monthOf } = await import("@/server/calendar")
     const type = await db.leaveType.create({ data: { orgId: orgs[0].id, name: "SECRET-TYPE", code: "S", daysAllowed: 5 } })

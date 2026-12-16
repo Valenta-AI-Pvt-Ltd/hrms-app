@@ -7,6 +7,7 @@ import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
 import { DAY_MINUTES, mergeIntoSheet, minutesBetween, WEEKS_BACK } from "@/lib/time-log"
 import { me } from "@/server/run"
+import { lockTimesheet } from "@/server/timesheet-lock"
 
 const toDay = (iso: string) => new Date(`${iso}T00:00:00Z`)
 const todayOf = async (actor: Actor) => orgToday((await getOrgSettings(actor.orgId)).timezone)
@@ -82,10 +83,14 @@ async function withJob(tx: Prisma.TransactionClient, orgId: string, employeeId: 
   return { ...w, project: job?.name ?? w.project, jobId: job?.id ?? null }
 }
 
+// A timer left running gets only what is left of its day, so the day never has more than 24 hours
 async function stopRunning(tx: Prisma.TransactionClient, employeeId: string) {
   const r = await tx.timeLog.findUnique({ where: { runningFor: employeeId } })
-  if (r) await tx.timeLog.update({ where: { id: r.id }, data: { runningFor: null, minutes: minutesBetween(r.startedAt ?? r.createdAt, new Date()) } })
-  return !!r
+  if (!r) return false
+  const { _sum } = await tx.timeLog.aggregate({ where: { orgId: r.orgId, employeeId, date: r.date }, _sum: { minutes: true } })
+  const left = Math.max(0, DAY_MINUTES - (_sum.minutes ?? 0))
+  await tx.timeLog.update({ where: { id: r.id }, data: { runningFor: null, minutes: Math.min(left, minutesBetween(r.startedAt ?? r.createdAt, new Date())) } })
+  return true
 }
 
 /** Starts a timer. One that is still running is stopped and kept. */
@@ -137,17 +142,13 @@ export async function addToTimesheet(actor: Actor, day: string) {
   if (weekStart < firstDay(today) || weekStart > today) throw new UserError("That week cannot be changed")
   const range = { gte: weekStart, lt: new Date(weekStart.getTime() + 7 * DAY_MS) }
   await unscopedPrisma.$transaction(async (tx) => {
-    const logs = await tx.timeLog.findMany({ where: { orgId, employeeId, date: range, minutes: { not: null } } })
-    if (!logs.length) throw new UserError("There is no finished time log in this week")
-    const sheet = await tx.timesheet.upsert({
-      where: { employeeId_weekStart: { employeeId, weekStart } },
-      create: { orgId, employeeId, weekStart },
-      update: {},
-      include: { entries: true },
-    })
+    const sheet = await lockTimesheet(tx, orgId, employeeId, weekStart)
     if (sheet.status !== "draft") throw new UserError("This week's timesheet is already submitted")
+    const logs = await tx.timeLog.findMany({ where: { orgId, employeeId, date: range, minutes: { gt: 0 } } })
+    if (!logs.length) throw new UserError("There is no finished time log in this week")
+    const saved = await tx.timesheetEntry.findMany({ where: { orgId, timesheetId: sheet.id } })
     const entries = mergeIntoSheet(
-      sheet.entries.map((e) => ({ project: e.project ?? "Other", date: isoDay(e.date), hours: e.hours })),
+      saved.map((e) => ({ project: e.project ?? "Other", date: isoDay(e.date), hours: e.hours })),
       logs.map((l) => ({ project: l.project, date: isoDay(l.date), minutes: l.minutes! }))
     )
     const perDay = new Map<string, number>()

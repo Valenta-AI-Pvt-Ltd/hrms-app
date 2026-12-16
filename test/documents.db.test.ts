@@ -175,6 +175,14 @@ describe.skipIf(!enabled)("employee documents", () => {
     expect(JSON.stringify(await logs())).not.toContain("secret")
   })
 
+  it("two uploads at the same moment cannot both take the last place", async () => {
+    for (let i = 0; i < 9; i++) await upload("asha", "asha")
+    const sent = await Promise.all([1, 2, 3, 4].map(() => upload("asha", "asha")))
+    expect(sent.filter((r) => r.status === 200).length).toBe(1)
+    expect((await rows()).length).toBe(10)
+    expect(await filesOnDisk()).toBe(10) // the refused files are removed again
+  })
+
   it("when the storage is not set up, nothing is saved and the rest still works", async () => {
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {})
     vi.stubEnv("DOCUMENT_STORAGE", "dropbox")

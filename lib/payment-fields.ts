@@ -25,7 +25,8 @@ export const PAYMENT_FIELDS: PaymentField[] = [
 /** Only filled-in details are kept. */
 export type Payment = Record<string, string>
 
-export const mask = (v: string) => (v ? "••••" + v.slice(-4) : "")
+/** The last 4 characters. Of a short number only the last one, because 4 would be nearly all of it. */
+export const mask = (v: string) => (v ? "••••" + v.slice(v.length < 9 ? -1 : -4) : "")
 export const maskPayment = (p: Payment): Payment =>
   Object.fromEntries(PAYMENT_FIELDS.filter((f) => p[f.key]).map((f) => [f.key, f.hidden ? mask(p[f.key]) : p[f.key]]))
 

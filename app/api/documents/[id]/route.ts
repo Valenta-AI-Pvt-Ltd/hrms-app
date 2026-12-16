@@ -6,7 +6,7 @@ import { openDocument } from "@/server/documents"
 const none = (status: number) => new Response(status === 404 ? "Document not found" : null, { status, headers: { "Cache-Control": "no-store" } })
 
 /** One document, for HR and the person. ?download=1 saves it instead of showing it. */
-export async function GET(req: NextRequest, ctx: RouteContext<"/api/documents/[id]">) {
+export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await ctx.params
     const actor = await requireActor()
