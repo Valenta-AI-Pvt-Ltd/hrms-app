@@ -219,6 +219,24 @@ describe.skipIf(!enabled)("IT and assets", () => {
     expect(await db!.securityCheck.count({ where: { orgId: people.hr.orgId } })).toBe(4)
   })
 
+  it("keeps everything when two HR users save the same new date at the same moment", async () => {
+    const orgId = people.hr.orgId
+    for (let i = 1; i <= 9; i++) {
+      const date = `2026-05-0${i}`
+      const both = await Promise.all([
+        review("hr", date, [result("asha", { score: 10 }), result("lead", { score: 10 }), result("ravi")]),
+        review("hr", date, [result("lead", { score: 20 }), result("asha", { score: 20 }), result("boss")]), // two of the same people, in another order
+      ])
+      expect(both.map((r) => r.ok), both.map((r) => r.message).join(" | ")).toEqual([true, true])
+      const [saved, ...more] = await db!.securityReview.findMany({ where: { orgId, date: new Date(date) }, include: { checks: true } })
+      expect(more).toEqual([])
+      expect(saved.checks.map((c) => c.employeeId).sort()).toEqual([id("asha"), id("boss"), id("lead"), id("ravi")].sort())
+      const score = (k: string) => saved.checks.find((c) => c.employeeId === id(k))!.score
+      expect(score("asha")).toBe(score("lead")) // both from the save that came last
+      expect(both.map((r) => /2 updated/.test(r.message!)).sort()).toEqual([false, true]) // each one is told what it really did
+    }
+  })
+
   it("refuses wrong reviews", async () => {
     for (const who of ["boss", "asha"]) expect((await review(who, "2026-08-14", [result("asha")])).ok).toBe(false)
     expect((await review("stranger", "2026-08-14", [result("asha")])).ok).toBe(false)
