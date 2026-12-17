@@ -94,12 +94,14 @@ type Props = {
   orgName: string
   plan: string
   role: string
-  /** Mobile only: whether the slide-out menu is open. Always visible from lg up. */
+  /** Phone and tablet: whether the slide-out menu is open. */
   open?: boolean
+  /** From lg up: whether the person closed it. */
+  closed?: boolean
   onClose?: () => void
 }
 
-export function Sidebar({ orgSlug, orgName, plan, role, open = false, onClose }: Props) {
+export function Sidebar({ orgSlug, orgName, plan, role, open = false, closed = false, onClose }: Props) {
   const pathname = usePathname()
 
   // Only show the items this role can use, and drop sections that end up empty
@@ -113,8 +115,10 @@ export function Sidebar({ orgSlug, orgName, plan, role, open = false, onClose }:
       id="app-sidebar"
       className={cn(
         "print:hidden fixed left-0 top-0 h-dvh w-72 max-w-[85vw] lg:w-60 bg-ink text-white flex flex-col z-40 lg:z-20 overflow-hidden",
-        "transition-transform duration-200 ease-out lg:translate-x-0",
-        open ? "translate-x-0 shadow-2xl" : "-translate-x-full"
+        // invisible: the links of a closed menu cannot be reached with the keyboard either
+        "transition-[transform,visibility] duration-200 ease-out motion-reduce:transition-none",
+        open ? "translate-x-0 shadow-2xl" : "invisible -translate-x-full",
+        closed ? "lg:invisible lg:-translate-x-full" : "lg:visible lg:translate-x-0"
       )}
     >
 
