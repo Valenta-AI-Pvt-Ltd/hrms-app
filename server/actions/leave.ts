@@ -4,21 +4,20 @@ import { unscopedPrisma } from "@/lib/prisma"
 import { requireActor } from "@/lib/access"
 import { canAct, loadRouting } from "@/server/approvals"
 import { notifyEmployee, SENT_BACK } from "@/lib/notify"
-import { creditsNotFor } from "@/lib/load-credits"
+import { UserError } from "@/lib/employee-edit"
+import { daysFor } from "@/lib/load-credits"
+import { withRetry } from "@/lib/retry"
+import { lockPerson, notAtHome, settleBalance } from "@/server/leave-settle"
 import { tellApprover } from "@/server/tell-approver"
-import { ensureBalances } from "@/lib/leave-balances"
+import { ensureBalances, syncCredits } from "@/lib/leave-balances"
 import { employeeContext, workingDays } from "@/lib/holidays"
-import { available } from "@/lib/leave-math"
 import { revalidatePath } from "next/cache"
-import type { Prisma, Role } from "@prisma/client"
+import type { Role } from "@prisma/client"
 
 const HR_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
 const DAY = 86400000
 
 export type LeaveResult = { ok: boolean; message?: string; days?: number }
-
-// Errors with a message that is safe and useful to show to the user
-class UserError extends Error {}
 
 function fail(e: unknown): LeaveResult {
   if (e instanceof UserError) return { ok: false, message: e.message }
@@ -26,16 +25,6 @@ function fail(e: unknown): LeaveResult {
     return { ok: false, message: "Another update was happening at the same moment. Please try again." }
   console.error("[leave]", e) // the real error stays in the server log
   return { ok: false, message: "Something went wrong. Please try again." }
-}
-
-// Postgres can reject one of two simultaneous writes (P2034). Try once more.
-async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn()
-  } catch (e) {
-    if ((e as { code?: string })?.code === "P2034") return await fn()
-    throw e
-  }
 }
 
 const shortDate = (d: Date) =>
@@ -46,39 +35,6 @@ function parseDate(s: string): Date | null {
   const d = new Date(s)
   if (isNaN(d.getTime())) return null
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
-}
-
-type LeaveRow = { employeeId: string; leaveTypeId: string; fromDate: Date; days: number }
-
-// Moves days out of "pending" (and optionally into "used") for the request's year.
-// The database does the arithmetic itself, so two requests at the same moment
-// cannot overwrite each other's numbers.
-async function settleBalance(
-  tx: Prisma.TransactionClient,
-  req: LeaveRow,
-  addToUsed: boolean
-) {
-  const balance = await tx.leaveBalance.findFirst({
-    where: {
-      employeeId: req.employeeId,
-      leaveTypeId: req.leaveTypeId,
-      year: req.fromDate.getUTCFullYear(),
-    },
-    select: { id: true },
-  })
-  if (!balance) return
-  await tx.leaveBalance.update({
-    where: { id: balance.id },
-    data: {
-      pending: { decrement: req.days },
-      ...(addToUsed ? { used: { increment: req.days } } : {}),
-    },
-  })
-  // Never leave a negative pending number behind
-  await tx.leaveBalance.updateMany({
-    where: { id: balance.id, pending: { lt: 0 } },
-    data: { pending: 0 },
-  })
 }
 
 // orgId and employeeId are accepted so existing pages keep compiling,
@@ -133,11 +89,11 @@ export async function applyLeave(data: {
         // Checked again inside the transaction in case the type was archived a moment ago
         const stillOffered = await tx.leaveType.count({ where: { id: leaveType.id, isActive: true } })
         if (!stillOffered) throw new UserError("This leave type is no longer offered")
-        // Granted days and comp off have an end date, so they may not cover these dates
-        const notThen = await creditsNotFor(tx, actor.orgId, employeeId, leaveType.id, from)
-        const left = available(balance) - notThen
+        // Granted days and comp off have an end date, so they count only for the days they cover
+        const { left, notThen, otherYear } = await daysFor(tx, actor.orgId, { employeeId, leaveTypeId: leaveType.id, fromDate: from, toDate: to, days }, balance)
         if (days > left)
-          throw new UserError(`Insufficient balance. Available: ${left} days${notThen ? `. ${notThen} extra ${notThen === 1 ? "day" : "days"} cannot be used on these dates` : ""}`)
+          throw new UserError(`Insufficient balance. Available: ${Math.max(0, left)} days${notThen ? `. ${notThen} extra ${notThen === 1 ? "day" : "days"} cannot be used on these dates` : ""}`)
+        if (otherYear) throw new UserError(`Your leave in ${otherYear} needs the extra days. Choose fewer days or another leave type.`)
 
         const overlap = await tx.leaveRequest.findFirst({
           where: {
@@ -150,6 +106,10 @@ export async function applyLeave(data: {
           select: { id: true },
         })
         if (overlap) throw new UserError("You already have leave on some of these dates")
+        const home = await tx.wfhRequest.count({
+          where: { orgId: actor.orgId, employeeId, status: { in: ["PENDING", "APPROVED", "AUTO_APPROVED"] }, fromDate: { lte: to }, toDate: { gte: from } },
+        })
+        if (home) throw new UserError("You asked to work from home on some of these days. Cancel that request first.")
 
         await tx.leaveRequest.create({
           data: {
@@ -167,6 +127,7 @@ export async function applyLeave(data: {
           where: { id: balance.id },
           data: { pending: { increment: days } },
         })
+        await syncCredits(tx, actor.orgId, [employeeId])
       },
       { isolationLevel: "Serializable" }
     ))
@@ -195,6 +156,8 @@ export async function approveLeave(data: { requestId: string; orgId?: string; or
       if (!canAct(await loadRouting(tx, actor.orgId), actor, "leave", req.employeeId))
         throw new UserError("This request is not waiting for you")
 
+      await lockPerson(tx, req.employeeId)
+      await notAtHome(tx, req)
       const res = await tx.leaveRequest.updateMany({
         where: { id: req.id, orgId: actor.orgId, status: "PENDING" },
         data: { status: "APPROVED", approverId: actor.employeeId, approvedAt: new Date() },

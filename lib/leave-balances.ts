@@ -1,7 +1,7 @@
 import "server-only"
 import type { Prisma, PrismaClient } from "@prisma/client"
 import { unscopedPrisma } from "@/lib/prisma"
-import { COMP_OFF_CODE } from "@/lib/leave-credits"
+import { openIn, takenIn } from "@/lib/leave-credits"
 import { carryFor, entitled, type BalanceNumbers } from "@/lib/leave-math"
 import { loadCredits } from "@/lib/load-credits"
 
@@ -30,7 +30,7 @@ export async function ensureBalances(db: Db, orgId: string, employeeIds: string[
   const [types, previous] = await Promise.all([
     db.leaveType.findMany({
       where: { orgId, isActive: true },
-      select: { id: true, daysAllowed: true, carryForward: true, maxCarry: true },
+      select: { id: true, daysAllowed: true, carryForward: true, maxCarry: true, madeByApp: true },
     }),
     db.leaveBalance.findMany({
       where: { orgId, employeeId: { in: employeeIds }, year: year - 1 },
@@ -38,11 +38,18 @@ export async function ensureBalances(db: Db, orgId: string, employeeIds: string[
     }),
   ])
 
+  // The app's own comp off type is only for people who were given some
+  const own = types.filter((t) => t.madeByApp).map((t) => t.id)
+  const given = own.length
+    ? await db.leaveCredit.findMany({ where: { orgId, employeeId: { in: employeeIds }, leaveTypeId: { in: own }, status: "APPROVED" }, select: { employeeId: true, leaveTypeId: true } })
+    : []
+  const has = new Set(given.map((c) => `${c.employeeId}:${c.leaveTypeId}`))
+
   if (types.length > 0) {
     const prev = new Map(previous.map((b) => [`${b.employeeId}:${b.leaveTypeId}`, b] as const))
     await db.leaveBalance.createMany({
       data: employeeIds.flatMap((employeeId) =>
-        types.map((lt) => ({
+        types.filter((lt) => !lt.madeByApp || has.has(`${employeeId}:${lt.id}`)).map((lt) => ({
           orgId,
           employeeId,
           leaveTypeId: lt.id,
@@ -87,9 +94,10 @@ export async function ensureBalances(db: Db, orgId: string, employeeIds: string[
 
 /**
  * Writes the extra days of these people into their balances: what each year's leave has taken, and
- * what is still open. Days that expired simply stop counting here, so nothing has to run at midnight.
+ * what is still open. Every change to leave, grants or allowances calls this. Days that expired stop
+ * counting the next time it runs; everything that shows a balance runs it first or works it out itself.
  */
-async function syncCredits(db: Db, orgId: string, employeeIds: string[]) {
+export async function syncCredits(db: Db, orgId: string, employeeIds: string[]) {
   const { credits, thisYear } = await loadCredits(db, orgId, employeeIds)
   if (!credits.length) return
   const rows = await db.leaveBalance.findMany({
@@ -97,9 +105,8 @@ async function syncCredits(db: Db, orgId: string, employeeIds: string[]) {
     select: { id: true, employeeId: true, leaveTypeId: true, year: true, creditUsed: true, creditLeft: true },
   })
   for (const r of rows) {
-    const own = credits.filter((c) => c.employeeId === r.employeeId && c.leaveTypeId === r.leaveTypeId)
-    const creditUsed = own.reduce((n, c) => n + (c.takenIn.get(r.year) ?? 0), 0)
-    const creditLeft = r.year < thisYear ? 0 : own.filter((c) => c.startsOn.getUTCFullYear() <= r.year && c.validUntil.getUTCFullYear() >= r.year).reduce((n, c) => n + c.left, 0)
+    const creditUsed = takenIn(credits, r, r.year)
+    const creditLeft = r.year < thisYear ? 0 : openIn(credits, r, r.year)
     if (creditUsed !== r.creditUsed || creditLeft !== r.creditLeft) await db.leaveBalance.update({ where: { id: r.id }, data: { creditUsed, creditLeft } })
   }
 }
@@ -122,10 +129,10 @@ export async function balancesFor(orgId: string, employeeId: string, year: numbe
   await ensureBalances(unscopedPrisma, orgId, [employeeId], year)
   const rows = await unscopedPrisma.leaveBalance.findMany({
     where: { orgId, employeeId, year },
-    include: { leaveType: { select: { name: true, code: true, isPaid: true, color: true, isActive: true } } },
+    include: { leaveType: { select: { name: true, code: true, isPaid: true, color: true, isActive: true, madeByApp: true } } },
   })
   return rows
-    .filter((b) => b.leaveType.code !== COMP_OFF_CODE || entitled(b) > 0) // only for people who have some
+    .filter((b) => !b.leaveType.madeByApp || entitled(b) > 0) // comp off: only while there is some
     .map((b) => ({
       id: b.id,
       leaveTypeId: b.leaveTypeId,

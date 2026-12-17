@@ -1,105 +1,50 @@
 "use server"
 
-import { unscopedPrisma } from "@/lib/prisma"
-import { requireActor } from "@/lib/access"
-import { revalidatePath } from "next/cache"
-import { getOrgSettings } from "@/lib/settings"
-import { orgWeekStart } from "@/lib/dates"
-import { lockTimesheet } from "@/server/timesheet-lock"
+import { z } from "zod"
+import { run, valid, type RunResult } from "@/server/run"
+import { decideTimesheet, saveDayNote, saveEntry, submitDay } from "@/server/timesheets"
 
-export type TimesheetRow = { project: string; hours: number[] } // 7 numbers, Monday to Sunday
-export type TimesheetResult = { ok: boolean; message?: string }
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date").refine((v) => new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v), "Enter a valid date")
+const id = z.string().min(1).max(100)
+const seenVersion = z.string("Reload the page and check this timesheet again").min(1, "Reload the page and check this timesheet again").max(40)
+const note = z.string().trim().max(500, "Use up to 500 characters")
+const entry = z.object({
+  client: z.string().trim().max(80, "The client can be up to 80 characters"),
+  project: z.string().trim().max(80, "The project can be up to 80 characters"),
+  task: z.string().trim().max(120, "The task can be up to 120 characters"),
+  billable: z.boolean(),
+  isBreak: z.boolean(),
+  from: z.string().max(5),
+  to: z.string().max(5),
+})
 
-const DAY = 86400000
-const MAX_ROWS = 20
-const DAYS = 7
-
-// A week is identified by its Monday, written YYYY-MM-DD
-function parseMonday(s: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null
-  const d = new Date(`${s}T00:00:00Z`)
-  if (isNaN(d.getTime()) || d.getUTCDay() !== 1) return null
-  return d
+/** Adds an entry to a day, or changes the one with `entryId`. */
+export async function saveTimesheetEntry(orgSlug: string, date: string, input: unknown, entryId?: string): Promise<RunResult> {
+  return run(orgSlug, "timesheet", async (actor) => {
+    await saveEntry(actor, valid(day, date), valid(entry, input), valid(id.optional(), entryId))
+    return "Saved"
+  })
 }
 
-export async function saveTimesheet(
-  orgSlug: string,
-  weekStart: string,
-  rows: TimesheetRow[],
-  submit: boolean
-): Promise<TimesheetResult> {
-  try {
-    const actor = await requireActor(orgSlug)
-    if (!actor.employeeId) return { ok: false, message: "You do not have an employee record" }
+export async function saveTimesheetDraft(orgSlug: string, date: string, text: string): Promise<RunResult> {
+  return run(orgSlug, "timesheet", async (actor) => {
+    await saveDayNote(actor, valid(day, date), valid(note, text))
+    return "Draft saved"
+  })
+}
 
-    const monday = parseMonday(weekStart)
-    if (!monday) return { ok: false, message: "Invalid week" }
+export async function submitTimesheet(orgSlug: string, date: string, text: string): Promise<RunResult> {
+  return run(orgSlug, "timesheet", async (actor) => {
+    await submitDay(actor, valid(day, date), valid(note, text))
+    return "Submitted for approval"
+  })
+}
 
-    const { timezone } = await getOrgSettings(actor.orgId)
-    const thisMonday = orgWeekStart(timezone).getTime()
-    if (monday.getTime() > thisMonday + 7 * DAY) return { ok: false, message: "That week is too far ahead" }
-    if (monday.getTime() < thisMonday - 12 * 7 * DAY) return { ok: false, message: "That week is too old to edit" }
-
-    if (!Array.isArray(rows) || rows.length > MAX_ROWS) return { ok: false, message: "Too many rows" }
-
-    const clean: { project: string; hours: number[] }[] = []
-    const dayTotals = new Array<number>(DAYS).fill(0)
-    for (const r of rows) {
-      const project = String(r?.project ?? "").trim().slice(0, 80)
-      const hours = Array.isArray(r?.hours) ? r.hours.slice(0, DAYS) : []
-      // A missing day counts as 0, so timesheets saved with 5 days still work
-      const nums = Array.from({ length: DAYS }, (_, i) => {
-        const v = Number(hours[i] ?? 0)
-        return Number.isFinite(v) ? Math.round(Math.min(Math.max(v, 0), 24) * 4) / 4 : 0
-      })
-      const total = nums.reduce((a, b) => a + b, 0)
-      if (!project && total === 0) continue // empty row
-      if (!project) return { ok: false, message: "Every row with hours needs a project or task name" }
-      nums.forEach((v, i) => (dayTotals[i] += v))
-      clean.push({ project, hours: nums })
-    }
-
-    if (dayTotals.some((t) => t > 24)) return { ok: false, message: "A day cannot have more than 24 hours" }
-    const grand = dayTotals.reduce((a, b) => a + b, 0)
-    if (submit && grand === 0) return { ok: false, message: "Enter some hours before submitting" }
-
-    const employeeId = actor.employeeId
-    const orgId = actor.orgId
-
-    await unscopedPrisma.$transaction(async (tx) => {
-      const sheet = await lockTimesheet(tx, orgId, employeeId, monday)
-      if (sheet.status !== "draft") throw new Error("LOCKED")
-
-      await tx.timesheet.update({
-        where: { id: sheet.id },
-        // A sheet sent back and submitted again waits afresh, so it can remind again
-        data: { status: submit ? "submitted" : "draft", totalHours: grand, ...(submit ? { remindedAt: null } : {}) },
-      })
-
-      await tx.timesheetEntry.deleteMany({ where: { timesheetId: sheet.id, orgId } })
-
-      const entries = clean.flatMap((r) =>
-        r.hours
-          .map((h, i) => ({ h, i }))
-          .filter((x) => x.h > 0)
-          .map((x) => ({
-            orgId,
-            timesheetId: sheet.id,
-            date: new Date(monday.getTime() + x.i * DAY),
-            project: r.project,
-            hours: x.h,
-          }))
-      )
-      if (entries.length > 0) await tx.timesheetEntry.createMany({ data: entries })
-    })
-
-    revalidatePath(`/${orgSlug}/timesheets`)
-    revalidatePath(`/${orgSlug}/people`, "layout")
-    return { ok: true }
-  } catch (e) {
-    if (e instanceof Error && e.message === "LOCKED")
-      return { ok: false, message: "This week is already submitted and can no longer be edited" }
-    console.error("[timesheets]", e) // the real error stays in the server log
-    return { ok: false, message: "Could not save the timesheet. Try again." }
-  }
+/** Approves or sends back. `seen` is the version on the approver's screen. */
+export async function reviewTimesheet(orgSlug: string, timesheetId: string, approve: boolean, comment: string, seen: string): Promise<RunResult> {
+  return run(orgSlug, "timesheet", async (actor) => {
+    const yes = valid(z.boolean(), approve)
+    await decideTimesheet(actor, valid(id, timesheetId), yes, valid(note, comment), valid(seenVersion, seen))
+    return yes ? "Timesheet approved" : "Timesheet sent back to the employee"
+  })
 }

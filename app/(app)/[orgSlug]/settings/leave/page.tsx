@@ -15,7 +15,7 @@ export default async function LeavePolicyPage({ params }: { params: Promise<{ or
   const year = orgYear(timezone)
 
   const [types, pending, balances] = await Promise.all([
-    unscopedPrisma.leaveType.findMany({ where: { orgId: actor.orgId }, orderBy: { name: "asc" } }),
+    unscopedPrisma.leaveType.findMany({ where: { orgId: actor.orgId, madeByApp: false }, orderBy: { name: "asc" } }),
     unscopedPrisma.leaveRequest.groupBy({
       by: ["leaveTypeId"],
       where: { orgId: actor.orgId, status: "PENDING" },

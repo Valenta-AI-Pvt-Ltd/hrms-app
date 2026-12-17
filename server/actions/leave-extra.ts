@@ -77,8 +77,7 @@ export async function requestWfh(orgSlug: string, input: z.input<typeof wfh>): P
 }
 export async function withdrawWfh(orgSlug: string, requestId: string): Promise<RunResult> {
   return run(orgSlug, "wfh", async (actor) => {
-    await cancelWfh(actor, valid(id, requestId))
-    return "Request cancelled"
+    return (await cancelWfh(actor, valid(id, requestId))) === "all" ? "Request cancelled" : "The days from today are cancelled"
   })
 }
 /** reject: the reason, or null to approve. */

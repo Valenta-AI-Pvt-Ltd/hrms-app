@@ -67,8 +67,8 @@ export function MyWfh({ rows, today, orgSlug }: { rows: MyWfhRow[]; today: strin
                 <div className="flex items-center gap-2">
                   <StatusChip status={r.status} />
                   {r.canCancel && (
-                    <button type="button" disabled={pending} onClick={() => run(() => withdrawWfh(orgSlug, r.id))} aria-label={`Cancel request for ${r.when}`} className="h-8 rounded-lg border border-gray-300 px-3 text-[13px] font-semibold text-ink hover:bg-page disabled:opacity-60">
-                      Cancel request
+                    <button type="button" disabled={pending} onClick={() => run(() => withdrawWfh(orgSlug, r.id))} aria-label={`Cancel ${r.running ? "the days left of" : "request for"} ${r.when}`} className="h-8 rounded-lg border border-gray-300 px-3 text-[13px] font-semibold text-ink hover:bg-page disabled:opacity-60">
+                      {r.running ? "Cancel days left" : "Cancel request"}
                     </button>
                   )}
                 </div>

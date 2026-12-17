@@ -4,8 +4,8 @@ import type { LeaveStatus, Prisma, Role } from "@prisma/client"
 import type { Actor } from "@/lib/access"
 import { daysWaiting, isHrApprover } from "@/lib/approval-routing"
 import { SHORT_DATE } from "@/lib/display"
-import { entitled } from "@/lib/leave-math"
 import { onLeaveTodayWhere } from "@/lib/leave-today"
+import { leftAfterPending } from "@/lib/load-credits"
 import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
 import { approvalsFor, isOverdue } from "@/server/approvals"
@@ -124,19 +124,17 @@ export async function waitingRequests(actor: Actor, today: Date, now = new Date(
     include: requestInclude,
     orderBy: { createdAt: "asc" },
   })
-  const [clashes, balances, toRow] = await Promise.all([
+  const [clashes, leftAfter, toRow] = await Promise.all([
     clashMap(actor.orgId, today, rows),
-    unscopedPrisma.leaveBalance.findMany({ where: { orgId: actor.orgId, employeeId: { in: rows.map((r) => r.employeeId) } } }),
+    leftAfterPending(unscopedPrisma, actor.orgId, rows),
     base(),
   ])
   return rows.map((l) => {
-    const b = balances.find((x) => x.employeeId === l.employeeId && x.leaveTypeId === l.leaveTypeId && x.year === l.fromDate.getUTCFullYear())
-    const left = b ? entitled(b) - b.used - l.days : null
     const item = list.find((p) => p.id === l.id)
     const late = !!item && isOverdue(routing, item, now)
     const clash = clashes.get(l.id)
     const notes = [
-      left !== null && left < 0 && "Not enough balance",
+      (leftAfter.get(l.id) ?? 0) < 0 && "Not enough balance",
       clash && `Same days as ${clash}`,
       late && `Waiting ${daysWaiting(l.createdAt, now)} days`,
     ].filter(Boolean)

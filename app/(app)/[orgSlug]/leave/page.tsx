@@ -4,7 +4,6 @@ import { requireActor, type Actor } from "@/lib/access"
 import { ExtraDays } from "@/components/leave/extra-days"
 import { LeaveDashboard } from "@/components/leave/leave-dashboard"
 import { isoDay, orgToday } from "@/lib/dates"
-import { COMP_OFF_CODE } from "@/lib/leave-credits"
 import { entitled } from "@/lib/leave-math"
 import { myCredits } from "@/server/leave-credits"
 import { getOrgSettings } from "@/lib/settings"
@@ -82,8 +81,8 @@ export default async function LeavePage({
   ])
 
   // Comp off shows only to people who have some
-  const balances = allBalances.filter((b) => b.leaveType.code !== COMP_OFF_CODE || entitled(b) > 0)
-  const leaveTypes = types.filter((t) => t.code !== COMP_OFF_CODE || balances.some((b) => b.leaveTypeId === t.id))
+  const balances = allBalances.filter((b) => !b.leaveType.madeByApp || entitled(b) > 0)
+  const leaveTypes = types.filter((t) => !t.madeByApp || balances.some((b) => b.leaveTypeId === t.id))
 
   const leaveBalances = balances.sort(
     (a, b) => Number(b.leaveType.isActive) - Number(a.leaveType.isActive) || a.leaveType.name.localeCompare(b.leaveType.name)

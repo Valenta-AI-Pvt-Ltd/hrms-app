@@ -137,7 +137,7 @@ export async function myCredits(actor: Actor): Promise<CreditRow[]> {
 export async function grantOptions(actor: Actor) {
   const [people, types] = await Promise.all([
     unscopedPrisma.employee.findMany({ where: { ...covered(actor), id: { not: actor.employeeId ?? "none" } }, select: person, orderBy: [{ firstName: "asc" }, { lastName: "asc" }], take: 1000 }),
-    unscopedPrisma.leaveType.findMany({ where: { orgId: actor.orgId, isActive: true, code: { not: COMP_OFF_CODE } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    unscopedPrisma.leaveType.findMany({ where: { orgId: actor.orgId, isActive: true, madeByApp: false }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
   ])
   return { people: people.map((p) => ({ id: p.id, name: `${toPerson(p).name} (${p.employeeCode})` })), types }
 }
@@ -156,7 +156,7 @@ export async function grantLeave(actor: Actor, g: { employeeId: string; leaveTyp
   const type = await unscopedPrisma.$transaction(async (tx) => {
     const [emp, type] = await Promise.all([
       tx.employee.findFirst({ where: { ...covered(actor), id: g.employeeId }, select: { id: true } }),
-      tx.leaveType.findFirst({ where: { id: g.leaveTypeId, orgId, isActive: true }, select: { id: true, name: true } }),
+      tx.leaveType.findFirst({ where: { id: g.leaveTypeId, orgId, isActive: true, madeByApp: false }, select: { id: true, name: true } }),
     ])
     if (!emp) throw new UserError(isHrApprover(actor.role) ? "Choose a person from the list" : "You can grant leave only to people who report to you")
     if (!type) throw new UserError("Choose a leave type from the list")
@@ -188,15 +188,17 @@ export async function cancelCompOff(actor: Actor, id: string) {
   if (!count) throw new UserError("This request was already handled. Reload the page.")
 }
 
-// The leave type for comp off: HR's own one when it has that name, or a new one without yearly days
+// The leave type for comp off: HR's own one when it has that name or code, or one the app makes without
+// yearly days. HR's own one may carry days forward: only its yearly days are carried, never open comp off.
 async function compOffType(tx: Tx, orgId: string) {
   const found = await tx.leaveType.findFirst({
-    where: { orgId, OR: [{ code: COMP_OFF_CODE }, { name: { equals: "comp off", mode: "insensitive" } }] },
+    where: { orgId, OR: [{ madeByApp: true }, { code: COMP_OFF_CODE }, { name: { equals: "comp off", mode: "insensitive" } }] },
+    orderBy: { madeByApp: "desc" },
     select: { id: true, isActive: true },
   })
   if (found && !found.isActive) throw new UserError("The Comp off leave type is archived. Ask HR to restore it in Settings.")
   if (found) return found.id
-  await tx.leaveType.createMany({ data: [{ orgId, code: COMP_OFF_CODE, name: "Comp off", description: "Days off for working on a weekend or holiday", daysAllowed: 0 }], skipDuplicates: true })
+  await tx.leaveType.createMany({ data: [{ orgId, code: COMP_OFF_CODE, name: "Comp off", description: "Days off for working on a weekend or holiday", daysAllowed: 0, madeByApp: true }], skipDuplicates: true })
   return (await tx.leaveType.findUniqueOrThrow({ where: { orgId_code: { orgId, code: COMP_OFF_CODE } }, select: { id: true } })).id
 }
 

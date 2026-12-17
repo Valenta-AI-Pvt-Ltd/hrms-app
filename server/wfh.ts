@@ -7,9 +7,11 @@ import { UserError } from "@/lib/employee-edit"
 import { employeeContext, workingDays } from "@/lib/holidays"
 import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
+import { withRetry } from "@/lib/retry"
 import { getOrgSettings } from "@/lib/settings"
 import { canAct, loadRouting } from "@/server/approvals"
 import { leaveApprovals, person, toPerson, type RequestRow } from "@/server/leave-team"
+import { lockPerson } from "@/server/leave-settle"
 import { me } from "@/server/run"
 
 const MOST = 50
@@ -62,7 +64,7 @@ export async function wfhTeamRows(actor: Actor, state: "waiting" | "approved" | 
   })
 }
 
-export type MyWfhRow = { id: string; when: string; days: string; reason: string; status: string; answer: string | null; canCancel: boolean }
+export type MyWfhRow = { id: string; when: string; days: string; reason: string; status: string; answer: string | null; canCancel: boolean; running: boolean }
 
 export async function myWfh(actor: Actor): Promise<MyWfhRow[]> {
   if (!actor.employeeId) return []
@@ -78,7 +80,8 @@ export async function myWfh(actor: Actor): Promise<MyWfhRow[]> {
     reason: r.reason,
     status: r.status,
     answer: r.note,
-    canCancel: r.status === "PENDING" || (r.status === "APPROVED" && r.fromDate > today),
+    canCancel: r.status === "PENDING" || (r.status === "APPROVED" && r.toDate >= today),
+    running: r.status === "APPROVED" && r.fromDate < today && r.toDate >= today,
   }))
 }
 
@@ -93,23 +96,32 @@ export async function askWfh(actor: Actor, w: { from: Date; to: Date; reason: st
   const days = workingDays(await employeeContext(orgId, employeeId, w.from, w.to), w.from, w.to)
   if (!days) throw new UserError("The selected dates have no working days")
   const overlap = { orgId, employeeId, fromDate: { lte: w.to }, toDate: { gte: w.from }, status: { in: [...OPEN] } }
-  await unscopedPrisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT "id" FROM "employees" WHERE "id" = ${employeeId} FOR NO KEY UPDATE` // one request at a time per person
+  // Serializable like applyLeave, so the same days cannot be asked for twice, as leave or as work from home
+  await withRetry(() => unscopedPrisma.$transaction(async (tx) => {
     if (await tx.wfhRequest.count({ where: overlap })) throw new UserError("You already asked to work from home on some of these days")
     if (await tx.leaveRequest.count({ where: overlap })) throw new UserError("You have leave on some of these days")
     await tx.wfhRequest.create({ data: { orgId, employeeId, fromDate: w.from, toDate: w.to, days, reason: w.reason } })
-  })
+  }, { isolationLevel: "Serializable" }))
   return days
 }
 
-/** Takes back a request that waits, or approved days that have not started. */
-export async function cancelWfh(actor: Actor, id: string) {
+/**
+ * Takes back a request that waits, or approved days. Days that have passed stay: an approved request
+ * that already runs ends yesterday, so someone who falls ill can ask for leave from today.
+ */
+export async function cancelWfh(actor: Actor, id: string): Promise<"all" | "rest"> {
+  const { orgId } = actor
   const today = await todayOf(actor)
-  const { count } = await unscopedPrisma.wfhRequest.updateMany({
-    where: { id, orgId: actor.orgId, employeeId: me(actor), OR: [{ status: "PENDING" }, { status: "APPROVED", fromDate: { gt: today } }] },
-    data: { status: "CANCELLED" },
+  return unscopedPrisma.$transaction(async (tx) => {
+    const own = { id, orgId, employeeId: me(actor), OR: [{ status: "PENDING" as const }, { status: "APPROVED" as const, toDate: { gte: today } }] }
+    await lockPerson(tx, own.employeeId)
+    const r = await tx.wfhRequest.findFirst({ where: own })
+    if (!r) throw new UserError("This request can no longer be cancelled. Reload the page.")
+    const end = new Date(today.getTime() - DAY_MS)
+    const kept = r.status === "APPROVED" && r.fromDate < today ? workingDays(await employeeContext(orgId, r.employeeId, r.fromDate, end), r.fromDate, end) : 0
+    await tx.wfhRequest.update({ where: { id }, data: kept ? { toDate: end, days: kept } : { status: "CANCELLED" } })
+    return kept ? "rest" : "all"
   })
-  if (!count) throw new UserError("This request can no longer be cancelled. Reload the page.")
 }
 
 export async function decideWfh(actor: Actor, id: string, reject: string | null) {
@@ -117,6 +129,9 @@ export async function decideWfh(actor: Actor, id: string, reject: string | null)
     const r = await tx.wfhRequest.findFirst({ where: { id, orgId: actor.orgId, status: "PENDING" } })
     if (!r) throw new UserError("This request was already handled. Reload the page.")
     if (!canAct(await loadRouting(tx, actor.orgId), actor, "leave", r.employeeId)) throw new UserError("This request is not waiting for you")
+    await lockPerson(tx, r.employeeId)
+    if (reject === null && (await tx.leaveRequest.count({ where: { orgId: actor.orgId, employeeId: r.employeeId, status: { in: ["APPROVED", "AUTO_APPROVED"] }, fromDate: { lte: r.toDate }, toDate: { gte: r.fromDate } } })))
+      throw new UserError("Leave is already approved on some of these days. Reject this request.")
     const { count } = await tx.wfhRequest.updateMany({
       where: { id, status: "PENDING" },
       data: { status: reject === null ? "APPROVED" : "REJECTED", note: reject, approverId: actor.employeeId, decidedAt: new Date() },

@@ -4,9 +4,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { PrismaClient, type Role } from "@prisma/client"
 import type { Actor } from "@/lib/access"
 import { orgToday } from "@/lib/dates"
+import { leftAfterPending } from "@/lib/load-credits"
 import { balancesFor } from "@/lib/leave-balances"
 import { compOffRows, grantOptions, grantRows, myCredits, waitingCompOff } from "@/server/leave-credits"
-import { reportees } from "@/server/leave-team"
+import { reportees, waitingRequests } from "@/server/leave-team"
 import { myWfh, waitingWfh, wfhTeamRows } from "@/server/wfh"
 
 const url = process.env.TEST_DATABASE_URL
@@ -140,6 +141,8 @@ describe.skipIf(!enabled)("extra leave days and work from home", () => {
     const type = await db.leaveType.findFirstOrThrow({ where: { orgId: orgs[0].id, code: "COMPOFF" } })
     expect((await balance("emp", type.id))!.creditLeft).toBe(1)
     expect(await balance("far", type.id)).toBeUndefined() // not shown to people without comp off
+    expect(await db.leaveBalance.count({ where: { leaveTypeId: type.id } })).toBe(1) // and no empty row for them
+    expect(type.madeByApp).toBe(true)
     expect((await myCredits(people.emp))[0]).toMatchObject({ status: "APPROVED", left: 1, type: "Comp off" })
     expect(await told("emp")).toEqual(["Comp off approved"])
 
@@ -177,5 +180,195 @@ describe.skipIf(!enabled)("extra leave days and work from home", () => {
     await db.wfhRequest.create({ data: { orgId: orgs[0].id, employeeId: people.emp.employeeId, fromDate: today, toDate: today, days: 1, reason: "x", status: "APPROVED" } })
     const status = (await reportees(people.mgr, today))[0].status
     expect(status).toBe([0, 6].includes(today.getUTCDay()) ? "off" : "wfh")
+  })
+
+  // A Friday in the future whose next Wednesday is in the same year
+  const friday = (() => {
+    let d = day(1)
+    while (d.getUTCDay() !== 5 || new Date(d.getTime() + 5 * DAY).getUTCFullYear() !== d.getUTCFullYear()) d = new Date(d.getTime() + DAY)
+    return d
+  })()
+  const from = (d: Date, n: number) => new Date(d.getTime() + n * DAY)
+  const year = friday.getUTCFullYear()
+  const credit = (days: number, validUntil: Date, more: object = {}) =>
+    db.leaveCredit.create({ data: { orgId: orgs[0].id, employeeId: people.emp.employeeId, kind: "GRANT", leaveTypeId: annual, days, startsOn: day(-5), validUntil, reason: "x", status: "APPROVED", ...more } })
+  const stored = (y = year) => db.leaveBalance.findFirstOrThrow({ where: { employeeId: people.emp.employeeId, leaveTypeId: annual, year: y } }) // as saved, nothing worked out again
+  const normal = async (days: number) => {
+    await balance("emp", annual, year)
+    await db.leaveBalance.updateMany({ where: { employeeId: people.emp.employeeId, leaveTypeId: annual, year }, data: { adjusted: days - 2, carried: 0 } })
+  }
+  const apply = async (a: Date, b = a) => (await import("@/server/actions/leave")).applyLeave({ leaveTypeId: annual, fromDate: iso(a), toDate: iso(b), orgSlug: as("emp") })
+  const latest = () => db.leaveRequest.findFirstOrThrow({ where: { employeeId: people.emp.employeeId }, orderBy: { createdAt: "desc" } })
+
+  it("granted days pay only for the leave days they are valid on", async () => {
+    await credit(3, friday)
+    await normal(0)
+    const no = await apply(friday, from(friday, 5)) // Friday to Wednesday: 4 working days, the grant covers one
+    expect(no).toMatchObject({ ok: false, message: "Insufficient balance. Available: 1 days. 2 extra days cannot be used on these dates" })
+    await normal(3)
+    expect(await apply(friday, from(friday, 5))).toMatchObject({ ok: true, days: 4 })
+    expect(await stored()).toMatchObject({ creditUsed: 1, creditLeft: 2, pending: 4 })
+  })
+
+  it("leave that starts before the grant can use it for its later days", async () => {
+    await credit(2, from(friday, 30), { startsOn: from(friday, 3) })
+    await normal(1)
+    expect(await apply(friday, from(friday, 4))).toMatchObject({ ok: true, days: 3 })
+    expect(await stored()).toMatchObject({ creditUsed: 2, creditLeft: 0 })
+  })
+
+  it("does not take extra days that leave in another year needs", async () => {
+    const next = new Date(Date.UTC(today.getUTCFullYear() + 1, 0, 11))
+    while ([0, 6].includes(next.getUTCDay())) next.setUTCDate(next.getUTCDate() + 1)
+    const now = find(1, 1, false)
+    if (now.getUTCFullYear() !== today.getUTCFullYear()) return // the last days of the year
+    await credit(1, from(next, 10))
+    for (const y of [today.getUTCFullYear(), next.getUTCFullYear()]) {
+      await balance("emp", annual, y)
+      await db.leaveBalance.updateMany({ where: { employeeId: people.emp.employeeId, leaveTypeId: annual, year: y }, data: { adjusted: -2, carried: 0 } })
+    }
+    expect((await apply(next)).ok).toBe(true)
+    expect((await apply(now)).message).toContain(`Your leave in ${next.getUTCFullYear()} needs the extra days`)
+  })
+
+  it("warns approvers about every request that waits, and not with days that are not valid", async () => {
+    await normal(5)
+    const ask = (n: number) => db.leaveRequest.create({ data: { orgId: orgs[0].id, employeeId: people.emp.employeeId, leaveTypeId: annual, fromDate: from(friday, n), toDate: from(friday, n + 2), days: 3 } })
+    await db.leaveBalance.updateMany({ where: { employeeId: people.emp.employeeId, year }, data: { pending: 3 } })
+    const one = await ask(-4)
+    expect((await waitingRequests(people.mgr, today))[0].note ?? "").not.toContain("Not enough")
+    await ask(3)
+    await db.leaveBalance.updateMany({ where: { employeeId: people.emp.employeeId, year }, data: { pending: 6 } })
+    expect((await waitingRequests(people.mgr, today)).map((r) => r.note?.includes("Not enough balance"))).toEqual([true, true])
+    await credit(5, day(-30), { startsOn: day(-60) }) // expired
+    await db.leaveBalance.updateMany({ where: { employeeId: people.emp.employeeId, year }, data: { creditLeft: 5 } }) // still saved
+    expect((await leftAfterPending(db, orgs[0].id, [one])).get(one.id)).toBe(-1)
+    const { getApprovalRows } = await import("@/server/employees-people")
+    as("mgr")
+    expect((await getApprovalRows(orgs[0].slug, people.mgr)).filter((r) => r.kind === "Leave").map((r) => [r.safe, r.checkLabel])).toEqual([[false, "Not enough balance"], [false, "Not enough balance"]])
+    await credit(5, from(friday, 5)) // valid now
+    expect((await leftAfterPending(db, orgs[0].id, [one])).get(one.id)).toBe(4)
+  })
+
+  it("keeps the saved grant figures right after every decision", async () => {
+    const { cancelLeave, rejectLeave, approveLeave } = await import("@/server/actions/leave")
+    const { approveItem } = await import("@/server/actions/dashboard")
+    await credit(2, from(friday, 5))
+    await normal(0)
+    const ask = async () => {
+      expect((await apply(friday, from(friday, 3))).ok).toBe(true)
+      expect(await stored()).toMatchObject({ creditUsed: 2, creditLeft: 0, pending: 2 })
+      return (await latest()).id
+    }
+    let id = await ask()
+    expect((await cancelLeave({ requestId: id, orgSlug: as("emp") })).ok).toBe(true)
+    expect(await stored()).toMatchObject({ creditUsed: 0, creditLeft: 2, pending: 0 })
+    id = await ask()
+    expect((await rejectLeave({ requestId: id, reason: "Busy", orgSlug: as("mgr") })).ok).toBe(true)
+    expect(await stored()).toMatchObject({ creditUsed: 0, creditLeft: 2, pending: 0 })
+    for (const approve of [(r: string) => approveLeave({ requestId: r, orgSlug: as("mgr") }), (r: string) => approveItem({ kind: "Leave", id: r }, as("mgr"))]) {
+      id = await ask()
+      await db.leaveBalance.updateMany({ where: { employeeId: people.emp.employeeId, year }, data: { creditUsed: 0, creditLeft: 9 } }) // wrong on purpose
+      expect((await approve(id)).ok).toBe(true)
+      expect(await stored()).toMatchObject({ creditUsed: 2, creditLeft: 0, pending: 0, used: 2 })
+      await db.leaveRequest.delete({ where: { id } })
+      await db.leaveBalance.updateMany({ where: { employeeId: people.emp.employeeId, year }, data: { used: 0 } })
+    }
+  })
+
+  it("a new allowance uses up-to-date grant figures", async () => {
+    await credit(2, from(friday, 5))
+    await normal(0)
+    expect((await apply(friday, from(friday, 3))).ok).toBe(true)
+    await db.leaveBalance.updateMany({ where: { employeeId: people.emp.employeeId, year }, data: { creditUsed: 0 } }) // wrong on purpose
+    const { updateLeaveType } = await import("@/server/actions/leave-types")
+    const input = { name: "Annual leave", code: "AL", daysAllowed: 4, isPaid: true, carryForward: true, maxCarry: null }
+    expect(await updateLeaveType(as("hr"), annual, input, true)).toMatchObject({ ok: true, skipped: [] })
+    expect(await stored()).toMatchObject({ allocated: 4, creditUsed: 2 })
+    expect((await updateLeaveType(as("hr"), annual, { ...input, daysAllowed: 2 }, true)).ok).toBe(true)
+  })
+
+  it("the app's comp off type cannot be changed in Settings, and HR's own one is used when there is one", async () => {
+    const { createLeaveType, updateLeaveType, setLeaveTypeActive } = await import("@/server/actions/leave-types")
+    const { answerCompOff } = await act()
+    const approve = async () => {
+      const r = await db.leaveCredit.create({ data: { orgId: orgs[0].id, employeeId: people.emp.employeeId, kind: "COMP_OFF", days: 1, startsOn: find(-1, -1, true), validUntil: day(20), reason: "x" } })
+      expect((await answerCompOff(as("mgr"), r.id, null)).ok).toBe(true)
+      return (await db.leaveCredit.findUniqueOrThrow({ where: { id: r.id } })).leaveTypeId!
+    }
+    const app = await approve()
+    const input = { name: "Comp off", code: "COMPOFF", daysAllowed: 0, isPaid: true, carryForward: true, maxCarry: null }
+    expect(await createLeaveType(as("hr"), input)).toMatchObject({ ok: false, message: expect.stringContaining("already uses the code") })
+    expect((await updateLeaveType(as("hr"), app, { ...input, daysAllowed: 5 }, true)).ok).toBe(false)
+    expect((await setLeaveTypeActive(as("hr"), app, false)).ok).toBe(false)
+    expect((await grantOptions(people.hr)).types.map((t) => t.id)).not.toContain(app)
+
+    await db.leaveCredit.deleteMany(inOrgs())
+    await db.leaveBalance.deleteMany(inOrgs())
+    await db.leaveType.delete({ where: { id: app } })
+    const own = await db.leaveType.create({ data: { orgId: orgs[0].id, name: "Comp Off", code: "CO", daysAllowed: 0, carryForward: true } })
+    expect(await approve()).toBe(own.id)
+    expect((await balance("emp", own.id))!.creditLeft).toBe(1)
+    // It carries days forward, but never open comp off
+    expect(await balance("emp", own.id, today.getUTCFullYear() + 1)).toMatchObject({ carried: 0 })
+    await db.leaveCredit.deleteMany(inOrgs())
+    await db.leaveBalance.deleteMany(inOrgs())
+    await db.leaveType.delete({ where: { id: own.id } })
+  })
+
+  it("leave and work from home never cover the same day", async () => {
+    const { requestWfh, answerWfh, withdrawWfh } = await act()
+    const { approveLeave } = await import("@/server/actions/leave")
+    const { approveItem } = await import("@/server/actions/dashboard")
+    await normal(5)
+    const home = (a: Date, b = a) => requestWfh(as("emp"), { from: iso(a), to: iso(b), reason: "Plumber" })
+    const clear = async () => {
+      await db.wfhRequest.deleteMany(inOrgs())
+      await db.leaveRequest.deleteMany(inOrgs())
+    }
+    expect((await home(friday, from(friday, 3))).ok).toBe(true)
+    expect((await apply(from(friday, 3))).message).toMatch(/asked to work from home/)
+    const w = await db.wfhRequest.findFirstOrThrow({ where: { employeeId: people.emp.employeeId } })
+    expect((await withdrawWfh(as("emp"), w.id)).ok).toBe(true)
+    expect((await apply(from(friday, 3))).ok).toBe(true)
+    await clear()
+
+    // Asked at the same moment: only one of them
+    for (let i = 0; i < 5; i++) {
+      as("emp")
+      const both = await Promise.all([home(friday), apply(friday)])
+      expect(both.filter((r) => r.ok).length).toBeLessThanOrEqual(1)
+      expect((await db.wfhRequest.count(inOrgs())) + (await db.leaveRequest.count(inOrgs()))).toBe(1)
+      await clear()
+    }
+
+    // Both already waiting, from before this rule: the first one approved wins
+    const pair = async () => {
+      await clear()
+      const own = { orgId: orgs[0].id, employeeId: people.emp.employeeId, fromDate: friday, toDate: friday, days: 1 }
+      return { w: (await db.wfhRequest.create({ data: { ...own, reason: "x" } })).id, l: (await db.leaveRequest.create({ data: { ...own, leaveTypeId: annual } })).id }
+    }
+    let p = await pair()
+    expect((await answerWfh(as("mgr"), p.w, null)).ok).toBe(true)
+    expect((await approveLeave({ requestId: p.l, orgSlug: as("mgr") })).message).toMatch(/Work from home is already approved/)
+    expect((await approveItem({ kind: "Leave", id: p.l }, as("mgr"))).message).toMatch(/Work from home is already approved/)
+    p = await pair()
+    expect((await approveLeave({ requestId: p.l, orgSlug: as("mgr") })).ok).toBe(true)
+    expect((await answerWfh(as("mgr"), p.w, null)).message).toMatch(/Leave is already approved/)
+    expect((await answerWfh(as("mgr"), p.w, "On leave")).ok).toBe(true)
+    p = await pair()
+    as("mgr")
+    const [a, b] = await Promise.all([approveLeave({ requestId: p.l, orgSlug: people.mgr.orgSlug }), answerWfh(people.mgr.orgSlug, p.w, null)])
+    expect([a.ok, b.ok].filter(Boolean).length).toBe(1)
+  })
+
+  it("work from home that already runs can be ended from today", async () => {
+    const { withdrawWfh } = await act()
+    const first = find(-1, -1, false)
+    const r = await db.wfhRequest.create({ data: { orgId: orgs[0].id, employeeId: people.emp.employeeId, fromDate: first, toDate: day(3), days: 4, reason: "x", status: "APPROVED" } })
+    expect((await myWfh(people.emp))[0]).toMatchObject({ canCancel: true, running: true })
+    expect(await withdrawWfh(as("emp"), r.id)).toEqual({ ok: true, message: "The days from today are cancelled" })
+    expect(await db.wfhRequest.findUniqueOrThrow({ where: { id: r.id } })).toMatchObject({ status: "APPROVED", toDate: day(-1), days: 1 })
+    expect((await withdrawWfh(as("emp"), r.id)).ok).toBe(false)
   })
 })

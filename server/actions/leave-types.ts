@@ -9,7 +9,8 @@ import { audit, AUDIT_ACTIONS } from "@/lib/audit"
 import { changedFields, pickFields } from "@/lib/audit-values"
 import { getOrgSettings } from "@/lib/settings"
 import { orgYear } from "@/lib/dates"
-import { ensureBalances } from "@/lib/leave-balances"
+import { ensureBalances, syncCredits } from "@/lib/leave-balances"
+import { COMP_OFF_CODE } from "@/lib/leave-credits"
 import { available, availableToKeep, canApplyAllowance } from "@/lib/leave-math"
 
 // Leave policy is a settings change; balance adjustments are day-to-day HR work
@@ -102,6 +103,12 @@ async function locked<T>(actor: Actor, roles: Role[], fn: (tx: Tx) => Promise<T>
   }
 }
 
+// The app's own comp off type is not in Settings, so its code needs its own message
+async function codeIsFree(tx: Tx, orgId: string, code: string) {
+  if (code === COMP_OFF_CODE && (await tx.leaveType.count({ where: { orgId, code, madeByApp: true } })))
+    throw new UserError(`The app already uses the code ${code} for comp off. Choose another code.`)
+}
+
 const POLICY_FIELDS = ["name", "code", "description", "daysAllowed", "isPaid", "carryForward", "maxCarry", "color", "isActive"] as const
 
 function policyFields(t: { [K in (typeof POLICY_FIELDS)[number]]: string | number | boolean | null }) {
@@ -119,6 +126,7 @@ export async function createLeaveType(orgSlug: string, input: LeaveTypeInput): P
     const actor = await requireActor(orgSlug, POLICY_ROLES)
     const data = parse(typeInput, input)
     await locked(actor, POLICY_ROLES, async (tx) => {
+      await codeIsFree(tx, actor.orgId, data.code)
       const created = await tx.leaveType.create({ data: { ...data, orgId: actor.orgId } })
       await audit(tx, actor, {
         action: AUDIT_ACTIONS.leaveTypeCreated,
@@ -156,8 +164,9 @@ export async function updateLeaveType(
     const year = orgYear(timezone)
 
     const outcome = await locked(actor, POLICY_ROLES, async (tx) => {
-      const before = await tx.leaveType.findFirst({ where: { id: typeId, orgId: actor.orgId } })
+      const before = await tx.leaveType.findFirst({ where: { id: typeId, orgId: actor.orgId, madeByApp: false } })
       if (!before) throw new UserError("Leave type not found")
+      await codeIsFree(tx, actor.orgId, data.code)
 
       const after = await tx.leaveType.update({ where: { id: before.id }, data })
       const delta = after.daysAllowed - before.daysAllowed
@@ -165,6 +174,9 @@ export async function updateLeaveType(
       let applied = 0
       let skipped: string[] = []
       if (applyToExisting && delta !== 0) {
+        // The check below counts the extra days people have taken, so those figures must be up to date
+        const withExtra = await tx.leaveCredit.findMany({ where: { orgId: actor.orgId, leaveTypeId: before.id, status: "APPROVED" }, select: { employeeId: true }, distinct: ["employeeId"] })
+        await syncCredits(tx, actor.orgId, withExtra.map((c) => c.employeeId))
         const rows = await tx.leaveBalance.findMany({
           where: { orgId: actor.orgId, leaveTypeId: before.id, year: { gte: year }, allocated: { not: after.daysAllowed } },
           select: {
@@ -228,7 +240,7 @@ export async function setLeaveTypeActive(orgSlug: string, leaveTypeId: string, a
     const actor = await requireActor(orgSlug, POLICY_ROLES)
     const typeId = parse(id, leaveTypeId)
     const name = await locked(actor, POLICY_ROLES, async (tx) => {
-      const t = await tx.leaveType.findFirst({ where: { id: typeId, orgId: actor.orgId }, select: { id: true, name: true, isActive: true } })
+      const t = await tx.leaveType.findFirst({ where: { id: typeId, orgId: actor.orgId, madeByApp: false }, select: { id: true, name: true, isActive: true } })
       if (!t) throw new UserError("Leave type not found")
       if (t.isActive === active) return t.name
       await tx.leaveType.update({ where: { id: t.id }, data: { isActive: active } })

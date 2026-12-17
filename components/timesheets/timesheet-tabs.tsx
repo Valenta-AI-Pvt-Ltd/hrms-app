@@ -2,11 +2,12 @@ import Link from "next/link"
 import { Briefcase, CalendarClock, FolderKanban, Sheet, Timer } from "lucide-react"
 import { cn } from "@/lib/utils"
 
-export type TimesheetTab = "logs" | "timesheet" | "jobs" | "projects" | "schedule"
+// "approvals" is opened with the switch at the top, not from these tabs
+export type TimesheetTab = "approvals" | "logs" | "timesheet" | "jobs" | "projects" | "schedule"
 
 const TABS: { id: TimesheetTab; label: string; icon: typeof Timer; preview?: boolean }[] = [
+  { id: "timesheet", label: "Timesheet", icon: Sheet },
   { id: "logs", label: "Time logs", icon: Timer },
-  { id: "timesheet", label: "Timesheets", icon: Sheet },
   { id: "jobs", label: "Jobs", icon: Briefcase },
   { id: "projects", label: "Projects", icon: FolderKanban, preview: true },
   { id: "schedule", label: "Schedule", icon: CalendarClock, preview: true },
