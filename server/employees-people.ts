@@ -4,6 +4,7 @@ import { loadCalendar, contextFor, dayOff } from "@/lib/holidays"
 import type { Prisma } from "@prisma/client"
 import { requireActor } from "@/lib/access"
 import { approvalsFor, canSeeApprovals, remindOverdue } from "@/server/approvals"
+import type { ApproveInput } from "@/server/actions/dashboard"
 import { daysWaiting } from "@/lib/approval-routing"
 import type { Role } from "@prisma/client"
 import { getOrgSettings } from "@/lib/settings"
@@ -11,6 +12,7 @@ import { SHORT_DATE } from "@/lib/display"
 import { getDisplay } from "@/lib/preferences"
 import { orgToday } from "@/lib/dates"
 import { onLeaveTodayWhere } from "@/lib/leave-today"
+import { duration } from "@/lib/time-log"
 
 export type Viewer = { userId?: string | null; orgId?: string | null }
 export type LiveStatus = "office" | "wfh" | "leave" | "pending" | "off" | "exited"
@@ -18,6 +20,7 @@ export type LiveStatus = "office" | "wfh" | "leave" | "pending" | "off" | "exite
 const WFH_STATUS = "wfh"
 const SUBMITTED = "submitted"
 const WEEKLY_HOURS = 40
+const MAX_DAY_HOURS = 12 // a longer day is worth a look before approving
 const DAY = 86400000
 export const ACTIVE_STATUSES = ["ACTIVE", "ON_LEAVE", "NOTICE_PERIOD"] as const
 const ci = "insensitive" as const
@@ -302,9 +305,7 @@ export async function getDirectory(
 
 /* ---------------- Approvals ---------------- */
 
-export type ApprovalRow = {
-  kind: "Leave" | "Timesheet"
-  id: string
+export type ApprovalRow = ApproveInput & {
   employeeName: string
   employeeImage: string | null
   request: string
@@ -365,17 +366,21 @@ export async function getApprovalRows(orgSlug: string, viewer: Viewer, type?: st
   const rows: ApprovalRow[] = []
 
   for (const t of sheets) {
-    const diff = t.totalHours - WEEKLY_HOURS
-    const safe = Math.abs(diff) < 0.01
+    // Breaks are part of a day, so it may be somewhat longer than the schedule
+    const [expected, most] = t.day ? [WEEKLY_HOURS / 5, MAX_DAY_HOURS] : [WEEKLY_HOURS, WEEKLY_HOURS]
+    const minutes = Math.round(t.totalHours * 60)
+    const diff = minutes < expected * 60 ? minutes - expected * 60 : Math.max(0, minutes - most * 60)
+    const safe = diff === 0
     rows.push({
       kind: "Timesheet",
       id: t.id,
+      seen: t.updatedAt.toISOString(),
       employeeName: fullName(t.employee),
       employeeImage: t.employee.user.image,
-      request: `Timesheet, week of ${fmtDay(t.weekStart)}`,
+      request: t.day ? `Timesheet, ${fmtDay(t.day)}` : `Timesheet, week of ${fmtDay(t.weekStart)}`,
       details: safe
-        ? `${t.totalHours} hrs, matches schedule`
-        : `${t.totalHours} hrs, ${Math.abs(diff)} ${diff < 0 ? "under" : "over"} schedule`,
+        ? `${duration(minutes)} hrs`
+        : diff < 0 ? `${duration(minutes)} hrs, ${duration(-diff)} under schedule` : `${duration(minutes)} hrs, ${duration(diff)} more than ${most} hours`,
       safe,
       checkLabel: safe ? "Safe to approve" : "Check hours",
       ...waitingLabel(t.updatedAt),

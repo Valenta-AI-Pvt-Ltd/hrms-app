@@ -34,6 +34,7 @@ import { cn } from "@/lib/utils"
 import type { AttentionItem, HomeToday } from "@/server/home"
 import type { MySpace, SpaceDay, SpacePerson } from "@/server/my-space"
 import { clockLabel } from "@/lib/shift"
+import { duration } from "@/lib/time-log"
 import { TodayCelebrations } from "./home-blocks"
 import { STATUS_TEXT } from "./status"
 
@@ -160,8 +161,7 @@ export async function ActivitiesTab({
   const SkyIcon = hour < 17 ? Sun : hour < 20 ? Sunset : Moon
   const week = space?.week ?? []
   const shift = space?.shift
-  const sheetOpen = space && space.timesheet?.status !== "submitted" && space.timesheet?.status !== "approved"
-  const sheetHours = space?.timesheet?.hours ?? 0
+  const toSend = space?.timesheet.toSend ?? []
   const todayIso = week.find((d) => d.kind === "today")?.date ?? week.find((d) => d.checkIn && !d.checkOut)?.date
 
   return (
@@ -294,21 +294,21 @@ export async function ActivitiesTab({
       )}
 
       {/* Timesheet */}
-      {sheetOpen && week.length === 7 && (
+      {space && toSend.length > 0 && (
         <Activity icon={Timer} tone="bg-amber-50 text-amber-600">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-[15px] font-semibold text-ink">Submit your timesheet</p>
-              <p className="text-sm text-muted">Week of {show.day(week[0].date, { day: "2-digit", month: "short", year: "numeric" })}</p>
+              <p className="text-sm text-muted">Not sent: {toSend.map((d) => show.day(d, { weekday: "short", day: "numeric" })).join(", ")}</p>
             </div>
             <div className="flex items-center gap-6">
               <div>
-                <p className="text-xs text-muted">Total hours</p>
+                <p className="text-xs text-muted">This week</p>
                 <p className="text-sm font-semibold text-ink tabular-nums">
-                  {Math.floor(sheetHours)} hrs, {Math.round((sheetHours % 1) * 60)} mins
+                  {duration(space.timesheet.minutes)} hrs
                 </p>
               </div>
-              <Link href={`${base}/timesheets`} className="inline-flex h-9 items-center rounded-lg bg-brand px-3.5 text-sm font-semibold text-white hover:bg-brand-dark">
+              <Link href={`${base}/timesheets?day=${toSend[0]}`} className="inline-flex h-9 items-center rounded-lg bg-brand px-3.5 text-sm font-semibold text-white hover:bg-brand-dark">
                 Open timesheet
               </Link>
             </div>
