@@ -5,8 +5,10 @@ export const DAY_MINUTES = 24 * 60
 export const WEEKS_BACK = 12 // how far back a person can still log time and send a day
 export const BREAK = "Break" // the project name of a break: never billable, no client
 
-/** A stopped timer counts at least a minute and at most a day. */
-export const minutesBetween = (start: Date, end: Date) => Math.min(DAY_MINUTES, Math.max(1, Math.round((end.getTime() - start.getTime()) / 60000)))
+const minuteOf = (moment: Date) => Math.floor(moment.getTime() / 60000)
+
+/** From the minute a timer started to the minute it stopped: at least one, at most a day. */
+export const minutesBetween = (start: Date, end: Date) => Math.min(DAY_MINUTES, Math.max(1, minuteOf(end) - minuteOf(start)))
 
 /** 584 minutes → "9:44" */
 export const duration = (minutes: number) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`
@@ -37,10 +39,26 @@ export function momentAt(day: Date, minutes: number, timeZone: string): Date {
 
 type Span = { startedAt: Date | null; minutes: number | null }
 
+/** When a piece of work ended, on the minute. A timer without an end is still running, so it ends now. */
+export const endOf = (s: { startedAt: Date; minutes: number | null }, now: Date) => new Date((minuteOf(s.startedAt) + (s.minutes ?? minutesBetween(s.startedAt, now))) * 60000)
+
 /** Whether two pieces of work share time. Typed hours have no start, so they never clash. */
-export function overlaps(a: Span, b: Span): boolean {
-  if (!a.startedAt || !b.startedAt || a.minutes === null || b.minutes === null) return false
+export function overlaps(a: Span, b: Span, now: Date): boolean {
+  if (!a.startedAt || !b.startedAt) return false
   // A timer starts at any second, so compare whole minutes
-  const from = (s: Span) => Math.floor(s.startedAt!.getTime() / 60000)
-  return from(a) < from(b) + b.minutes && from(b) < from(a) + a.minutes
+  const span = (startedAt: Date, minutes: number | null) => ({ from: minuteOf(startedAt) * 60000, to: endOf({ startedAt, minutes }, now).getTime() })
+  const [x, y] = [span(a.startedAt, a.minutes), span(b.startedAt, b.minutes)]
+  return x.from < y.to && y.from < x.to
+}
+
+/**
+ * How long a timer counts when it is stopped. It ends at midnight of its own day, and where the
+ * next entry of that day starts, so no time is counted twice.
+ */
+export function stoppedTimer(startedAt: Date, now: Date, midnight: Date, others: Span[]): { minutes: number; cut: "midnight" | "entry" | null } {
+  const atMidnight = now > midnight
+  const whole = { startedAt, minutes: minutesBetween(startedAt, atMidnight ? midnight : now) }
+  const starts = others.filter((o) => overlaps(whole, o, now)).map((o) => minuteOf(o.startedAt!))
+  if (starts.length) return { minutes: Math.max(0, Math.min(...starts) - minuteOf(startedAt)), cut: "entry" }
+  return { minutes: whole.minutes, cut: atMidnight ? "midnight" : null }
 }

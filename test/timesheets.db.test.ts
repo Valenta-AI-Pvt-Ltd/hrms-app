@@ -1,5 +1,5 @@
 // Runs only when TEST_DATABASE_URL is set and DATABASE_URL points at the same disposable database.
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { PrismaClient, type Role } from "@prisma/client"
 import type { Actor } from "@/lib/access"
 
@@ -143,7 +143,7 @@ describe.skipIf(!enabled)("Timesheets per day", () => {
     as("mgr")
     const { open } = await queue("mgr")
     expect(open).toMatchObject({ number: 1, minutes: 180, note: "Please check", work: "Enhancement · Hood Sweeney" })
-    expect((await a.reviewTimesheet(slug, open!.id, false, "")).message).toMatch(/reason/)
+    expect((await a.reviewTimesheet(slug, open!.id, false, "", open!.seen)).message).toMatch(/reason/)
     expect((await a.reviewTimesheet(slug, open!.id, false, "Wrong client", open!.seen)).ok).toBe(true)
 
     as("emp")
@@ -156,7 +156,7 @@ describe.skipIf(!enabled)("Timesheets per day", () => {
     const again = (await queue("mgr")).open!
     expect([again.number, again.minutes]).toEqual([1, 240])
     expect((await a.reviewTimesheet(slug, again.id, true, "Thanks", again.seen)).ok).toBe(true)
-    expect((await a.reviewTimesheet(slug, again.id, true, "")).message).toMatch(/already handled/)
+    expect((await a.reviewTimesheet(slug, again.id, true, "", again.seen)).message).toMatch(/already handled/)
     const day = (await week("emp", yesterday)).day
     expect([day.state, day.canEdit, day.events.map((e) => `${e.action} ${e.by} ${e.note}`)]).toEqual([
       "approved", false, ["approved mgr Test Thanks", "submitted emp Test null", "sent_back mgr Test Wrong client", "submitted emp Test Please check"],
@@ -166,17 +166,123 @@ describe.skipIf(!enabled)("Timesheets per day", () => {
   it("lets only the manager and HR decide, and never the person", async () => {
     await add(yesterday, "09:00", "12:00")
     await send(yesterday)
-    const { id } = await db.timesheet.findFirstOrThrow({ where: { orgId: orgs[0].id, status: "submitted" } })
+    const { id, updatedAt } = await db.timesheet.findFirstOrThrow({ where: { orgId: orgs[0].id, status: "submitted" } })
+    const seen = updatedAt.toISOString()
     for (const k of ["emp", "far", "other"]) {
       as(k)
-      expect((await (await act()).reviewTimesheet(people[k].orgSlug, id, true, "")).ok, k).toBe(false)
+      expect((await (await act()).reviewTimesheet(people[k].orgSlug, id, true, "", seen)).ok, k).toBe(false)
       expect((await queue(k)).waiting, k).toEqual([])
     }
     expect((await queue("hr")).waiting.length).toBe(1)
     as("hr")
     const { approveItem } = await import("@/server/actions/dashboard")
-    expect((await approveItem("Timesheet", id, slug)).ok).toBe(true) // the Approvals page does the same
+    expect((await approveItem({ kind: "Timesheet", id, seen }, slug)).ok).toBe(true) // the Approvals page does the same
     expect(await db.timesheetEvent.count({ where: { timesheetId: id, action: "approved" } })).toBe(1)
+  })
+
+  it("never decides a version the approver did not see, on any page", async () => {
+    const a = await act()
+    const { approveItem, approveMany } = await import("@/server/actions/dashboard")
+    const { getApprovalRows } = await import("@/server/employees-people")
+    const { getEmployeesDashboard } = await import("@/server/employees-dashboard")
+    await add(yesterday, "09:00", "17:00")
+    await send(yesterday)
+    as("mgr")
+    const rowOf = async () => (await getApprovalRows(slug, {})).flatMap((r) => (r.kind === "Timesheet" ? [{ kind: r.kind, id: r.id, seen: r.seen }] : []))[0]
+    const old = await rowOf()
+    expect((await getEmployeesDashboard(slug, {})).approvals).toMatchObject([old])
+    // HR sends it back, and it comes again with more hours
+    as("hr")
+    expect((await a.reviewTimesheet(slug, old.id, false, "Add the evening", old.seen)).ok).toBe(true)
+    as("emp")
+    await add(yesterday, "17:00", "23:00")
+    await send(yesterday)
+    as("mgr")
+    expect((await approveItem(old, slug)).message).toMatch(/changed/)
+    expect(await approveMany([old], slug)).toMatchObject({ approved: 0, failed: 1, firstError: expect.stringMatching(/changed/) })
+    expect((await a.reviewTimesheet(slug, old.id, false, "Too many hours", old.seen)).message).toMatch(/changed/)
+    const without = undefined as unknown as string
+    expect((await a.reviewTimesheet(slug, old.id, true, "", without)).message).toMatch(/Reload/)
+    expect((await approveItem({ ...old, seen: without }, slug)).ok).toBe(false)
+    expect((await db.timesheet.findUniqueOrThrow({ where: { id: old.id } })).status).toBe("submitted")
+    expect(await approveMany([await rowOf()], slug)).toMatchObject({ approved: 1, failed: 0 })
+  })
+
+  it("shows a day that came back in My requests, with the reason, newest change first", async () => {
+    const { myRequests } = await import("@/server/my-requests")
+    const days = [yesterday, iso(Date.parse(yesterday) - DAY), iso(Date.parse(yesterday) - 2 * DAY)]
+    for (const d of days) { await add(d, "09:00", "10:00"); await send(d) }
+    await add(iso(Date.parse(yesterday) - 3 * DAY), "09:00", "10:00") // never sent
+    const s = await db.timesheet.findFirstOrThrow({ where: { employeeId: people.emp.employeeId, day: new Date(days[1]) } })
+    as("mgr")
+    expect((await (await act()).reviewTimesheet(slug, s.id, false, "Wrong client", s.updatedAt.toISOString())).ok).toBe(true)
+    const list = async () => (await myRequests(people.emp)).map((r) => [r.href.slice(-10), r.state, r.reason])
+    expect(await list()).toEqual([[days[1], "sent_back", "Wrong client"], [days[2], "waiting", null], [days[0], "waiting", null]])
+    as("emp")
+    await send(days[1])
+    expect((await list())[0]).toEqual([days[1], "waiting", null])
+  })
+
+  describe("timers", () => {
+    const timer = { project: "Alpha", task: "", billable: true }
+    const clock = (day: string, time: string) => vi.setSystemTime(new Date(`${day}T${time}:00+05:30`))
+    const saved = async () => (await db.timeLog.findMany({ where: { employeeId: people.emp.employeeId }, orderBy: { startedAt: "asc" } })).map((l) => [l.project, l.date.toISOString().slice(0, 10), l.minutes])
+    beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"] }))
+    afterEach(() => void vi.useRealTimers())
+
+    it("counts a running timer when an entry is added, and the entries when a timer starts", async () => {
+      const t = await logs()
+      clock(yesterday, "10:00")
+      expect((await t.startTimeLog(slug, timer)).ok).toBe(true)
+      clock(yesterday, "11:00")
+      expect((await add(yesterday, "09:00", "17:00")).message).toMatch(/running timer, started at 10:00/)
+      expect((await add(yesterday, "09:00", "10:00")).ok).toBe(true)
+      expect((await t.stopTimeLog(slug)).message).toBe("Saved")
+      expect((await add(yesterday, "11:00", "12:00")).ok).toBe(true)
+      clock(yesterday, "11:30")
+      expect((await t.startTimeLog(slug, timer)).message).toMatch(/already have Enhancement until 12:00/)
+      clock(yesterday, "12:00")
+      expect((await t.startTimeLog(slug, timer)).ok).toBe(true)
+    })
+
+    it("stops a timer where the next entry starts, and at midnight", async () => {
+      const t = await logs()
+      clock(yesterday, "14:00")
+      await t.startTimeLog(slug, timer)
+      expect((await add(yesterday, "15:00", "16:00")).ok).toBe(true) // planned for later
+      clock(yesterday, "15:30")
+      expect((await t.stopTimeLog(slug)).message).toMatch(/until your next entry/)
+      clock(yesterday, "23:30")
+      await t.startTimeLog(slug, timer)
+      clock(today, "01:30")
+      expect((await add(today, "00:00", "01:00")).ok).toBe(true)
+      expect((await t.startTimeLog(slug, { ...timer, project: "Beta" })).message).toMatch(/started. The timer was saved until midnight/)
+      expect(await saved()).toEqual([["Alpha", yesterday, 60], ["Enhancement", yesterday, 60], ["Alpha", yesterday, 30], ["Enhancement", today, 60], ["Beta", today, null]])
+    })
+
+    it("can be stopped and started again in the same minute", async () => {
+      const t = await logs()
+      clock(yesterday, "10:00")
+      await t.startTimeLog(slug, timer)
+      expect((await t.stopTimeLog(slug)).ok).toBe(true)
+      expect((await t.startTimeLog(slug, { ...timer, project: "Beta" })).ok).toBe(true)
+      clock(yesterday, "10:30")
+      await t.stopTimeLog(slug)
+      expect(await saved()).toEqual([["Alpha", yesterday, 1], ["Beta", yesterday, 29]])
+    })
+
+    it("never saves an entry over a timer that stops at the same moment", async () => {
+      const t = await logs()
+      for (let round = 0; round < 5; round++) {
+        await clean()
+        clock(yesterday, "10:00")
+        await t.startTimeLog(slug, timer)
+        clock(yesterday, "11:00")
+        const [, entry] = await Promise.all([t.stopTimeLog(slug), add(yesterday, "10:30", "12:00")])
+        expect(entry.ok).toBe(false)
+        expect(await saved()).toEqual([["Alpha", yesterday, 60]])
+      }
+    })
   })
 
   it("does not send a day with a running timer, and starts none on a day that was sent", async () => {

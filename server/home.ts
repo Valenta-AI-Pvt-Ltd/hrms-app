@@ -28,7 +28,6 @@ import { daysToSend } from "@/server/work-totals"
 const HR_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
 // Users and roles (where invites live) is open to these two only
 const USER_ADMIN_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN"]
-const SUBMITTED_OR_APPROVED = ["submitted", "approved"]
 const UNRESOLVED_TICKETS = ["OPEN", "IN_PROGRESS", "ON_HOLD"] as const
 export const INVITE_STALE_DAYS = 3
 export const HOME_LIST_LIMIT = 10

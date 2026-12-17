@@ -118,6 +118,7 @@ const STATE: Record<RequestState, { label: string; cls: string }> = {
   waiting: { label: "Waiting", cls: "bg-amber-50 text-amber-800" },
   approved: { label: "Approved", cls: "bg-emerald-50 text-emerald-700" },
   rejected: { label: "Rejected", cls: "bg-red-50 text-red-700" },
+  sent_back: { label: "Sent back", cls: "bg-red-50 text-red-700" },
   withdrawn: { label: "Cancelled", cls: "bg-page text-muted" },
 }
 
@@ -159,7 +160,7 @@ async function Approvals({ actor }: { actor: Actor }) {
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-semibold text-ink">{r.what} <span className="font-normal text-muted">{r.detail}</span></span>
                     <span className="block text-xs text-muted">Sent {r.sent}</span>
-                    {r.state === "rejected" && r.reason && <span className="block break-words text-xs text-red-700">Reason: {r.reason}</span>}
+                    {(r.state === "rejected" || r.state === "sent_back") && r.reason && <span className="block break-words text-xs text-red-700">Reason: {r.reason}</span>}
                   </span>
                   <span className={cn(chip, STATE[r.state].cls)}>{STATE[r.state].label}</span>
                 </Link>

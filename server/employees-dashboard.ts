@@ -1,6 +1,7 @@
 import { unscopedPrisma as prisma } from "@/lib/prisma"
 import { daysOffToday } from "@/server/employees-people"
 import { approvalsFor } from "@/server/approvals"
+import type { ApproveInput } from "@/server/actions/dashboard"
 import { recentJoiners, upcomingBirthdays } from "@/lib/celebrations"
 import { requireActor } from "@/lib/access"
 import type { Prisma } from "@prisma/client"
@@ -21,7 +22,7 @@ export type DashboardData = {
   onLeaveInMyTeam: number
   yetToCheckIn: number
   asOf: string
-  approvals: { id: string; employeeName: string; employeeImage: string | null; kind: "Timesheet" | "Leave"; detail: string }[]
+  approvals: (ApproveInput & { employeeName: string; employeeImage: string | null; detail: string })[]
   headcountByDepartment: { name: string; count: number }[]
   celebrations: { birthdays: string[]; newHires: string[] }
   departments: string[]
@@ -147,7 +148,7 @@ export async function getEmployeesDashboard(
     asOf: show.time(now),
     approvals: [
       ...pendingSheets.map((t) => ({
-        id: t.id, employeeName: nameOf(t.employee), employeeImage: t.employee.user.image, kind: "Timesheet" as const, detail: t.day ? fmt(t.day) : `week of ${fmt(t.weekStart)}`,
+        id: t.id, seen: t.updatedAt.toISOString(), employeeName: nameOf(t.employee), employeeImage: t.employee.user.image, kind: "Timesheet" as const, detail: t.day ? fmt(t.day) : `week of ${fmt(t.weekStart)}`,
       })),
       ...pendingLeaves.map((l) => ({
         id: l.id, employeeName: nameOf(l.employee), employeeImage: l.employee.user.image, kind: "Leave" as const,

@@ -6,6 +6,7 @@ import { decideTimesheet, saveDayNote, saveEntry, submitDay } from "@/server/tim
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date").refine((v) => new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v), "Enter a valid date")
 const id = z.string().min(1).max(100)
+const seenVersion = z.string("Reload the page and check this timesheet again").min(1, "Reload the page and check this timesheet again").max(40)
 const note = z.string().trim().max(500, "Use up to 500 characters")
 const entry = z.object({
   client: z.string().trim().max(80, "The client can be up to 80 characters"),
@@ -40,10 +41,10 @@ export async function submitTimesheet(orgSlug: string, date: string, text: strin
 }
 
 /** Approves or sends back. `seen` is the version on the approver's screen. */
-export async function reviewTimesheet(orgSlug: string, timesheetId: string, approve: boolean, comment: string, seen?: string): Promise<RunResult> {
+export async function reviewTimesheet(orgSlug: string, timesheetId: string, approve: boolean, comment: string, seen: string): Promise<RunResult> {
   return run(orgSlug, "timesheet", async (actor) => {
     const yes = valid(z.boolean(), approve)
-    await decideTimesheet(actor, valid(id, timesheetId), yes, valid(note, comment), valid(z.string().max(40).optional(), seen))
+    await decideTimesheet(actor, valid(id, timesheetId), yes, valid(note, comment), valid(seenVersion, seen))
     return yes ? "Timesheet approved" : "Timesheet sent back to the employee"
   })
 }

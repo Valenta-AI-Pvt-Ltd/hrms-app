@@ -34,15 +34,15 @@ async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function approveItem(
-  kind: "Leave" | "Timesheet",
-  id: string,
-  orgSlug: string
-): Promise<ApproveResult> {
+/** `seen` is the version of the timesheet on the approver's screen. */
+export type ApproveInput = { kind: "Leave"; id: string } | { kind: "Timesheet"; id: string; seen: string }
+
+export async function approveItem(item: ApproveInput, orgSlug: string): Promise<ApproveResult> {
   try {
     const actor = await requireActor(orgSlug)
-    if (kind === "Timesheet") {
-      await decideTimesheet(actor, id, true, "")
+    const { id } = item
+    if (item.kind === "Timesheet") {
+      await decideTimesheet(actor, id, true, "", item.seen)
       revalidatePath(`/${orgSlug}`, "layout")
       return { ok: true }
     }
@@ -108,14 +108,14 @@ export async function approveItem(
 }
 
 export async function approveMany(
-  items: { kind: "Leave" | "Timesheet"; id: string }[],
+  items: ApproveInput[],
   orgSlug: string
 ): Promise<{ approved: number; failed: number; firstError: string | null }> {
   let approved = 0
   let failed = 0
   let firstError: string | null = null
   for (const it of items.slice(0, 100)) {
-    const res = await approveItem(it.kind, it.id, orgSlug)
+    const res = await approveItem(it, orgSlug)
     if (res.ok) approved++
     else {
       failed++

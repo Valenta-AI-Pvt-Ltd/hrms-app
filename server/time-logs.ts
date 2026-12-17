@@ -5,9 +5,9 @@ import { DAY_MS, isoDay, mondayOf, orgToday } from "@/lib/dates"
 import { UserError } from "@/lib/employee-edit"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
-import { BREAK, DAY_MINUTES, minutesBetween, WEEKS_BACK } from "@/lib/time-log"
+import { BREAK, clockOf, DAY_MINUTES, endOf, momentAt, overlaps, stoppedTimer, WEEKS_BACK } from "@/lib/time-log"
 import { me } from "@/server/run"
-import { lockOpenDay, SENT } from "@/server/timesheet-lock"
+import { lockDay, lockOpenDay, SENT } from "@/server/timesheet-lock"
 
 const toDay = (iso: string) => new Date(`${iso}T00:00:00Z`)
 const todayOf = async (actor: Actor) => orgToday((await getOrgSettings(actor.orgId)).timezone)
@@ -86,26 +86,59 @@ export async function withJob(tx: Prisma.TransactionClient, orgId: string, emplo
   return { ...w, project: job?.name ?? w.project, jobId: job?.id ?? null }
 }
 
-// A timer left running gets only what is left of its day, so the day never has more than 24 hours
-async function stopRunning(tx: Prisma.TransactionClient, employeeId: string) {
-  const r = await tx.timeLog.findUnique({ where: { runningFor: employeeId } })
-  if (!r) return false
-  const { _sum } = await tx.timeLog.aggregate({ where: { orgId: r.orgId, employeeId, date: r.date }, _sum: { minutes: true } })
-  const left = Math.max(0, DAY_MINUTES - (_sum.minutes ?? 0))
-  await tx.timeLog.update({ where: { id: r.id }, data: { runningFor: null, minutes: Math.min(left, minutesBetween(r.startedAt ?? r.createdAt, new Date())) } })
-  return true
+const CUT = {
+  midnight: "The timer was saved until midnight. Add the rest to the next day.",
+  entry: "The timer was saved until your next entry of that day starts.",
+}
+
+/**
+ * Stops the running timer, if there is one. It never counts past midnight or into another entry, and
+ * gets only what is left of its day. Returns what the person should know, or null without a timer.
+ */
+async function stopRunning(tx: Prisma.TransactionClient, employeeId: string, timeZone: string): Promise<string | null> {
+  const find = () => tx.timeLog.findUnique({ where: { runningFor: employeeId } })
+  const seen = await find()
+  if (!seen) return null
+  // No entry can be added to its day while it is stopped
+  await lockDay(tx, seen.orgId, employeeId, seen.date)
+  const r = await find()
+  if (!r) return null
+  const others = await tx.timeLog.findMany({ where: { orgId: r.orgId, employeeId, date: r.date, id: { not: r.id } }, select: { startedAt: true, minutes: true } })
+  const left = Math.max(0, DAY_MINUTES - others.reduce((a, l) => a + (l.minutes ?? 0), 0))
+  const { minutes, cut } = stoppedTimer(r.startedAt ?? r.createdAt, new Date(), momentAt(r.date, DAY_MINUTES, timeZone), others)
+  await tx.timeLog.update({ where: { id: r.id }, data: { runningFor: null, minutes: Math.min(left, minutes) } })
+  return cut ? CUT[cut] : "Saved"
+}
+
+// A timer that was just stopped counts whole minutes, so it can end a moment from now
+const SOON = 2 * 60000
+
+/** When a new timer can start: now, or as soon as the entry that is about to end is over. */
+function freeFrom(logs: { project: string; startedAt: Date | null; minutes: number | null }[], now: Date, timeZone: string): Date {
+  let start = now
+  for (;;) {
+    const busy = logs.find((l) => l.startedAt && overlaps({ startedAt: start, minutes: 1 }, l, now))
+    if (!busy) return start
+    const end = endOf({ startedAt: busy.startedAt!, minutes: busy.minutes }, now)
+    if (end.getTime() - now.getTime() > SOON) throw new UserError(`You already have ${busy.project} until ${clockOf(end, timeZone)}. Change that entry first.`)
+    start = end
+  }
 }
 
 /** Starts a timer. One that is still running is stopped and kept. */
-export async function startTimer(actor: Actor, w: What) {
+export async function startTimer(actor: Actor, w: What): Promise<string> {
   const employeeId = me(actor)
   const { orgId } = actor
   const date = await todayOf(actor)
+  const { timezone } = await getOrgSettings(orgId)
   try {
-    await unscopedPrisma.$transaction(async (tx) => {
+    return await unscopedPrisma.$transaction(async (tx) => {
       await lockOpenDay(tx, orgId, employeeId, date)
-      await stopRunning(tx, employeeId)
-      await tx.timeLog.create({ data: { orgId, employeeId, date, ...(await withJob(tx, orgId, employeeId, w)), startedAt: new Date(), runningFor: employeeId } })
+      const stopped = await stopRunning(tx, employeeId, timezone)
+      const logs = await tx.timeLog.findMany({ where: { orgId, employeeId, date }, select: { project: true, startedAt: true, minutes: true } })
+      const startedAt = freeFrom(logs, new Date(), timezone)
+      await tx.timeLog.create({ data: { orgId, employeeId, date, ...(await withJob(tx, orgId, employeeId, w)), startedAt, runningFor: employeeId } })
+      return stopped && stopped !== "Saved" ? `Timer started. ${stopped}` : "Timer started"
     })
   } catch (e) {
     if ((e as { code?: string })?.code === "P2002") throw new UserError("A timer was just started in another tab. Reload the page.")
@@ -113,9 +146,12 @@ export async function startTimer(actor: Actor, w: What) {
   }
 }
 
-export async function stopTimer(actor: Actor) {
+export async function stopTimer(actor: Actor): Promise<string> {
   const employeeId = me(actor)
-  if (!(await unscopedPrisma.$transaction((tx) => stopRunning(tx, employeeId)))) throw new UserError("No timer is running. Reload the page.")
+  const { timezone } = await getOrgSettings(actor.orgId)
+  const said = await unscopedPrisma.$transaction((tx) => stopRunning(tx, employeeId, timezone))
+  if (!said) throw new UserError("No timer is running. Reload the page.")
+  return said
 }
 
 export async function addTime(actor: Actor, day: string, minutes: number, w: What) {

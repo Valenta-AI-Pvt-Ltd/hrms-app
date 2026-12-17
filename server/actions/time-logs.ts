@@ -19,15 +19,13 @@ const read = (input: unknown) => {
 
 export async function startTimeLog(orgSlug: string, input: unknown): Promise<RunResult> {
   return run(orgSlug, "time-log", async (actor) => {
-    await startTimer(actor, read(input))
-    return "Timer started"
+    return startTimer(actor, read(input))
   })
 }
 
 export async function stopTimeLog(orgSlug: string): Promise<RunResult> {
   return run(orgSlug, "time-log", async (actor) => {
-    await stopTimer(actor)
-    return "Saved"
+    return stopTimer(actor)
   })
 }
 

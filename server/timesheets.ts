@@ -168,8 +168,9 @@ export async function saveEntry(actor: Actor, iso: string, input: EntryInput, id
     const logs = await tx.timeLog.findMany({ where: { orgId, employeeId, date: day } })
     if (id && !logs.some((l) => l.id === id && l.minutes !== null)) throw new UserError("This entry is no longer there. Reload the page.")
     const others = logs.filter((l) => l.id !== id)
-    const clash = others.find((l) => overlaps(span, l))
+    const clash = others.find((l) => overlaps(span, l, new Date()))
     if (clash) {
+      if (clash.minutes === null) throw new UserError(`This overlaps with your running timer, started at ${clockOf(clash.startedAt!, timezone)}. Stop it first.`)
       const c = toRow(clash, timezone)
       throw new UserError(`This overlaps with ${c.project}, ${c.from} – ${c.to}`)
     }
@@ -244,7 +245,7 @@ async function tellApprover(actor: Actor, employeeId: string, day: Date, minutes
  * Approves a submitted timesheet, or sends it back to the employee to change. `seen` is the
  * version the approver had on the screen: one that was sent again meanwhile is not decided blindly.
  */
-export async function decideTimesheet(actor: Actor, id: string, approve: boolean, comment: string, seen?: string) {
+export async function decideTimesheet(actor: Actor, id: string, approve: boolean, comment: string, seen: string) {
   const { orgId, orgSlug } = actor
   if (!approve && comment.length < 3) throw new UserError("Please give a reason (at least 3 characters)")
   const sheet = await unscopedPrisma.$transaction(async (tx) => {
@@ -253,7 +254,7 @@ export async function decideTimesheet(actor: Actor, id: string, approve: boolean
     if (actor.employeeId && found.employeeId === actor.employeeId) throw new UserError(`You cannot ${approve ? "approve" : "reject"} your own timesheet`)
     // Approval routing decides who may act: the routed approver, or HR
     if (!canAct(await loadRouting(tx, orgId), actor, "timesheet", found.employeeId)) throw new UserError("This timesheet is not waiting for you")
-    if (seen && seen !== found.updatedAt.toISOString()) throw new UserError("This timesheet was changed. Reload the page and check it again.")
+    if (seen !== found.updatedAt.toISOString()) throw new UserError("This timesheet was changed. Reload the page and check it again.")
     const { count } = await tx.timesheet.updateMany({ where: { id, orgId, status: "submitted", updatedAt: found.updatedAt }, data: { status: approve ? "approved" : "draft" } })
     if (!count) throw new UserError("Timesheet not found or already handled")
     await tx.timesheetEvent.create({ data: { orgId, timesheetId: id, action: approve ? "approved" : "sent_back", byId: actor.userId, note: comment || null } })

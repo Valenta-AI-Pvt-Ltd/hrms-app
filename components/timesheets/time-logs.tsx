@@ -179,7 +179,7 @@ export function TimeLogs(p: Props) {
                 <p className="mt-1 max-w-sm text-sm text-muted">Pick a project, then start the timer or add the time you spent.</p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="relative overflow-x-auto">
                 <table className="w-full min-w-[620px] text-sm">
                   <thead>
                     <tr className="border-b border-line text-left text-xs font-medium text-muted">

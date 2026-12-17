@@ -4,6 +4,7 @@ import { loadCalendar, contextFor, dayOff } from "@/lib/holidays"
 import type { Prisma } from "@prisma/client"
 import { requireActor } from "@/lib/access"
 import { approvalsFor, canSeeApprovals, remindOverdue } from "@/server/approvals"
+import type { ApproveInput } from "@/server/actions/dashboard"
 import { daysWaiting } from "@/lib/approval-routing"
 import type { Role } from "@prisma/client"
 import { getOrgSettings } from "@/lib/settings"
@@ -304,9 +305,7 @@ export async function getDirectory(
 
 /* ---------------- Approvals ---------------- */
 
-export type ApprovalRow = {
-  kind: "Leave" | "Timesheet"
-  id: string
+export type ApprovalRow = ApproveInput & {
   employeeName: string
   employeeImage: string | null
   request: string
@@ -375,6 +374,7 @@ export async function getApprovalRows(orgSlug: string, viewer: Viewer, type?: st
     rows.push({
       kind: "Timesheet",
       id: t.id,
+      seen: t.updatedAt.toISOString(),
       employeeName: fullName(t.employee),
       employeeImage: t.employee.user.image,
       request: t.day ? `Timesheet, ${fmtDay(t.day)}` : `Timesheet, week of ${fmtDay(t.weekStart)}`,

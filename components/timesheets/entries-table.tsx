@@ -9,7 +9,7 @@ type Extra = { head: React.ReactNode; cell: (r: EntryRow) => React.ReactNode }
 /** The work of one day. `first` and `last` add a column before and after, such as a tick or an edit button. */
 export function EntriesTable({ rows, first, last }: { rows: EntryRow[]; first?: Extra; last?: Extra }) {
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full min-w-[680px] text-sm print:min-w-0">
         <thead>
           <tr className="border-b border-line bg-page/60">
