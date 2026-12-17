@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils"
 
 const PAGES = {
   requests: { path: "", label: "Support requests", title: "HR support requests", about: "Questions and issues raised with HR, and how each was resolved" },
+  clearance: { path: "/clearance", label: "Clearance", title: "Clearance", about: "Exit sign-offs for people leaving the organisation" },
   onboarding: { path: "/onboarding", label: "Onboarding checklist", title: "Onboarding checklist", about: "Every step for each new joiner, from paperwork to first-week goals" },
 } as const
 type DeskPage = keyof typeof PAGES

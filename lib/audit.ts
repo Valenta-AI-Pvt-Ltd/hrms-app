@@ -62,6 +62,13 @@ export const AUDIT_ACTIONS = {
   onboardingStarted: "onboarding.started",
   onboardingChanged: "onboarding.changed",
   onboardingRemoved: "onboarding.removed",
+  clearanceStarted: "clearance.started",
+  clearanceDateChanged: "clearance.date_changed",
+  clearanceItemsSaved: "clearance.items_saved",
+  clearanceSigned: "clearance.signed",
+  clearanceReopened: "clearance.reopened",
+  clearanceRemoved: "clearance.removed",
+  clearanceSigners: "clearance.signers_changed",
   feedRemoved: "feed.removed", // HR removed what somebody else wrote
   photoUpdated: "photo.updated",
   photoRemoved: "photo.removed",

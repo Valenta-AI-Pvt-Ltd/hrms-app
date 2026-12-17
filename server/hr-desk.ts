@@ -14,6 +14,7 @@ import { notifyEmployee, notifyHr } from "@/lib/notify"
 import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
 import { openFile, saveFile } from "@/lib/storage"
+import { seesAllClearances } from "@/server/clearance-signers"
 import { discard } from "@/server/documents"
 import { isHr, loadPeople, userNames, type PersonLine } from "@/server/it-assets"
 import { isAbove } from "@/server/reporting-line"
@@ -105,17 +106,18 @@ export async function requestsPage(actor: Actor, f: RequestFilters, open?: strin
   }
 }
 
-/** How many requests and checklists this person can see, for the tabs. */
-export async function deskCounts(actor: Actor): Promise<{ requests: number; onboarding: number }> {
+/** How many requests, clearances and checklists this person can see, for the tabs. */
+export async function deskCounts(actor: Actor): Promise<{ requests: number; clearance: number; onboarding: number }> {
   const { orgId, employeeId } = actor
   const hr = isHr(actor)
   const people = hr ? [] : await unscopedPrisma.employee.findMany({ where: { orgId }, select: { id: true, managerId: true } })
   const mine = hr ? {} : { employeeId: { in: [...inView("team_me", employeeId, people)!] } }
-  const [requests, onboarding] = await Promise.all([
+  const [requests, clearance, onboarding] = await Promise.all([
     unscopedPrisma.hrRequest.count({ where: { orgId, ...mine, ...(hr ? {} : { OR: [{ isPrivate: false }, { employeeId: employeeId ?? "" }] }) } }),
+    seesAllClearances(actor).then((all) => unscopedPrisma.clearance.count({ where: { orgId, ...(all ? {} : mine) } })),
     unscopedPrisma.onboardingChecklist.count({ where: { orgId, ...mine } }),
   ])
-  return { requests, onboarding }
+  return { requests, clearance, onboarding }
 }
 
 /** Name of the manager and whether there is a record, for the form. */

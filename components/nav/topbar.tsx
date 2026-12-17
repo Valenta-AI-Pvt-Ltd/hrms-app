@@ -45,6 +45,7 @@ const SUB_LABELS: Record<string, string> = {
   users: "Users and roles",
   holidays: "Holidays",
   onboarding: "Onboarding checklist",
+  clearance: "Clearance",
   security: "Password and security",
   preferences: "Personal preferences",
   "take-home": "Take-home passes",

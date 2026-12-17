@@ -309,6 +309,8 @@ model Employee {
   securityChecks    SecurityCheck[]
   hrRequests        HrRequest[]
   checklist         OnboardingChecklist?
+  clearances        Clearance[]
+  clearanceSigner   ClearanceSigner[]
 
   @@unique([orgId, employeeCode])
   @@index([orgId, status])
@@ -748,6 +750,52 @@ model OnboardingChecklist {
 
   @@index([orgId, createdAt])
   @@map("onboarding_checklists")
+}
+
+// The exit of one person: five sign-offs in a fixed order, see lib/clearance.ts.
+// A person who was hired again can leave again, so there can be more than one.
+model Clearance {
+  id            String          @id @default(cuid())
+  orgId         String
+  employeeId    String
+  relievingDate DateTime        @db.Date
+  createdById   String // user id
+  clearedAt     DateTime? // when the last sign-off was given
+  createdAt     DateTime        @default(now())
+  employee      Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  steps         ClearanceStep[]
+
+  @@index([orgId, relievingDate])
+  @@index([employeeId])
+  @@map("clearances")
+}
+
+model ClearanceStep {
+  id          String    @id @default(cuid())
+  orgId       String
+  clearanceId String
+  step        String // "manager", "it", "admin", "finance" or "hr"
+  items       Json // name, status, date and remarks of each item
+  signedById  String? // user id
+  signedAt    DateTime?
+  updatedAt   DateTime  @updatedAt
+  clearance   Clearance @relation(fields: [clearanceId], references: [id], onDelete: Cascade)
+
+  @@unique([clearanceId, step])
+  @@map("clearance_steps")
+}
+
+// Who signs for IT, Admin and Finance. HR chooses them.
+model ClearanceSigner {
+  id         String   @id @default(cuid())
+  orgId      String
+  step       String
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, step, employeeId])
+  @@index([employeeId])
+  @@map("clearance_signers")
 }
 
 enum HrRequestStatus {
