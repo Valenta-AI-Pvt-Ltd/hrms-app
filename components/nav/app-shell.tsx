@@ -47,7 +47,7 @@ export function AppShell({ children, unread, ...user }: Props) {
 
   return (
     <div className="min-h-screen bg-white">
-      <Sidebar {...user} unread={unread} open={menuOpen} onClose={() => setMenuOpen(false)} />
+      <Sidebar orgSlug={user.orgSlug} orgName={user.orgName} plan={user.plan} role={user.role} open={menuOpen} onClose={() => setMenuOpen(false)} />
 
       {menuOpen && (
         <div
@@ -60,6 +60,8 @@ export function AppShell({ children, unread, ...user }: Props) {
       <Topbar
         orgSlug={user.orgSlug}
         orgName={user.orgName}
+        userName={user.userName}
+        userImage={user.userImage}
         role={user.role}
         unread={unread}
         menuOpen={menuOpen}

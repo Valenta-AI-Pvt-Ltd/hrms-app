@@ -1,22 +1,19 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
   LayoutDashboard, Bot, Users, UserPlus, ClipboardList, DoorOpen,
   CalendarOff, Timer, Clock, TrendingUp, DollarSign, GraduationCap,
   Heart, Headphones, BarChart2, FileText, Settings,
-  Laptop, ChevronRight, ChevronUp, User, Lock, LogOut, SlidersHorizontal, X,
+  Laptop, MessagesSquare, ChevronRight, X,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { Avatar } from "@/components/ui/avatar"
-import { signOutAction } from "@/server/actions/signout"
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   LayoutDashboard, Bot, Users, UserPlus, ClipboardList, DoorOpen,
   CalendarOff, Timer, Clock, TrendingUp, DollarSign, GraduationCap,
-  Heart, Headphones, BarChart2, FileText, Settings, Laptop,
+  Heart, Headphones, BarChart2, FileText, Settings, Laptop, MessagesSquare,
 }
 
 const ALL = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"]
@@ -72,6 +69,7 @@ const NAV: { section: string; items: Item[] }[] = [
   {
     section: "Operations",
     items: [
+      { label: "HR Desk", href: "/hr-desk", icon: "MessagesSquare", roles: ALL },
       { label: "IT & Assets", href: "/it-assets", icon: "Laptop", roles: ALL },
       { label: "Help Desk", href: "/helpdesk", icon: "Headphones", roles: ALL },
     ],
@@ -95,125 +93,13 @@ type Props = {
   orgSlug: string
   orgName: string
   plan: string
-  userName: string
-  userEmail: string
-  userImage: string | null
   role: string
-  unread?: number // not shown here: the bell in the top bar carries the count
   /** Mobile only: whether the slide-out menu is open. Always visible from lg up. */
   open?: boolean
   onClose?: () => void
 }
 
-// A button that opens a plain list of links. Escape and a click outside close it, and focus
-// returns to the button. Following a link also closes the mobile drawer.
-function UserMenu({
-  orgSlug,
-  userName,
-  userImage,
-  role,
-  onClose,
-}: {
-  orgSlug: string
-  userName: string
-  userImage: string | null
-  role: string
-  onClose?: () => void
-}) {
-  const [open, setOpen] = useState(false)
-  const wrapperRef = useRef<HTMLDivElement>(null)
-  const buttonRef = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-
-    function onMouseDown(e: MouseEvent) {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) setOpen(false)
-    }
-
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        setOpen(false)
-        buttonRef.current?.focus()
-      }
-    }
-
-    document.addEventListener("mousedown", onMouseDown)
-    document.addEventListener("keydown", onKeyDown)
-    return () => {
-      document.removeEventListener("mousedown", onMouseDown)
-      document.removeEventListener("keydown", onKeyDown)
-    }
-  }, [open])
-
-  function follow() {
-    setOpen(false)
-    onClose?.()
-  }
-
-  const itemClass =
-    "flex w-full items-center gap-2.5 h-11 lg:h-9 px-3 rounded-lg text-[15px] lg:text-sm text-white/90 hover:bg-white/10 hover:text-white focus:bg-white/10 focus:outline-none"
-
-  return (
-    <div ref={wrapperRef} className="relative px-3 py-3 border-t border-white/10 flex-shrink-0">
-      {open && (
-        <ul
-          id="user-menu"
-          aria-label="Your account"
-          className="absolute bottom-full left-3 right-3 mb-1 rounded-xl border border-white/10 bg-ink-soft p-1 shadow-lg z-30"
-        >
-          <li>
-            <Link href={`/${orgSlug}/me`} onClick={follow} className={itemClass}>
-              <User className="h-4 w-4 flex-shrink-0" aria-hidden />
-              My profile
-            </Link>
-          </li>
-          <li>
-            <Link href={`/${orgSlug}/settings/preferences`} onClick={follow} className={itemClass}>
-              <SlidersHorizontal className="h-4 w-4 flex-shrink-0" aria-hidden />
-              Personal preferences
-            </Link>
-          </li>
-          <li>
-            <Link href={`/${orgSlug}/settings/security`} onClick={follow} className={itemClass}>
-              <Lock className="h-4 w-4 flex-shrink-0" aria-hidden />
-              Password and security
-            </Link>
-          </li>
-          <li>
-            {/* Server action sign-out: goes straight to the login page */}
-            <form action={signOutAction}>
-              <button type="submit" className={itemClass}>
-                <LogOut className="h-4 w-4 flex-shrink-0" aria-hidden />
-                Sign out
-              </button>
-            </form>
-          </li>
-        </ul>
-      )}
-
-      <button
-        ref={buttonRef}
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        aria-controls="user-menu"
-        className="flex w-full items-center gap-2.5 rounded-lg px-1 py-1 text-left hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-light"
-      >
-        <Avatar name={userName} image={userImage} className="h-9 w-9 bg-white/10 text-xs font-bold text-white" />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold truncate">{userName}</p>
-          <p className="text-xs text-white/60 truncate capitalize">{role.replace(/_/g, " ").toLowerCase()}</p>
-        </div>
-        <ChevronUp
-          aria-hidden
-          className={cn("h-4 w-4 flex-shrink-0 text-white/60 transition-transform", open ? "" : "rotate-180")}
-        />
-      </button>
-    </div>
-  )
-}
-export function Sidebar({ orgSlug, orgName, plan, userName, userImage, role, open = false, onClose }: Props) {
+export function Sidebar({ orgSlug, orgName, plan, role, open = false, onClose }: Props) {
   const pathname = usePathname()
 
   // Only show the items this role can use, and drop sections that end up empty
@@ -288,8 +174,6 @@ export function Sidebar({ orgSlug, orgName, plan, userName, userImage, role, ope
           </div>
         ))}
       </nav>
-
-      <UserMenu orgSlug={orgSlug} userName={userName} userImage={userImage} role={role} onClose={onClose} />
 
     </aside>
   )
