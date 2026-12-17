@@ -101,7 +101,7 @@ export async function saveEntry(tx: Db, actor: Actor, t: Target, input: Record<s
     const changed = Object.keys(values).filter((k) => (before[k] ?? null) !== values[k])
     const status = statusAfterSave(who, row.form, row.status)
     const asked = status === "PENDING" && row.status !== "PENDING"
-    if (!changed.length && !asked) return { asked: false }
+    if (!changed.length && !asked) return { id: row.id, asked: false }
     const { count } = await tx.employeeForm.updateMany({
       where: { id: row.id, updatedAt: row.updatedAt },
       data: {
@@ -114,7 +114,7 @@ export async function saveEntry(tx: Db, actor: Actor, t: Target, input: Record<s
     })
     if (!count) throw new UserError(CHANGED)
     await log(tx, actor, "formChanged", row, changed)
-    return { asked }
+    return { id: row.id, asked }
   }
 
   const person = await tx.employee.findFirst({ where: { id: t.employeeId, orgId }, select: { id: true } })
@@ -133,7 +133,7 @@ export async function saveEntry(tx: Db, actor: Actor, t: Target, input: Record<s
     },
   })
   await log(tx, actor, "formAdded", row, Object.keys(values).filter((k) => values[k]))
-  return { asked: status === "PENDING" }
+  return { id: row.id, asked: status === "PENDING" }
 }
 
 // Two people adding at the same moment wait for each other here, so no number is given twice

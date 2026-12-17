@@ -23,6 +23,7 @@ const ROUTE_LABELS: Record<string, string> = {
   learning: "Learning",
   engagement: "Engagement",
   helpdesk: "Help Desk",
+  "it-assets": "IT & Assets",
   analytics: "Analytics",
   documents: "Documents",
   account: "Account",
@@ -44,6 +45,8 @@ const SUB_LABELS: Record<string, string> = {
   holidays: "Holidays",
   security: "Password and security",
   preferences: "Personal preferences",
+  "take-home": "Take-home passes",
+  "security-hygiene": "Security hygiene",
 }
 
 type Props = {

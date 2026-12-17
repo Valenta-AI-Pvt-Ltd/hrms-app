@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Bot, Users, UserPlus, ClipboardList, DoorOpen,
   CalendarOff, Timer, Clock, TrendingUp, DollarSign, GraduationCap,
   Heart, Headphones, BarChart2, FileText, Settings,
-  ChevronRight, ChevronUp, User, Lock, LogOut, SlidersHorizontal, X,
+  Laptop, ChevronRight, ChevronUp, User, Lock, LogOut, SlidersHorizontal, X,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Avatar } from "@/components/ui/avatar"
@@ -16,7 +16,7 @@ import { signOutAction } from "@/server/actions/signout"
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   LayoutDashboard, Bot, Users, UserPlus, ClipboardList, DoorOpen,
   CalendarOff, Timer, Clock, TrendingUp, DollarSign, GraduationCap,
-  Heart, Headphones, BarChart2, FileText, Settings,
+  Heart, Headphones, BarChart2, FileText, Settings, Laptop,
 }
 
 const ALL = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"]
@@ -67,6 +67,12 @@ const NAV: { section: string; items: Item[] }[] = [
     items: [
       { label: "Learning", href: "/learning", icon: "GraduationCap", roles: ALL },
       { label: "Engagement", href: "/engagement", icon: "Heart", roles: ALL },
+    ],
+  },
+  {
+    section: "Operations",
+    items: [
+      { label: "IT & Assets", href: "/it-assets", icon: "Laptop", roles: ALL },
       { label: "Help Desk", href: "/helpdesk", icon: "Headphones", roles: ALL },
     ],
   },

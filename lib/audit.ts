@@ -57,6 +57,7 @@ export const AUDIT_ACTIONS = {
   jobCreated: "job.created",
   jobUpdated: "job.updated",
   jobDeleted: "job.deleted",
+  securityReviewSaved: "security_review.saved",
   feedRemoved: "feed.removed", // HR removed what somebody else wrote
   photoUpdated: "photo.updated",
   photoRemoved: "photo.removed",
