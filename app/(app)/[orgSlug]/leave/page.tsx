@@ -1,15 +1,17 @@
 import { redirect } from "next/navigation"
 import { unscopedPrisma } from "@/lib/prisma"
 import { requireActor, type Actor } from "@/lib/access"
+import { ExtraDays } from "@/components/leave/extra-days"
 import { LeaveDashboard } from "@/components/leave/leave-dashboard"
+import { isoDay, orgToday } from "@/lib/dates"
+import { entitled } from "@/lib/leave-math"
+import { myCredits } from "@/server/leave-credits"
 import { getOrgSettings } from "@/lib/settings"
 import { orgYear } from "@/lib/dates"
 import { ensureBalances } from "@/lib/leave-balances"
-import { approvalsFor, canSeeApprovals } from "@/server/approvals"
 import { loadCalendar } from "@/lib/holidays"
 
 export const metadata = { title: "Leave" }
-
 
 export default async function LeavePage({
   params,
@@ -29,14 +31,15 @@ export default async function LeavePage({
   const employee = actor.employeeId
     ? await unscopedPrisma.employee.findFirst({
         where: { id: actor.employeeId, orgId: actor.orgId },
-        select: { id: true, firstName: true, lastName: true, locationId: true },
+        select: { id: true, locationId: true },
       })
     : null
 
   if (!employee) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <p className="text-gray-500">No employee record found for your account.</p>
+      <div className="rounded-2xl border border-line bg-white px-6 py-14 text-center">
+        <p className="font-semibold text-ink">You have no leave of your own</p>
+        <p className="mt-1 text-sm text-muted">Your account is not linked to an employee record.</p>
       </div>
     )
   }
@@ -44,12 +47,6 @@ export default async function LeavePage({
   const orgId = actor.orgId
   const { timezone } = await getOrgSettings(orgId)
   const currentYear = orgYear(timezone)
-
-  // Requests waiting for this person, by the workspace's approval routing (the same rule the
-  // approve and reject actions check). HR roles and anyone with reports get the approvals view.
-  const approvals = await approvalsFor(actor)
-  const isManager = canSeeApprovals(approvals.routing, actor)
-  const pendingIds = approvals.mine.leave.slice(0, 100).map((p) => p.id)
 
   // Creates this year's balance rows (with any carry forward) if they do not exist yet.
   // The same function runs when applying, on the profile page and in the chat.
@@ -59,7 +56,7 @@ export default async function LeavePage({
   // person's holidays. Requests can be for this year or next.
   const calendarRange = loadCalendar(orgId, new Date(Date.UTC(currentYear, 0, 1)), new Date(Date.UTC(currentYear + 1, 11, 31)))
 
-  const [leaveTypes, balances, myRequests, pendingRequests, calendar] = await Promise.all([
+  const [types, allBalances, myRequests, calendar, credits] = await Promise.all([
     // Only active types can be chosen for a new request
     unscopedPrisma.leaveType.findMany({
       where: { orgId, isActive: true },
@@ -79,27 +76,13 @@ export default async function LeavePage({
       take: 20,
     }),
 
-    isManager
-      ? unscopedPrisma.leaveRequest.findMany({
-          where: { orgId, status: "PENDING", id: { in: pendingIds } },
-          include: {
-            leaveType: { select: { name: true, code: true } },
-            employee: {
-              select: {
-                id: true,
-                firstName: true,
-                lastName: true,
-                user: { select: { name: true } },
-                department: { select: { name: true } },
-              },
-            },
-          },
-          orderBy: { createdAt: "asc" },
-          take: 100,
-        })
-      : Promise.resolve([]),
     calendarRange,
+    myCredits(actor),
   ])
+
+  // Comp off shows only to people who have some
+  const balances = allBalances.filter((b) => !b.leaveType.madeByApp || entitled(b) > 0)
+  const leaveTypes = types.filter((t) => !t.madeByApp || balances.some((b) => b.leaveTypeId === t.id))
 
   const leaveBalances = balances.sort(
     (a, b) => Number(b.leaveType.isActive) - Number(a.leaveType.isActive) || a.leaveType.name.localeCompare(b.leaveType.name)
@@ -110,15 +93,13 @@ export default async function LeavePage({
       orgId={orgId}
       orgSlug={orgSlug}
       employeeId={employee.id}
-      employeeName={employee.firstName + " " + employee.lastName}
-      isManager={isManager}
       leaveTypes={leaveTypes}
       leaveBalances={leaveBalances}
       myRequests={myRequests}
-      pendingRequests={pendingRequests}
-      year={currentYear}
       calendar={calendar}
       locationId={employee.locationId}
+      extraCount={credits.filter((c) => c.status === "PENDING").length}
+      extra={<ExtraDays orgSlug={orgSlug} rows={credits} today={isoDay(orgToday(timezone))} />}
     />
   )
 }

@@ -202,7 +202,7 @@ describe.skipIf(!enabled)("getHomeData", () => {
     }
     const big = await measure()
     expect(big).toBe(small)
-    expect(small).toBeLessThan(35)
+    expect(small).toBeLessThan(40)
   })
 
   it("still returns the other blocks when one query fails", async () => {

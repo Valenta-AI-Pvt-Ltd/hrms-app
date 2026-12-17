@@ -11,6 +11,7 @@ import { orgToday } from "@/lib/dates"
 import { employeeContext, workingDays } from "@/lib/holidays"
 import { seatUsage } from "@/lib/seats"
 import { notifyEmployee } from "@/lib/notify"
+import { syncCredits } from "@/lib/leave-balances"
 
 const HR_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
 const ADMIN_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN"]
@@ -287,6 +288,7 @@ export async function offboardEmployee(
         await tx.leaveRequest.update({ where: { id: r.id }, data: { toDate: exit, days: kept } })
         await giveBack(tx, actor.orgId, emp.id, r.leaveTypeId, r.fromDate, "used", r.days - kept)
       }
+      await syncCredits(tx, actor.orgId, [emp.id])
 
       const invites = await tx.organizationInvite.updateMany({
         where: { orgId: actor.orgId, email: emp.user.email, usedAt: null, expiresAt: { gt: new Date() } },

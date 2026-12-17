@@ -5,6 +5,8 @@ import { requireActor } from "@/lib/access"
 import { canAct, loadRouting } from "@/server/approvals"
 import { UserError } from "@/lib/employee-edit"
 import { notifyEmployee } from "@/lib/notify"
+import { withRetry } from "@/lib/retry"
+import { lockPerson, notAtHome, settleBalance } from "@/server/leave-settle"
 import { decideTimesheet } from "@/server/timesheets"
 import { revalidatePath } from "next/cache"
 
@@ -23,16 +25,6 @@ const shortDate = (d: Date) =>
   d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" })
 
 type Notice = { employeeId: string; title: string; body: string; type: string; link: string }
-
-// Postgres can reject one of two simultaneous writes (P2034). Try once more.
-async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn()
-  } catch (e) {
-    if ((e as { code?: string })?.code === "P2034") return await fn()
-    throw e
-  }
-}
 
 /** `seen` is the version of the timesheet on the approver's screen. */
 export type ApproveInput = { kind: "Leave"; id: string } | { kind: "Timesheet"; id: string; seen: string }
@@ -59,35 +51,15 @@ export async function approveItem(item: ApproveInput, orgSlug: string): Promise<
       if (!canAct(await loadRouting(tx, actor.orgId), actor, "leave", req.employeeId))
         throw new UserError("This request is not waiting for you")
 
+      await lockPerson(tx, req.employeeId)
+      await notAtHome(tx, req)
       const res = await tx.leaveRequest.updateMany({
         where: { id, orgId: actor.orgId, status: "PENDING" },
         data: { status: "APPROVED", approverId: actor.employeeId, approvedAt: new Date() },
       })
       if (res.count === 0) throw new UserError("Request not found or already handled")
 
-      const balance = await tx.leaveBalance.findFirst({
-        where: {
-          employeeId: req.employeeId,
-          leaveTypeId: req.leaveTypeId,
-          year: req.fromDate.getUTCFullYear(),
-        },
-        select: { id: true },
-      })
-      if (balance) {
-        // The database does the subtraction itself, so a request that arrives at the
-        // same moment cannot be overwritten
-        await tx.leaveBalance.update({
-          where: { id: balance.id },
-          data: {
-            pending: { decrement: req.days },
-            used: { increment: req.days },
-          },
-        })
-        await tx.leaveBalance.updateMany({
-          where: { id: balance.id, pending: { lt: 0 } },
-          data: { pending: 0 },
-        })
-      }
+      await settleBalance(tx, req, true)
 
       out.notice = {
         employeeId: req.employeeId,

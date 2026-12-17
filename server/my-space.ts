@@ -2,7 +2,7 @@ import "server-only"
 import { unscopedPrisma } from "@/lib/prisma"
 import { orgToday, DAY_MS } from "@/lib/dates"
 import { employeeContext, dayOff } from "@/lib/holidays"
-import { balancesFor, available } from "@/lib/leave-balances"
+import { balancesFor, available, entitled } from "@/lib/leave-balances"
 import { parseShift, type Shift } from "@/lib/shift"
 import { daysToSend, weekTotals } from "@/server/work-totals"
 
@@ -215,7 +215,7 @@ export async function getMySpace(orgId: string, employeeId: string, timezone: st
         color: b.color,
         available: available(b),
         booked: b.used + b.pending,
-        entitled: b.allocated + b.carried + b.adjusted,
+        entitled: entitled(b),
       })),
     timesheet: { toSend, minutes: sheet.minutes },
     courses: enrollments.map((e) => ({

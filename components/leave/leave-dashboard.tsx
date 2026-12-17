@@ -2,12 +2,12 @@
 
 import { SHORT_DATE } from "@/lib/display"
 import { useDisplay } from "@/components/display-provider"
-import { Fragment, useMemo, useState, useTransition } from "react"
+import { useMemo, useState, useTransition } from "react"
 import { Calendar, CheckCircle, XCircle, Clock, Plus, AlertTriangle, Inbox } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { available as daysLeft, entitled } from "@/lib/leave-math"
 import { contextFor, dayOff, workingDays, type CalendarData } from "@/lib/calendar"
-import { applyLeave, approveLeave, rejectLeave, cancelLeave } from "@/server/actions/leave"
+import { applyLeave, cancelLeave } from "@/server/actions/leave"
 
 type LeaveType = {
   id: string
@@ -22,6 +22,8 @@ type LeaveBalance = {
   id: string
   allocated: number
   adjusted?: number
+  creditUsed?: number
+  creditLeft?: number
   used: number
   pending: number
   carried: number
@@ -38,35 +40,17 @@ type LeaveRequest = {
   leaveType: { name: string; code: string }
 }
 
-type PendingRequest = {
-  id: string
-  fromDate: Date
-  toDate: Date
-  days: number
-  reason: string | null
-  status: string
-  leaveType: { name: string; code: string }
-  employee: {
-    firstName: string
-    lastName: string
-    user: { name: string | null }
-    department: { name: string } | null
-  }
-}
-
 type Props = {
   orgId: string
   orgSlug: string
   employeeId: string
-  employeeName: string
-  isManager: boolean
   leaveTypes: LeaveType[]
   leaveBalances: LeaveBalance[]
   myRequests: LeaveRequest[]
-  pendingRequests: PendingRequest[]
-  year: number // the current year in the workspace's time zone
   calendar: CalendarData // weekend days and holidays, so the count matches what the server deducts
   locationId: string | null
+  extra: React.ReactNode // comp off and granted days
+  extraCount: number // comp off requests that wait
 }
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
@@ -92,19 +76,16 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.
   },
 }
 
-type Tab = "balances" | "apply" | "history" | "approvals"
+type Tab = "balances" | "apply" | "history" | "extra"
 
 export function LeaveDashboard({
-  orgId, orgSlug, employeeId, employeeName,
-  isManager, leaveTypes, leaveBalances, myRequests, pendingRequests, year, calendar, locationId,
+  orgId, orgSlug, employeeId, leaveTypes, leaveBalances, myRequests, calendar, locationId, extra, extraCount,
 }: Props) {
   const show = useDisplay()
   const [tab, setTab] = useState<Tab>("balances")
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
-  const [rejectingId, setRejectingId] = useState<string | null>(null)
-  const [rejectReason, setRejectReason] = useState("")
 
   const [form, setForm] = useState({
     leaveTypeId: leaveTypes[0]?.id ?? "",
@@ -159,31 +140,6 @@ export function LeaveDashboard({
     })
   }
 
-  function handleApprove(requestId: string) {
-    startTransition(async () => {
-      const result = await approveLeave({ requestId, orgId, orgSlug })
-      if (!result.ok) {
-        showMessage("error", result.message ?? "Failed to approve")
-        return
-      }
-      showMessage("success", "Leave approved")
-    })
-  }
-
-  function handleReject(requestId: string) {
-    if (!rejectReason.trim()) { setError("Please enter a reason"); return }
-    startTransition(async () => {
-      const result = await rejectLeave({ requestId, reason: rejectReason, orgId, orgSlug })
-      if (!result.ok) {
-        showMessage("error", result.message ?? "Failed to reject")
-        return
-      }
-      showMessage("success", "Leave rejected")
-      setRejectingId(null)
-      setRejectReason("")
-    })
-  }
-
   function handleCancel(requestId: string) {
     startTransition(async () => {
       const result = await cancelLeave({ requestId, orgId, orgSlug })
@@ -199,7 +155,7 @@ export function LeaveDashboard({
     { id: "balances", label: "My balances" },
     { id: "apply", label: "Apply for leave" },
     { id: "history", label: "My requests", count: myRequests.filter((r) => r.status === "PENDING").length || undefined },
-    ...(isManager ? [{ id: "approvals" as Tab, label: "Approvals", count: pendingRequests.length || undefined }] : []),
+    { id: "extra", label: "Comp off and extra days", count: extraCount || undefined },
   ]
 
   // Summary figures for the strip
@@ -209,32 +165,15 @@ export function LeaveDashboard({
   const totalPending = leaveBalances.reduce((n, b) => n + b.pending, 0)
   const myOpen = myRequests.filter((r) => r.status === "PENDING").length
   const figures = [
-    { label: "Days available", value: totalLeft, icon: Calendar, attention: false },
-    { label: "Used this year", value: totalUsed, icon: CheckCircle, attention: false },
-    { label: "Pending approval", value: totalPending, icon: Clock, attention: false },
-    isManager
-      ? { label: "Waiting for you", value: pendingRequests.length, icon: Inbox, attention: pendingRequests.length > 0 }
-      : { label: "My open requests", value: myOpen, icon: Inbox, attention: false },
+    { label: "Days available", value: totalLeft, icon: Calendar },
+    { label: "Used this year", value: totalUsed, icon: CheckCircle },
+    { label: "Pending approval", value: totalPending, icon: Clock },
+    { label: "My open requests", value: myOpen, icon: Inbox },
   ]
   const recent = myRequests.slice(0, 4)
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-semibold text-ink leading-tight">Leave</h1>
-          <p className="text-sm text-muted mt-1">{employeeName}, {year}</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setTab("apply")}
-          className="h-10 px-4 inline-flex items-center gap-2 rounded-lg bg-brand text-sm font-semibold text-white hover:bg-brand-dark self-start sm:self-auto"
-        >
-          <Plus className="h-4 w-4" aria-hidden /> Apply for leave
-        </button>
-      </div>
-
       {(error || success) && (
         <div
           role={error ? "alert" : "status"}
@@ -250,23 +189,20 @@ export function LeaveDashboard({
 
       {/* Summary strip */}
       <section aria-label="Summary" className="grid grid-cols-2 xl:grid-cols-4 gap-px overflow-hidden rounded-xl border border-line bg-line">
-        {figures.map(({ label, value, icon: Icon, attention }) => (
+        {figures.map(({ label, value, icon: Icon }) => (
           <button
             key={label}
             type="button"
-            onClick={() => setTab(label === "Waiting for you" ? "approvals" : label === "My open requests" || label === "Pending approval" ? "history" : "balances")}
+            onClick={() => setTab(label === "My open requests" || label === "Pending approval" ? "history" : "balances")}
             className="relative bg-white px-5 py-4 text-left hover:bg-page transition-colors"
           >
             <span
-              className={cn(
-                "absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-lg",
-                attention ? "bg-brand text-white" : "bg-brand-tint text-brand"
-              )}
+              className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-lg bg-brand-tint text-brand"
               aria-hidden
             >
               <Icon className="h-[18px] w-[18px]" />
             </span>
-            <span className={cn("block text-[28px] font-semibold leading-none tabular-nums", attention ? "text-brand" : "text-ink")}>
+            <span className="block text-[28px] font-semibold leading-none tabular-nums text-ink">
               {value}
             </span>
             <span className="mt-2 block text-sm text-muted">{label}</span>
@@ -275,6 +211,7 @@ export function LeaveDashboard({
       </section>
 
       {/* Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
       <nav aria-label="Leave sections" className="max-w-full overflow-x-auto [scrollbar-width:none]">
         <ul className="inline-flex rounded-lg bg-page p-1">
           {tabs.map((t) => (
@@ -299,6 +236,12 @@ export function LeaveDashboard({
           ))}
         </ul>
       </nav>
+        {tab !== "apply" && (
+          <button type="button" onClick={() => setTab("apply")} className="h-10 px-4 inline-flex items-center gap-2 rounded-lg bg-brand text-sm font-semibold text-white hover:bg-brand-dark">
+            <Plus className="h-4 w-4" aria-hidden /> Apply for leave
+          </button>
+        )}
+      </div>
 
       {tab === "balances" && (
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
@@ -350,6 +293,9 @@ export function LeaveDashboard({
                     <span className="rounded-md bg-page px-2 py-1 text-ink">Used <span className="font-semibold tabular-nums">{b.used}</span></span>
                     {b.pending > 0 && (
                       <span className="rounded-md bg-amber-50 px-2 py-1 text-amber-800">Pending <span className="font-semibold tabular-nums">{b.pending}</span></span>
+                    )}
+                    {(b.creditLeft ?? 0) > 0 && (
+                      <span className="rounded-md bg-brand-tint px-2 py-1 text-brand-dark">Extra, with an end date <span className="font-semibold tabular-nums">{b.creditLeft}</span></span>
                     )}
                     {b.carried > 0 && (
                       <span className="rounded-md bg-page px-2 py-1 text-ink">Carried <span className="font-semibold tabular-nums">{b.carried}</span></span>
@@ -551,10 +497,12 @@ export function LeaveDashboard({
                 Not counted: {holidaysInRange.join(", ")} (holiday{holidaysInRange.length > 1 ? "s" : ""}).
               </p>
             )}
-            <p className="mt-4 text-xs text-muted">Weekends and holidays are not counted. Your manager is told as soon as you submit.</p>
+            <p className="mt-4 text-xs text-muted">Weekends and holidays are not counted. The person who approves it is told as soon as you submit.</p>
           </aside>
         </form>
       )}
+
+      {tab === "extra" && extra}
 
       {tab === "history" && (
         <div>
@@ -608,104 +556,6 @@ export function LeaveDashboard({
                           )}
                         </td>
                       </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {tab === "approvals" && isManager && (
-        <div>
-          {pendingRequests.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-gray-300 py-14 text-center">
-              <CheckCircle className="h-10 w-10 text-emerald-500 mb-3" aria-hidden />
-              <p className="font-semibold text-ink">You&apos;re all caught up</p>
-              <p className="text-sm text-muted">New leave requests from your team will show here.</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto rounded-xl border border-line bg-white">
-              <table className="w-full min-w-[820px] text-sm">
-                <thead>
-                  <tr className="border-b border-line bg-page/60 text-left text-xs font-medium text-muted">
-                    <th className="px-4 py-2.5 font-medium">Employee</th>
-                    <th className="px-4 py-2.5 font-medium">Leave type</th>
-                    <th className="px-4 py-2.5 font-medium">Dates</th>
-                    <th className="px-4 py-2.5 font-medium">Days</th>
-                    <th className="px-4 py-2.5 font-medium">Reason</th>
-                    <th className="px-4 py-2.5 text-right font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pendingRequests.map((req) => {
-                    const rejecting = rejectingId === req.id
-                    return (
-                      <Fragment key={req.id}>
-                        <tr className={cn("border-t border-line first:border-t-0", rejecting ? "bg-red-50/40" : "hover:bg-page/50")}>
-                          <td className="px-4 py-3">
-                            <div className="flex items-center gap-3">
-                              <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-brand-tint text-xs font-semibold text-brand">
-                                {req.employee.firstName[0]}{req.employee.lastName[0]}
-                              </span>
-                              <span className="min-w-0">
-                                <span className="block truncate font-semibold text-ink">{req.employee.firstName} {req.employee.lastName}</span>
-                                <span className="block truncate text-xs text-muted">{req.employee.department?.name ?? "No department"}</span>
-                              </span>
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 text-ink">{req.leaveType.name}</td>
-                          <td className="px-4 py-3 text-ink whitespace-nowrap">
-                            {show.range(req.fromDate, req.toDate)}
-                          </td>
-                          <td className="px-4 py-3 font-semibold text-ink tabular-nums">{req.days}</td>
-                          <td className="px-4 py-3 max-w-[14rem] truncate text-muted">{req.reason || "—"}</td>
-                          <td className="px-4 py-3">
-                            <div className="flex justify-end gap-2">
-                              <button
-                                onClick={() => handleApprove(req.id)}
-                                disabled={isPending || rejecting}
-                                className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 text-[13px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                              >
-                                <CheckCircle className="h-3.5 w-3.5" aria-hidden /> Approve
-                              </button>
-                              <button
-                                onClick={() => { setRejectingId(rejecting ? null : req.id); setRejectReason("") }}
-                                disabled={isPending}
-                                className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white text-[13px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
-                              >
-                                <XCircle className="h-3.5 w-3.5" aria-hidden /> {rejecting ? "Cancel" : "Reject"}
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                        {rejecting && (
-                          <tr className="bg-red-50/40">
-                            <td colSpan={6} className="px-4 pb-3">
-                              <div className="flex flex-col gap-2 sm:flex-row sm:pl-12">
-                                <label htmlFor={`reject-${req.id}`} className="sr-only">Reason for rejection</label>
-                                <input
-                                  id={`reject-${req.id}`}
-                                  type="text"
-                                  placeholder="Why is it being rejected? The employee will see this."
-                                  value={rejectReason}
-                                  onChange={(e) => setRejectReason(e.target.value)}
-                                  className="h-10 min-w-0 flex-1 rounded-lg border border-red-200 bg-white px-3 text-sm text-ink focus:outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100"
-                                  autoFocus
-                                />
-                                <button
-                                  onClick={() => handleReject(req.id)}
-                                  disabled={isPending}
-                                  className="h-10 px-4 rounded-lg bg-red-600 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
-                                >
-                                  Confirm rejection
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </Fragment>
                     )
                   })}
                 </tbody>

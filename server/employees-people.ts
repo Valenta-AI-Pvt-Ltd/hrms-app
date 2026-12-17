@@ -1,5 +1,5 @@
 import { unscopedPrisma as prisma } from "@/lib/prisma"
-import { entitled } from "@/lib/leave-math"
+import { leftAfterPending } from "@/lib/load-credits"
 import { loadCalendar, contextFor, dayOff } from "@/lib/holidays"
 import type { Prisma } from "@prisma/client"
 import { requireActor } from "@/lib/access"
@@ -160,7 +160,7 @@ export async function liveStatus(orgId: string, today: Date) {
 }
 
 /* Pending leave that overlaps someone else's leave in the same department */
-async function clashMap(
+export async function clashMap(
   orgId: string,
   today: Date,
   pending: { id: string; employeeId: string; fromDate: Date; toDate: Date; employee: { departmentId: string | null } }[]
@@ -335,7 +335,6 @@ export async function getApprovalRows(orgSlug: string, viewer: Viewer, type?: st
   await remindOverdue(org.id, org.slug, routing, pending, now)
 
   const today = await todayFor(org.id)
-  const year = today.getUTCFullYear()
   const ids = (list: { id: string }[]) => list.slice(0, APPROVAL_PAGE_LIMIT).map((p) => p.id)
 
   const [leaves, sheets] = await Promise.all([
@@ -355,11 +354,9 @@ export async function getApprovalRows(orgSlug: string, viewer: Viewer, type?: st
     return { waiting: d === 0 ? "Sent today" : `Waiting ${d} day${d === 1 ? "" : "s"}`, overdue: d > routing.reminderDays }
   }
 
-  const [clashes, balances] = await Promise.all([
+  const [clashes, leftAfter] = await Promise.all([
     clashMap(org.id, today, leaves),
-    prisma.leaveBalance.findMany({
-      where: { orgId: org.id, year, employeeId: { in: leaves.map((l) => l.employeeId) } },
-    }),
+    leftAfterPending(prisma, org.id, leaves),
   ])
 
   const fmtDay = await shortDay()
@@ -388,8 +385,7 @@ export async function getApprovalRows(orgSlug: string, viewer: Viewer, type?: st
   }
 
   for (const l of leaves) {
-    const bal = balances.find((b) => b.employeeId === l.employeeId && b.leaveTypeId === l.leaveTypeId)
-    const left = bal ? entitled(bal) - bal.used - l.days : null
+    const left = leftAfter.get(l.id) ?? null
     const clash = clashes.get(l.id)
     const range =
       l.fromDate.getTime() === l.toDate.getTime()
@@ -399,7 +395,7 @@ export async function getApprovalRows(orgSlug: string, viewer: Viewer, type?: st
     let details = range
     let safe = true
     let checkLabel = "Safe to approve"
-    if (left !== null) details += `, ${left} days left after`
+    if (left !== null) details += left < 0 ? `, ${-left} days more than the balance` : `, ${left} days left after`
     if (clash) {
       details += `, clashes with ${clash}`
       safe = false
