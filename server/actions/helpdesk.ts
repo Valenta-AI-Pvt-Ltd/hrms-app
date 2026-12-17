@@ -7,7 +7,7 @@ import { notifyUser as notify } from "@/lib/notify"
 import { revalidatePath } from "next/cache"
 import type { Role, TicketStatus } from "@prisma/client"
 
-const TICKET_CATEGORIES = ["IT", "HR", "Finance", "Letter request", "Expense claim", "Other"]
+const TICKET_CATEGORIES = ["IT", "Finance", "Letter request", "Expense claim", "Other"]
 const HR_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
 const STATUSES: TicketStatus[] = ["OPEN", "IN_PROGRESS", "ON_HOLD", "RESOLVED", "CLOSED"]
 
@@ -33,6 +33,7 @@ export async function createTicket(
     if (title.length < 3 || title.length > 120) return { ok: false, message: "Title must be 3 to 120 characters" }
     if (description.length < 5 || description.length > 2000)
       return { ok: false, message: "Description must be 5 to 2000 characters" }
+    if (category === "HR") return { ok: false, message: "Questions for HR go to the HR Desk page" }
     if (!TICKET_CATEGORIES.includes(category)) return { ok: false, message: "Choose a category" }
 
     const ticket = await unscopedPrisma.helpDeskTicket.create({

@@ -307,6 +307,7 @@ model Employee {
   jobs              WorkJobMember[]
   timeLogs          TimeLog[]
   securityChecks    SecurityCheck[]
+  hrRequests        HrRequest[]
 
   @@unique([orgId, employeeCode])
   @@index([orgId, status])
@@ -700,6 +701,42 @@ model SecurityCheck {
   @@unique([reviewId, employeeId])
   @@index([employeeId])
   @@map("security_checks")
+}
+
+// A question or issue somebody raised with HR. Not a help desk ticket: managers can see the requests
+// of their people, except the private ones.
+model HrRequest {
+  id               String          @id @default(cuid())
+  orgId            String
+  employeeId       String // whom it is about
+  createdById      String // user id; HR can raise one for somebody else
+  raisedAt         DateTime // chosen on the form; createdAt is when it reached HR
+  category         String // see lib/hr-desk.ts
+  priority         String? // "High", "Medium" or "Low"; empty: not set
+  description      String
+  proposedSolution String?
+  isPrivate        Boolean         @default(false) // only HR and the person
+  status           HrRequestStatus @default(OPEN)
+  respondedById    String? // user id
+  resolution       String?
+  rating           Int? // 1 to 5, by the person, once it is completed
+  fileUrl          String? // where the file is, see lib/storage
+  fileName         String?
+  fileType         String?
+  fileSize         Int?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  employee         Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, raisedAt])
+  @@index([employeeId])
+  @@map("hr_requests")
+}
+
+enum HrRequestStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
 }
 
 // The company feed on Home

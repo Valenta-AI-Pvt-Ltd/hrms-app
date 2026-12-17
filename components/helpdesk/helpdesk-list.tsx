@@ -43,6 +43,7 @@ export type Ticket = {
 }
 
 const CATEGORIES = ["IT", "HR", "Finance", "Letter request", "Expense claim", "Other"]
+const NEW_TICKET_CATEGORIES = CATEGORIES.filter((c) => c !== "HR") // questions for HR go to the HR desk
 
 const CATEGORY_ICON: Record<string, typeof Laptop> = {
   IT: Laptop,
@@ -203,7 +204,7 @@ export function HelpdeskList({
                 {tickets.length > 0 ? "No tickets match your search" : showAll ? "No tickets yet" : "No open tickets"}
               </p>
               <p className="mt-1 max-w-sm text-sm text-muted">
-                {tickets.length > 0 ? "Try another word or category." : "When you need help from HR, IT or Finance, raise a ticket and track it here."}
+                {tickets.length > 0 ? "Try another word or category." : "When you need help from IT or Finance, raise a ticket and track it here."}
               </p>
             </div>
           ) : (
@@ -315,7 +316,7 @@ export function HelpdeskList({
 
 export function NewTicket({ orgSlug, onClose }: { orgSlug: string; onClose: () => void }) {
   const router = useRouter()
-  const [category, setCategory] = useState(CATEGORIES[0])
+  const [category, setCategory] = useState(NEW_TICKET_CATEGORIES[0])
   const [title, setTitle] = useState("")
   const [description, setDescription] = useState("")
   const [message, setMessage] = useState("")
@@ -377,7 +378,7 @@ export function NewTicket({ orgSlug, onClose }: { orgSlug: string; onClose: () =
           <fieldset>
             <legend className="text-xs font-medium text-muted">Category</legend>
             <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {CATEGORIES.map((c) => {
+              {NEW_TICKET_CATEGORIES.map((c) => {
                 const Icon = CATEGORY_ICON[c] ?? HelpCircle
                 const on = category === c
                 return (

@@ -5,6 +5,7 @@ export const NOTICE_TYPES = [
   { key: "timesheet", label: "Timesheets", hint: "Your timesheet was approved or sent back" },
   { key: "goal", label: "Goals", hint: "A new comment on your goal" },
   { key: "helpdesk", label: "Help desk", hint: "Replies and changes on your tickets" },
+  { key: "hrdesk", label: "HR requests", hint: "HR answered your request" },
   { key: "people", label: "Team changes", hint: "New people report to you" },
   { key: "feed", label: "Feeds", hint: "A comment on your post" },
   { key: "feedback", label: "Feedback", hint: "A colleague gave you feedback" },
