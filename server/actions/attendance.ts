@@ -46,10 +46,14 @@ export async function checkIn(
   }
 }
 
-export async function checkOut(orgSlug: string): Promise<AttendanceResult> {
+/** Ends today's work. The note is optional and shown with the day. */
+export async function checkOut(orgSlug: string, note = ""): Promise<AttendanceResult> {
   try {
     const actor = await requireActor(orgSlug)
     if (!actor.employeeId) return { ok: false, message: "You do not have an employee record" }
+
+    const text = typeof note === "string" ? note.trim() : ""
+    if (text.length > 200) return { ok: false, message: "The note can be up to 200 characters" }
 
     const rec = await unscopedPrisma.attendanceRecord.findUnique({
       where: { employeeId_date: { employeeId: actor.employeeId, date: await today(actor.orgId) } },
@@ -59,10 +63,12 @@ export async function checkOut(orgSlug: string): Promise<AttendanceResult> {
 
     const out = new Date()
     const hours = Math.round(((out.getTime() - rec.checkIn.getTime()) / 3600000) * 100) / 100
-    await unscopedPrisma.attendanceRecord.update({
-      where: { id: rec.id },
-      data: { checkOut: out, hoursWorked: hours },
+    // Only the first of two clicks at the same moment counts
+    const { count } = await unscopedPrisma.attendanceRecord.updateMany({
+      where: { id: rec.id, checkOut: null },
+      data: { checkOut: out, hoursWorked: hours, checkOutNote: text || null },
     })
+    if (!count) return { ok: false, message: "You have already checked out today" }
 
     revalidatePath(`/${orgSlug}/attendance`)
     revalidatePath(`/${orgSlug}/people`, "layout")

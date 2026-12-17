@@ -3,19 +3,6 @@
 import { useEffect, useState } from "react"
 import { zonedParts } from "@/lib/dates"
 
-export type AttendanceDay = {
-  date: string
-  num: number
-  kind: string
-  label?: string
-  off?: string | null
-  checkIn?: string | null
-  checkOut?: string | null
-  hours?: number | null
-}
-
-export type Shift = { start: number; end: number; label: string } // minutes after midnight
-
 /** The current time, refreshed every `ms` (null until the page has loaded in the browser). */
 export function useNow(ms: number) {
   const [now, setNow] = useState<Date | null>(null)
@@ -56,16 +43,9 @@ export const minutesOf = (moment: string | Date, companyTimeZone: string) => {
   return hour * 60 + minute
 }
 
-/** 570 → "9:30 AM" */
-export const clock = (min: number) => {
-  const h = Math.floor(min / 60) % 24
-  const m = min % 60
-  return `${((h + 11) % 12) + 1}${m ? ":" + String(m).padStart(2, "0") : ""} ${h < 12 ? "AM" : "PM"}`
-}
-
 /** Minutes worked on a day; while still checked in, counted up to `now`. */
-export function workedMinutes(d: AttendanceDay, now: Date | null): number | null {
-  if (d.hours != null) return Math.round(d.hours * 60)
+export function workedMinutes(d: { checkIn: string | null; checkOut: string | null; hours: number | null }, now: Date | null): number | null {
+  if (d.hours !== null) return Math.round(d.hours * 60)
   if (d.checkIn && d.checkOut) return Math.round((new Date(d.checkOut).getTime() - new Date(d.checkIn).getTime()) / 60000)
   if (d.checkIn && now) return Math.round((now.getTime() - new Date(d.checkIn).getTime()) / 60000)
   return null

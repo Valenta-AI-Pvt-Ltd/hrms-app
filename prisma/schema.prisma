@@ -578,6 +578,7 @@ model AttendanceRecord {
   status        String?
   isRegularised Boolean   @default(false)
   source        String?
+  checkOutNote  String?
   employee      Employee  @relation(fields: [employeeId], references: [id])
 
   @@unique([employeeId, date])
