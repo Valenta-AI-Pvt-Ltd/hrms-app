@@ -9,6 +9,7 @@ import {
   dayIn, FILE_TOO_LARGE, fitsFilters, maySeeRequest, MAX_FILE_BYTES, momentOf, ratingGroup, STATUS, STATUSES,
   type RequestFilters, type RequestStatus,
 } from "@/lib/hr-desk"
+import { inView } from "@/lib/it-assets"
 import { notifyEmployee, notifyHr } from "@/lib/notify"
 import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
@@ -102,6 +103,19 @@ export async function requestsPage(actor: Actor, f: RequestFilters, open?: strin
     counts: { all: found.length, ...(Object.fromEntries(STATUSES.map((s) => [s, count(s)])) as Record<RequestStatus, number>) },
     high: found.filter((r) => r.priority === "High").length,
   }
+}
+
+/** How many requests and checklists this person can see, for the tabs. */
+export async function deskCounts(actor: Actor): Promise<{ requests: number; onboarding: number }> {
+  const { orgId, employeeId } = actor
+  const hr = isHr(actor)
+  const people = hr ? [] : await unscopedPrisma.employee.findMany({ where: { orgId }, select: { id: true, managerId: true } })
+  const mine = hr ? {} : { employeeId: { in: [...inView("team_me", employeeId, people)!] } }
+  const [requests, onboarding] = await Promise.all([
+    unscopedPrisma.hrRequest.count({ where: { orgId, ...mine, ...(hr ? {} : { OR: [{ isPrivate: false }, { employeeId: employeeId ?? "" }] }) } }),
+    unscopedPrisma.onboardingChecklist.count({ where: { orgId, ...mine } }),
+  ])
+  return { requests, onboarding }
 }
 
 /** Name of the manager and whether there is a record, for the form. */

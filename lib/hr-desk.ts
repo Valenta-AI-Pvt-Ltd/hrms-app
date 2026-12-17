@@ -58,7 +58,7 @@ export type RequestFilters = {
   size: number
 }
 
-const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v)
+export const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v)
 
 /** Reads the address of the page. Anything that is not allowed becomes the usual choice. */
 export function readRequestFilters(sp: Search, isHr: boolean): RequestFilters {
@@ -118,7 +118,7 @@ export type Filterable = {
   rating: number | null
   proposedSolution: string | null
 }
-const within = (day: string, from: string, to: string) => (!from || day >= from) && (!to || day <= to)
+export const within = (day: string, from: string, to: string) => (!from || day >= from) && (!to || day <= to)
 const fits = (w: With, there: boolean) => w === "any" || there === (w === "yes")
 const oneOf = (list: string[], v: string) => !list.length || list.includes(v)
 

@@ -59,6 +59,9 @@ export const AUDIT_ACTIONS = {
   hrRequestRaised: "hr_request.raised",
   hrRequestAnswered: "hr_request.answered",
   hrRequestFileOpened: "hr_request.file_opened",
+  onboardingStarted: "onboarding.started",
+  onboardingChanged: "onboarding.changed",
+  onboardingRemoved: "onboarding.removed",
   feedRemoved: "feed.removed", // HR removed what somebody else wrote
   photoUpdated: "photo.updated",
   photoRemoved: "photo.removed",

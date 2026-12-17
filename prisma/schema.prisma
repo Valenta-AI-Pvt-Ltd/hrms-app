@@ -308,6 +308,7 @@ model Employee {
   timeLogs          TimeLog[]
   securityChecks    SecurityCheck[]
   hrRequests        HrRequest[]
+  checklist         OnboardingChecklist?
 
   @@unique([orgId, employeeCode])
   @@index([orgId, status])
@@ -731,6 +732,22 @@ model HrRequest {
   @@index([orgId, raisedAt])
   @@index([employeeId])
   @@map("hr_requests")
+}
+
+// The onboarding checklist of a new joiner. The items are fixed, see lib/onboarding.ts.
+model OnboardingChecklist {
+  id          String    @id @default(cuid())
+  orgId       String
+  employeeId  String    @unique
+  done        String[]  @default([]) // keys of the items that are ticked
+  createdById String // user ids
+  changedById String?
+  changedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  employee    Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, createdAt])
+  @@map("onboarding_checklists")
 }
 
 enum HrRequestStatus {

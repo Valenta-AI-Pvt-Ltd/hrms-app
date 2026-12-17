@@ -6,6 +6,7 @@ import { Person, Tag } from "@/components/it-assets/parts"
 import { NOT_SET, PAGE_SIZES, STATUS, STATUSES, type RequestFilters, type RequestStatus } from "@/lib/hr-desk"
 import { cn } from "@/lib/utils"
 import type { RequestRow } from "@/server/hr-desk"
+import { CountButtons, Pager } from "./desk-bar"
 import { RequestDetail, STATUS_TONE } from "./request-detail"
 import { useAddress } from "./use-address"
 
@@ -45,24 +46,10 @@ export function RequestList({ orgSlug, isHr, filters, rows, opened, counts, tota
   }
   const detail = rows.find((r) => r.id === openId) ?? (opened?.id === openId ? opened : null)
   const on = filters.status.length === 1 ? filters.status[0] : filters.status.length ? null : "all"
-  const first = (page - 1) * filters.size + 1
 
   return (
     <div className="space-y-4" aria-busy={pending}>
-      <div className="flex flex-wrap items-center gap-2 text-[13px]" role="group" aria-label="Status">
-        <span className="font-semibold text-ink" aria-hidden>Status</span>
-        {(["all", ...STATUSES] as const).map((s) => (
-          <button
-            key={s}
-            type="button"
-            aria-pressed={on === s}
-            onClick={() => go({ status: s === "all" ? "" : s })}
-            className={cn("rounded-full border px-3.5 py-2", on === s ? "border-ink bg-ink text-white" : "border-line bg-white text-ink hover:border-brand/50")}
-          >
-            {s === "all" ? "All" : STATUS[s]} <span className="ml-1 font-semibold tabular-nums">{counts[s]}</span>
-          </button>
-        ))}
-      </div>
+      <CountButtons label="Status" name="status" options={STATUSES.map((x) => [x, STATUS[x]] as const)} value={on} counts={counts} />
 
       {total === 0 ? (
         <div className="rounded-2xl border border-dashed border-gray-300 bg-white px-6 py-14 text-center">
@@ -106,23 +93,7 @@ export function RequestList({ orgSlug, isHr, filters, rows, opened, counts, tota
               </tbody>
             </table>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-[13px] text-muted">
-            <p>
-              Showing {first}–{first + rows.length - 1} of {total} {total === 1 ? "request" : "requests"} · Select a description to read everything
-            </p>
-            <div className="flex items-center gap-2">
-              <label className="flex items-center gap-2">
-                Rows per page
-                <select value={filters.size} onChange={(e) => go({ size: e.target.value })} className="h-9 rounded-lg border border-gray-300 bg-white px-2 text-ink">
-                  {PAGE_SIZES.map((n) => (
-                    <option key={n}>{n}</option>
-                  ))}
-                </select>
-              </label>
-              <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => go({ page: String(page - 1) })} className="h-9 w-9 rounded-lg border border-gray-300 text-ink disabled:opacity-40">‹</button>
-              <button type="button" aria-label="Next page" disabled={page >= pages} onClick={() => go({ page: String(page + 1) })} className="h-9 w-9 rounded-lg border border-gray-300 text-ink disabled:opacity-40">›</button>
-            </div>
-          </div>
+          <Pager page={page} pages={pages} size={filters.size} sizes={PAGE_SIZES} shown={rows.length} total={total} one="request" many="requests" hint="Select a description to read everything" />
         </div>
       )}
       {detail && (
