@@ -306,6 +306,7 @@ model Employee {
   feedLikes         FeedLike[]
   jobs              WorkJobMember[]
   timeLogs          TimeLog[]
+  securityChecks    SecurityCheck[]
 
   @@unique([orgId, employeeCode])
   @@index([orgId, status])
@@ -664,6 +665,41 @@ model TimeLog {
   @@index([employeeId, date])
   @@index([jobId])
   @@map("time_logs")
+}
+
+// One round of device and account checks. Asset agreements and take-home passes are not here:
+// they are entries of the profile forms (EmployeeForm, "asset" and "assetTakeHome").
+model SecurityReview {
+  id        String          @id @default(cuid())
+  orgId     String
+  date      DateTime        @db.Date
+  runById   String // user id
+  createdAt DateTime        @default(now())
+  checks    SecurityCheck[]
+
+  @@unique([orgId, date])
+  @@map("security_reviews")
+}
+
+// The result of one person in a review
+model SecurityCheck {
+  id             String         @id @default(cuid())
+  orgId          String
+  reviewId       String
+  employeeId     String
+  itemsChecked   Int
+  issuesFound    Int
+  score          Int // 0 to 100
+  daysSinceLogin Int? // empty: not known
+  actionDone     Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  review         SecurityReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  employee       Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([reviewId, employeeId])
+  @@index([employeeId])
+  @@map("security_checks")
 }
 
 // The company feed on Home

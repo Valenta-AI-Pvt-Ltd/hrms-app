@@ -10,12 +10,17 @@ import {
 import { UserError } from "@/lib/employee-edit"
 import { mayChange, type FormName } from "@/lib/related-forms"
 import { unscopedPrisma } from "@/lib/prisma"
+import { isAbove } from "@/server/reporting-line"
 import { openFile, removeFile, saveFile } from "@/lib/storage"
 
 const HR_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
 
 // HR and the person; not their manager
 const maySee = (actor: Actor, employeeId: string) => HR_ROLES.includes(actor.role) || actor.employeeId === employeeId
+
+// Signed asset agreements are also shown to the people this person reports to, on the IT & Assets page
+const mayOpen = async (actor: Actor, d: { employeeId: string; type: string }) =>
+  maySee(actor, d.employeeId) || (d.type === "asset_agreement" && (await isAbove(actor, d.employeeId)))
 
 export type DocumentRow = { id: string; type: string; formId: string | null; name: string; contentType: string | null; size: number; addedOn: string; addedBy: string }
 
@@ -104,7 +109,7 @@ async function touchEntry(tx: Prisma.TransactionClient, actor: Actor, employeeId
 /** The file of a document this person may open, or null. Every opening is in the audit log. */
 export async function openDocument(actor: Actor, id: string) {
   const row = await unscopedPrisma.employeeDocument.findFirst({ where: { id, orgId: actor.orgId } })
-  if (!row || !maySee(actor, row.employeeId)) return null
+  if (!row || !(await mayOpen(actor, row))) return null
   const body = await openFile(row.fileUrl)
   if (!body) {
     console.error("[documents] the file of document", id, "is missing")
