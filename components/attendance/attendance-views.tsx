@@ -1,11 +1,11 @@
 "use client"
 
-import { useRef, useTransition } from "react"
+import { useRef, useState, useTransition, type Ref } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { ArrowRight, CalendarDays, ChartGantt, ChevronLeft, ChevronRight, Table2 } from "lucide-react"
 import { useDisplay } from "@/components/display-provider"
-import { attendanceTotals, dayOfMoment, MAX_DAYS, monthOf, samePeriod, stepPeriod, VIEWS, weekOf, type AttendanceRow, type AttendanceView, type DayState, type Period } from "@/lib/attendance"
-import type { Shift } from "@/lib/shift"
+import { attendanceTotals, dayOfMoment, MAX_DAYS, monthOf, reach, readPeriod, samePeriod, stepPeriod, VIEWS, weekOf, type AttendanceRow, type AttendanceView, type DayState, type Period } from "@/lib/attendance"
+import { clockLabel, type Shift } from "@/lib/shift"
 import { cn } from "@/lib/utils"
 import { hhmm, LiveTimer, minutesOf, useNow, workedMinutes } from "./attendance-time"
 
@@ -37,9 +37,10 @@ function Pay({ d }: { d: AttendanceRow }) {
 const detailOf = (d: AttendanceRow) =>
   [d.checkIn && (d.home ? "Work from home" : "Office"), d.state === "weekend" && "Weekend", d.detail].filter(Boolean).join(" · ")
 
-/** When the work of a day started and ended, in minutes after midnight on the company's clock. */
+/** When the work of a day started and ended: for the bars in minutes on the company's clock, in words on the person's own clock. */
 function useSpans() {
-  const { companyTimeZone: zone } = useDisplay()
+  const show = useDisplay()
+  const zone = show.companyTimeZone
   const now = useNow(30000)
   return {
     now,
@@ -49,7 +50,7 @@ function useSpans() {
       // Work past midnight fills the rest of its day
       return { start: minutesOf(d.checkIn, zone), end: !end ? null : dayOfMoment(end, zone) > d.date ? 24 * 60 : minutesOf(end, zone) }
     },
-    times: (d: AttendanceRow) => (d.checkIn ? `${hhmm(minutesOf(d.checkIn, zone))} – ${d.checkOut ? hhmm(minutesOf(d.checkOut, zone)) : "not yet out"}` : "—"),
+    times: (d: AttendanceRow) => (d.checkIn ? `${show.time(d.checkIn)} – ${d.checkOut ? show.time(d.checkOut) : "not yet out"}` : "—"),
   }
 }
 
@@ -75,7 +76,7 @@ function TimelineView({ days, shift, todayIso }: ViewProps) {
           <span role="columnheader" className={head}>Day</span>
           <span role="columnheader" className="flex justify-between text-[11px] tabular-nums text-muted">
             <span className="sr-only">Time worked, from </span>
-            {[0, 1, 2, 3, 4].map((i) => <span key={i}>{hhmm(from + ((to - from) / 4) * i)}</span>)}
+            {[0, 1, 2, 3, 4].map((i) => <span key={i}>{clockLabel(from + ((to - from) / 4) * i).replace(":00", "")}</span>)}
           </span>
           <span role="columnheader" className={head}>In – out</span>
           <span role="columnheader" className={head}>Worked</span>
@@ -202,15 +203,27 @@ export function AttendanceViews({ view, period, ...p }: ViewProps & { view: Atte
   const pathname = usePathname()
   const [pending, start] = useTransition()
   const fromInput = useRef<HTMLInputElement>(null)
+  const [problem, setProblem] = useState("")
+  const { timeZone, companyTimeZone } = useDisplay()
+  const otherClock = timeZone !== companyTimeZone
   const now = useNow(60000)
 
-  const go = (to: Period, v: AttendanceView = view) => start(() => router.push(`${pathname}?view=${v}&from=${to.from}&to=${to.to}`, { scroll: false }))
+  const go = (to: Period, v: AttendanceView = view) => {
+    setProblem("")
+    start(() => router.push(`${pathname}?view=${v}&from=${to.from}&to=${to.to}`, { scroll: false }))
+  }
+  // A date the page would refuse is not opened, so the person sees why
+  const open = (to: Period) => {
+    if (samePeriod(readPeriod(to, new Date(todayIso)), to)) return go(to)
+    setProblem("Choose a date within about a year of today")
+  }
   // The other end follows when the two would cross or be too far apart
   const limit = (iso: string, n: number) => new Date(Date.parse(iso) + n * 86400000).toISOString().slice(0, 10)
-  const setFrom = (from: string) => from && go({ from, to: period.to < from || period.to > limit(from, MAX_DAYS - 1) ? from : period.to })
-  const setTo = (to: string) => to && go({ from: period.from > to || period.from < limit(to, 1 - MAX_DAYS) ? to : period.from, to })
+  const setFrom = (from: string) => open({ from, to: period.to < from || period.to > limit(from, MAX_DAYS - 1) ? from : period.to })
+  const setTo = (to: string) => open({ from: period.from > to || period.from < limit(to, 1 - MAX_DAYS) ? to : period.from, to })
 
   const presets = [["This week", weekOf(todayIso)], ["Next week", weekOf(todayIso, 1)], ["This month", monthOf(todayIso)]] as const
+  const limits = reach(todayIso)
   const isPreset = presets.some(([, x]) => samePeriod(x, period))
   const totals = attendanceTotals(days, todayIso)
   const minutes = days.reduce((a, d) => a + (workedMinutes(d, d.state === "in_progress" ? now : null) ?? 0), 0)
@@ -226,16 +239,17 @@ export function AttendanceViews({ view, period, ...p }: ViewProps & { view: Atte
         <div className="flex w-full items-end gap-1.5 sm:w-auto sm:gap-2">
           <button type="button" onClick={() => go(stepPeriod(period, -1))} className={arrow} aria-label="Earlier"><ChevronLeft className="h-4 w-4" aria-hidden /></button>
           <label className="min-w-0 flex-1 sm:w-40"><span className="mb-1 block text-xs font-medium text-ink">From</span>
-            <input ref={fromInput} key={period.from} type="date" defaultValue={period.from} onChange={(e) => setFrom(e.target.value)} className={date} /></label>
+            <DateBox ref={fromInput} value={period.from} limits={limits} onPick={setFrom} className={date} /></label>
           <ArrowRight className="mb-3 hidden h-4 w-4 flex-shrink-0 text-muted sm:block" aria-hidden />
           <label className="min-w-0 flex-1 sm:w-40"><span className="mb-1 block text-xs font-medium text-ink">To</span>
-            <input key={period.to} type="date" defaultValue={period.to} onChange={(e) => setTo(e.target.value)} className={date} /></label>
+            <DateBox value={period.to} limits={limits} onPick={setTo} className={date} /></label>
           <button type="button" onClick={() => go(stepPeriod(period, 1))} className={arrow} aria-label="Later"><ChevronRight className="h-4 w-4" aria-hidden /></button>
         </div>
         <div className="flex flex-wrap gap-2">
           {presets.map(([label, x]) => <button key={label} type="button" aria-pressed={samePeriod(x, period)} onClick={() => go(x)} className={chip(samePeriod(x, period))}>{label}</button>)}
           <button type="button" aria-pressed={!isPreset} onClick={() => fromInput.current?.focus()} className={chip(!isPreset)}>Custom</button>
         </div>
+        {problem && <p role="alert" className="w-full text-sm text-red-600">{problem}</p>}
       </section>
 
       <dl aria-label="Days in this period" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -267,13 +281,54 @@ export function AttendanceViews({ view, period, ...p }: ViewProps & { view: Atte
           {view === "calendar" && <CalendarView {...p} />}
         </div>
         <footer className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3.5 text-xs text-muted sm:px-5">
-          <Key cls="bg-gray-200">Shift {hhmm(shift.start)} – {hhmm(shift.end)}</Key>
+          <Key cls="bg-gray-200">Shift {clockLabel(shift.start)} – {clockLabel(shift.end)}</Key>
+          {otherClock && <span>The shift{view === "timeline" && ", the scale and the bars"} use company time. Check-in and check-out are in your own time.</span>}
           {view === "timeline" && <><Key cls="bg-brand">Time worked</Key><Key cls={STRIPES}>In progress</Key></>}
           <span className="sm:ml-auto">Absent <strong className="tabular-nums text-ink">{totals.absent}</strong></span>
           <span>Hours worked <strong className="tabular-nums text-ink">{hhmm(minutes)}</strong></span>
         </footer>
       </section>
     </>
+  )
+}
+
+/**
+ * A date box that lets the person finish typing. Every key can already make a valid date ("0002" on the
+ * way to 2026), so typed dates count on Enter or when the box is left. A day picked in the calendar
+ * of the browser counts at once.
+ */
+function DateBox({ ref, value, limits, onPick, className }: { ref?: Ref<HTMLInputElement>; value: string; limits: Period; onPick: (iso: string) => void; className: string }) {
+  const [text, setText] = useState(value)
+  const [shown, setShown] = useState(value)
+  const typing = useRef(false)
+  if (shown !== value) {
+    // Another period was opened
+    setShown(value)
+    setText(value)
+  }
+  const done = (iso: string) => {
+    typing.current = false
+    setText(value) // the new period brings its own date; an unfinished or refused one goes away
+    if (iso && iso !== value) onPick(iso)
+  }
+  return (
+    <input
+      ref={ref}
+      type="date"
+      min={limits.from}
+      max={limits.to}
+      value={text}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") done(e.currentTarget.value)
+        else if (e.key !== "Tab") typing.current = true
+      }}
+      onChange={(e) => {
+        setText(e.target.value)
+        if (!typing.current) done(e.target.value)
+      }}
+      onBlur={(e) => done(e.target.value)}
+      className={className}
+    />
   )
 }
 

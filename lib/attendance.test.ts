@@ -23,29 +23,39 @@ describe("attendance days", () => {
   })
   it("counts the week of 20 December as in the design: 6.5 payable, 3.5 leave", () => {
     const days = [
-      at("2026-12-20", { off: weekend }), at("2026-12-21", { leave: { ...casual, half: true } }),
-      ...["2026-12-22", "2026-12-23", "2026-12-24"].map((x) => at(x, { leave: casual })),
+      at("2026-12-20", { off: weekend }), at("2026-12-21", { leaves: [{ ...casual, half: true }] }),
+      ...["2026-12-22", "2026-12-23", "2026-12-24"].map((x) => at(x, { leaves: [casual] })),
       at("2026-12-25", { off: { kind: "holiday", name: "Christmas" } }), at("2026-12-26", { off: weekend }),
     ]
     expect(attendanceTotals(days, "2026-12-16")).toEqual({ payable: 6.5, present: 0, leave: 3.5, holidays: 1, weekends: 2, absent: 0 })
   })
   it("does not pay absence, unpaid leave or a missing check-out", () => {
     expect(short("2026-12-15")).toEqual(["absent", 0])
-    expect(short("2026-12-15", { leave: { ...casual, isPaid: false } })).toEqual(["leave", 0])
+    expect(short("2026-12-15", { leaves: [{ ...casual, isPaid: false }] })).toEqual(["leave", 0])
     expect(short("2026-12-15", { record: worked(false) })).toEqual(["no_checkout", 0])
     expect(short("2026-12-16")).toEqual(["today", null])
   })
   it("pays both halves of a day", () => {
     const half = { ...casual, half: true }
-    expect(short("2026-12-15", { leave: half, record: worked() })).toEqual(["present", 1])
-    expect(short("2026-12-15", { leave: { ...half, isPaid: false }, record: worked() })).toEqual(["present", 0.5])
-    const missed = at("2026-12-15", { leave: half })
+    expect(short("2026-12-15", { leaves: [half], record: worked() })).toEqual(["present", 1])
+    expect(short("2026-12-15", { leaves: [{ ...half, isPaid: false }], record: worked() })).toEqual(["present", 0.5])
+    const missed = at("2026-12-15", { leaves: [half] })
     expect(attendanceTotals([missed], "2026-12-16")).toMatchObject({ payable: 0.5, leave: 0.5, absent: 0.5 })
-    expect(attendanceTotals([at("2026-12-15", { leave: half, record: worked() })], "2026-12-16")).toMatchObject({ payable: 1, present: 0.5, leave: 0.5 })
+    expect(attendanceTotals([at("2026-12-15", { leaves: [half], record: worked() })], "2026-12-16")).toMatchObject({ payable: 1, present: 0.5, leave: 0.5 })
+  })
+  it("adds up two half days of leave", () => {
+    const morning = { ...casual, half: true }
+    const afternoon = { name: "Sick leave", isPaid: true, half: true }
+    const both = at("2026-12-15", { leaves: [morning, afternoon] })
+    expect(both).toMatchObject({ state: "leave", detail: "Annual leave + Sick leave", half: false, payable: 1 })
+    expect(attendanceTotals([both], "2026-12-16")).toMatchObject({ payable: 1, leave: 1, absent: 0 })
+    expect(short("2026-12-15", { leaves: [morning, { ...afternoon, isPaid: false }] })).toEqual(["leave", 0.5])
+    expect(at("2026-12-15", { leaves: [morning, morning] }).detail).toBe("Annual leave")
+    expect(short("2026-12-15", { leaves: [morning, casual] })).toEqual(["leave", 1]) // never more than a day
   })
   it("counts a worked weekend once, and leave over a weekend as weekend", () => {
     expect(attendanceTotals([at("2026-12-13", { off: weekend, record: worked() })], "2026-12-16")).toMatchObject({ payable: 1, present: 1, weekends: 0 })
-    expect(short("2026-12-13", { off: weekend, leave: { ...casual, isPaid: false } })).toEqual(["weekend", 1])
+    expect(short("2026-12-13", { off: weekend, leaves: [{ ...casual, isPaid: false }] })).toEqual(["weekend", 1])
   })
   it("pays nothing before joining or after the last day", () => {
     expect(short("2026-12-13", { off: weekend, joined: d("2026-12-14") })).toEqual(["outside", 0])

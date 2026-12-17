@@ -52,6 +52,21 @@ describe.skipIf(!enabled)("Attendance", () => {
     expect((await mine("far")).today.checkIn).toBeNull()
   })
 
+  it("adds up two half days of leave, and has nothing for an employee record that is gone", async () => {
+    const { todayIso } = await mine("emp")
+    const { weekOf } = await import("@/lib/attendance")
+    const week = weekOf(todayIso, 1)
+    const on = new Date(Date.parse(week.from) + 2 * DAY)
+    for (const [name, code] of [["Annual leave", "AL"], ["Sick leave", "SL"]]) {
+      const type = await db.leaveType.create({ data: { orgId, name, code, daysAllowed: 12 } })
+      await db.leaveRequest.create({ data: { orgId, employeeId: people.emp.employeeId, leaveTypeId: type.id, fromDate: on, toDate: on, days: 0.5, isHalfDay: true, status: "APPROVED" } })
+    }
+    expect((await mine("emp", week)).days[2]).toMatchObject({ state: "leave", detail: "Annual leave + Sick leave", payable: 1 })
+    const { myAttendance } = await import("@/server/attendance")
+    expect(await myAttendance({ ...people.emp, employeeId: "removed" }, {})).toBeNull()
+    expect(await myAttendance({ ...people.emp, employeeId: null }, {})).toBeNull()
+  })
+
   it("shows leave by name, a holiday and weekends of a coming week", async () => {
     const { todayIso } = await mine("emp")
     const { weekOf } = await import("@/lib/attendance")

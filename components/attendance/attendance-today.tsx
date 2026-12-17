@@ -5,10 +5,10 @@ import { Building2, Home, LogOut } from "lucide-react"
 import { useDisplay } from "@/components/display-provider"
 import { useRun } from "@/components/use-run"
 import type { AttendanceRow } from "@/lib/attendance"
-import type { Shift } from "@/lib/shift"
+import { clockLabel, type Shift } from "@/lib/shift"
 import { cn } from "@/lib/utils"
 import { checkIn, checkOut } from "@/server/actions/attendance"
-import { hhmm, LiveTimer, minutesOf } from "./attendance-time"
+import { hhmm, LiveTimer } from "./attendance-time"
 
 const button = "inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold disabled:opacity-60"
 
@@ -17,7 +17,7 @@ export function AttendanceToday({ orgSlug, today: d, shift }: { orgSlug: string;
   const show = useDisplay()
   const [note, setNote] = useState("")
   const { pending, message, run } = useRun()
-  const clock = (moment: string | null) => (moment ? hhmm(minutesOf(moment, show.companyTimeZone)) : "—")
+  const clock = (moment: string | null) => (moment ? show.time(moment) : "—")
   const live = !!d.checkIn && !d.checkOut
   const place = d.home ? "Working from home" : "In the office"
   const status = live ? `Checked in · ${place}` : d.checkOut ? "Checked out" : d.state === "leave" ? `On leave · ${d.detail}` : d.state === "holiday" ? `Holiday · ${d.detail}` : d.state === "weekend" ? "Weekend" : "Not checked in yet"
@@ -30,7 +30,7 @@ export function AttendanceToday({ orgSlug, today: d, shift }: { orgSlug: string;
           <p className="mt-1 flex items-center gap-2.5 text-lg font-semibold">
             <span className={cn("h-2.5 w-2.5 flex-shrink-0 rounded-full", live ? "bg-emerald-400" : "bg-white/40")} aria-hidden /> {status}
           </p>
-          <p className="mt-1 text-sm text-white/70">Shift {hhmm(shift.start)} – {hhmm(shift.end)}</p>
+          <p className="mt-1 text-sm text-white/70">Shift {clockLabel(shift.start)} – {clockLabel(shift.end)}{show.timeZone !== show.companyTimeZone && " (company time)"}</p>
         </div>
         <dl className="flex gap-6 sm:gap-8">
           <Figure label="Checked in">{clock(d.checkIn)}</Figure>

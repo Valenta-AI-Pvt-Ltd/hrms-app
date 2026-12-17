@@ -36,10 +36,23 @@ export type DayFacts = {
   today: Date
   off: DayOff
   optional?: string // an optional holiday: shown, but a working day
-  leave?: { name: string; isPaid: boolean; half: boolean }
+  leaves?: { name: string; isPaid: boolean; half: boolean }[] // every approved leave that covers the day
   record?: { checkIn: Date | null; checkOut: Date | null; hoursWorked: number | null; status: string | null; checkOutNote: string | null }
   joined?: Date | null
   left?: Date | null
+}
+
+/** All leave of one day together: a whole day, or one or two halves. */
+function leaveOf(all: NonNullable<DayFacts["leaves"]>) {
+  const parts = all.filter((l) => !l.half).slice(0, 1)
+  if (!parts.length) parts.push(...all.slice(0, 2))
+  if (!parts.length) return undefined
+  const size = (l: { half: boolean }) => (l.half ? 0.5 : 1)
+  return {
+    name: [...new Set(parts.map((l) => l.name))].join(" + "),
+    half: parts.reduce((n, l) => n + size(l), 0) < 1,
+    paid: parts.reduce((n, l) => n + (l.isPaid ? size(l) : 0), 0),
+  }
 }
 
 /**
@@ -51,9 +64,9 @@ export function attendanceDay(f: DayFacts): AttendanceRow {
   const t = f.date.getTime()
   const now = f.today.getTime()
   const r = f.record?.checkIn ? f.record : undefined
-  const leave = f.off ? undefined : f.leave // leave is not used up by days that are off anyway
+  const leave = f.off ? undefined : leaveOf(f.leaves ?? []) // leave is not used up by days that are off anyway
   const half = !!leave?.half
-  const paidLeave = leave?.isPaid ? (half ? 0.5 : 1) : 0
+  const paidLeave = leave?.paid ?? 0
   const row = (state: DayState, payable: number | null, detail: string | null = null): AttendanceRow => ({
     date: isoDay(f.date), state, payable, detail, half, home: r?.status === "wfh",
     checkIn: r?.checkIn?.toISOString() ?? null, checkOut: r?.checkOut?.toISOString() ?? null, hours: r?.hoursWorked ?? null, note: r?.checkOutNote ?? null,
@@ -113,6 +126,9 @@ export function stepPeriod(p: Period, step: 1 | -1): Period {
   const length = Math.round((to.getTime() - from.getTime()) / DAY_MS) + 1
   return period(plus(from, step * length), plus(to, step * length))
 }
+
+/** The first and last day that can be opened. */
+export const reach = (todayIso: string): Period => period(plus(day(todayIso)!, -REACH), plus(day(todayIso)!, REACH))
 
 /** The period asked for in the address, or this week (this month for the calendar) when it is missing, wrong, too long or too far away. */
 export function readPeriod(asked: { from?: string; to?: string; view?: string }, today: Date): Period {
