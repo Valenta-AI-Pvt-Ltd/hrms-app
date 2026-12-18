@@ -7,6 +7,7 @@ export const NOTICE_TYPES = [
   { key: "helpdesk", label: "Help desk", hint: "Replies and changes on your tickets" },
   { key: "hrdesk", label: "HR Desk", hint: "HR answered your request, or your onboarding started" },
   { key: "people", label: "Team changes", hint: "New people report to you" },
+  { key: "attendance", label: "Attendance", hint: "You or someone on your team did not check in or out" },
   { key: "feed", label: "Feeds", hint: "A comment on your post" },
   { key: "feedback", label: "Feedback", hint: "A colleague gave you feedback" },
   { key: "job", label: "Jobs", hint: "You were added to a job" },

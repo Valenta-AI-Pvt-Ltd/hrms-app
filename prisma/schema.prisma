@@ -310,6 +310,7 @@ model Employee {
   timeLogs          TimeLog[]
   securityChecks    SecurityCheck[]
   hrRequests        HrRequest[]
+  attendanceAlerts  AttendanceAlert[]
   leaveDraft        LeaveDraft?
   projectsAsked     Project[]
   checklist         OnboardingChecklist?
@@ -599,6 +600,24 @@ model AttendanceRecord {
   @@unique([employeeId, date])
   @@index([orgId, date])
   @@map("attendance_records")
+}
+
+// One alert about a day of attendance: no check-in, or no check-out. One per person, day and kind,
+// so the reporting manager is told once however often the check runs. See server/attendance-alerts.ts.
+model AttendanceAlert {
+  id         String    @id @default(cuid())
+  orgId      String
+  employeeId String
+  date       DateTime  @db.Date
+  kind       String // "no_check_in" | "no_check_out"
+  managerId  String? // the employee who was told; null when there is no reporting manager
+  createdAt  DateTime  @default(now())
+  emailedAt  DateTime? // when the email to the manager was sent
+  employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, date, kind])
+  @@index([orgId, date])
+  @@map("attendance_alerts")
 }
 
 // One day of work, sent for approval. What was done is in TimeLog, by employee and date.
