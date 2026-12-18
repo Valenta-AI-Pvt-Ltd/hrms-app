@@ -8,7 +8,7 @@ import { isHr, takeHomePage, todayOf } from "@/server/it-assets"
 
 export const metadata = { title: "Take-home passes" }
 
-const TONE = { Laptop: "blue", Headphones: "violet", Other: "grey" } as const
+const TONE = { Laptop: "blue", Headphones: "violet", Headset: "violet", Mouse: "green", Keyboard: "green", Monitor: "amber", UPS: "amber", Other: "grey" } as const
 const HEADS = ["Asset", "Employee", "Taken home on", "Purpose", "Raised by", "Logged"]
 
 export default async function TakeHomePage({ params, searchParams }: { params: Promise<{ orgSlug: string }>; searchParams: Promise<Search> }) {
@@ -32,7 +32,7 @@ export default async function TakeHomePage({ params, searchParams }: { params: P
         items={[
           { label: "Take-home records", value: f.total, note: "in this view" },
           { label: "Laptops out", value: f.laptops, note: "requests" },
-          { label: "Headphones out", value: f.headphones, note: "requests" },
+          { label: "Headphones and headsets out", value: f.headphones, note: "requests" },
           { label: "Missing issue date", value: f.noDate, note: f.noDate ? "needs fixing" : "none", alert: f.noDate > 0 },
         ]}
       />

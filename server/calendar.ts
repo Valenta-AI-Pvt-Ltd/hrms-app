@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client"
 import type { Actor } from "@/lib/access"
 import { DAY_MS, isoDay } from "@/lib/dates"
 import { contextFor, dayOff, isWorkingDay, loadCalendar } from "@/lib/holidays"
+import { partOn } from "@/lib/leave-fields"
 import { unscopedPrisma } from "@/lib/prisma"
 import { ACTIVE_STATUSES } from "@/server/employees-people"
 import { PROFILE_REVIEWERS } from "@/server/profile-requests"
@@ -50,7 +51,7 @@ export async function calendarMonth(actor: Actor, month: string, today: Date): P
         ],
       },
       select: {
-        employeeId: true, fromDate: true, toDate: true, status: true, isHalfDay: true,
+        employeeId: true, fromDate: true, toDate: true, status: true, isHalfDay: true, fromHalf: true, toHalf: true,
         leaveType: { select: { name: true } },
         employee: { select: { firstName: true, lastName: true, locationId: true } },
       },
@@ -77,7 +78,7 @@ export async function calendarMonth(actor: Actor, month: string, today: Date): P
       if (!isWorkingDay(ctx, new Date(t))) continue
       const date = isoDay(new Date(t))
       if (own)
-        events.push({ date, kind: "leave", title: l.leaveType.name, note: [l.isHalfDay && "Half day", l.status === "PENDING" ? "Waiting for approval" : "Approved"].filter(Boolean).join(", "), href: `${base}/leave` })
+        events.push({ date, kind: "leave", title: l.leaveType.name, note: [partOn(l, new Date(t)) !== "full" && "Half day", l.status === "PENDING" ? "Waiting for approval" : "Approved"].filter(Boolean).join(", "), href: `${base}/leave` })
       else events.push({ date, kind: "away", title: name, note: "On leave", href: `${base}/people/${l.employeeId}` })
     }
   }

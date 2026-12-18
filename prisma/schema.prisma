@@ -310,6 +310,8 @@ model Employee {
   timeLogs          TimeLog[]
   securityChecks    SecurityCheck[]
   hrRequests        HrRequest[]
+  leaveDraft        LeaveDraft?
+  projectsAsked     Project[]
   checklist         OnboardingChecklist?
   clearances        Clearance[]
   clearanceSigner   ClearanceSigner[]
@@ -561,7 +563,15 @@ model LeaveRequest {
   approverId    String?
   approvedAt    DateTime?
   rejectionNote String?
-  isHalfDay     Boolean     @default(false)
+  isHalfDay     Boolean     @default(false) // one day, half of it; see fromHalf
+  fromHalf      String? // "first" or "second": the half of the first day, empty for a full day
+  toHalf        String? // "first": the last day ends after its first half; only for more than one day
+  details       Json? // what this kind of leave asks for, see lib/leave-fields.ts
+  fileUrl       String? // the medical certificate or other proof, see lib/storage
+  fileName      String?
+  fileType      String?
+  fileSize      Int?
+  fileAddedAt   DateTime?
   remindedAt    DateTime?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
@@ -647,6 +657,45 @@ model TimesheetEntry {
 }
 
 // Work that time is logged against. Not a vacancy: that is JobPosting.
+/// A leave request that was saved but not sent. One per person; the file is not kept.
+model LeaveDraft {
+  id         String   @id @default(cuid())
+  orgId      String
+  employeeId String   @unique
+  data       Json // the fields of the form
+  updatedAt  DateTime @updatedAt
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@map("leave_drafts")
+}
+
+enum ProjectStatus {
+  PENDING // asked for by a team member, waiting for the manager
+  APPROVED
+  REJECTED
+  CLOSED // no new time can be logged on it
+}
+
+/// The projects people can choose when they log time. Managers and HR add them; others ask for one.
+model Project {
+  id            String        @id @default(cuid())
+  orgId         String
+  name          String
+  client        String?
+  status        ProjectStatus @default(APPROVED)
+  note          String? // why it was asked for, or why it was rejected
+  requestedById String? // the employee who asked for it; empty when it was added directly
+  createdById   String? // user id; empty for the projects made from time logged before the list existed
+  decidedById   String? // user id
+  decidedAt     DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  requestedBy   Employee?     @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+
+  @@index([orgId, status])
+  @@map("projects")
+}
+
 model WorkJob {
   id             String          @id @default(cuid())
   orgId          String

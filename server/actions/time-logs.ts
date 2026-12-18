@@ -6,7 +6,7 @@ import { run, valid, type RunResult } from "@/server/run"
 
 const what = z.object({
   client: z.string().trim().max(80, "The client can be up to 80 characters").default(""),
-  project: z.string().trim().min(1, "Pick or type a project first").max(80, "The project can be up to 80 characters"),
+  project: z.string().trim().min(1, "Choose a project first").max(80, "The project can be up to 80 characters"),
   task: z.string().trim().max(120, "Use up to 120 characters"),
   billable: z.boolean(),
 })

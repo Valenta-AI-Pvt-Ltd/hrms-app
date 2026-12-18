@@ -1,7 +1,5 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { SHORT_DATE } from "@/lib/display"
-import { getDisplay } from "@/lib/preferences"
 import { requireActor } from "@/lib/access"
 import { unscopedPrisma } from "@/lib/prisma"
 import { TimesheetTabs, type TimesheetTab } from "@/components/timesheets/timesheet-tabs"
@@ -9,22 +7,19 @@ import { MyTimesheet } from "@/components/timesheets/my-timesheet"
 import { TeamApprovals } from "@/components/timesheets/team-approvals"
 import { TimeLogs } from "@/components/timesheets/time-logs"
 import { Jobs } from "@/components/timesheets/jobs"
-import { ProjectsView, ScheduleView } from "@/components/timesheets/work-views"
-import { getOrgSettings } from "@/lib/settings"
-import { DAY_MS, isoDay, orgToday, orgWeekStart } from "@/lib/dates"
-import { WEEKS_BACK } from "@/lib/time-log"
+import { Projects } from "@/components/timesheets/projects"
 import { cn } from "@/lib/utils"
 import { approvalsFor, canSeeApprovals } from "@/server/approvals"
 import { assignable, jobRows } from "@/server/jobs"
+import { projectsPage } from "@/server/projects"
 import { timeLogData } from "@/server/time-logs"
 import { myWeek, teamApprovals } from "@/server/timesheets"
-import { workBetween } from "@/server/work-totals"
 
 export const metadata = { title: "Timesheets" }
 
-const TABS: TimesheetTab[] = ["logs", "timesheet", "approvals", "jobs", "projects", "schedule"]
+const TABS: TimesheetTab[] = ["logs", "timesheet", "approvals", "jobs", "projects"]
 
-type Search = { week?: string; tab?: string; month?: string; view?: string; day?: string; id?: string }
+type Search = { week?: string; tab?: string; month?: string; view?: string; day?: string; id?: string; open?: string }
 
 export default async function TimesheetsPage({ params, searchParams }: { params: Promise<{ orgSlug: string }>; searchParams: Promise<Search> }) {
   const { orgSlug } = await params
@@ -79,7 +74,7 @@ export default async function TimesheetsPage({ params, searchParams }: { params:
 }
 
 async function Tab({ tab, sp, actor, base }: { tab: TimesheetTab; sp: Search; actor: Awaited<ReturnType<typeof requireActor>>; base: string }) {
-  const { orgSlug, orgId } = actor
+  const { orgSlug } = actor
   if (tab === "approvals") return <TeamApprovals orgSlug={orgSlug} {...(await teamApprovals(actor, sp.id))} />
   if (tab === "timesheet") {
     const data = await myWeek(actor, sp)
@@ -95,27 +90,6 @@ async function Tab({ tab, sp, actor, base }: { tab: TimesheetTab; sp: Search; ac
     return <Jobs orgSlug={orgSlug} rows={rows} people={people} />
   }
 
-  const { timezone, weekendDays } = await getOrgSettings(orgId)
-  const today = orgToday(timezone).getTime()
-  const thisMonday = orgWeekStart(timezone).getTime()
-  const oldest = thisMonday - WEEKS_BACK * 7 * DAY_MS
-  const iso = (t: number) => isoDay(new Date(t))
-  const entries = await workBetween(orgId, actor.employeeId!, new Date(oldest), new Date(thisMonday + 6 * DAY_MS))
-  if (tab === "projects") return <ProjectsView entries={entries} todayIso={iso(today)} thisMonday={iso(thisMonday)} />
-
-  // The chosen week must be a Monday in the range, otherwise use this week
-  const asked = sp.week && /^\d{4}-\d{2}-\d{2}$/.test(sp.week) ? Date.parse(`${sp.week}T00:00:00Z`) : NaN
-  const week = asked >= oldest && asked <= thisMonday && new Date(asked).getUTCDay() === 1 ? asked : thisMonday
-  const show = await getDisplay()
-  return (
-    <ScheduleView
-      weekStart={iso(week)}
-      weekLabel={`Week of ${show.day(iso(week), SHORT_DATE)} to ${show.day(iso(week + 6 * DAY_MS), SHORT_DATE)}`}
-      todayIdx={week === thisMonday ? Math.round((today - week) / DAY_MS) : -1}
-      weekendIdx={[0, 1, 2, 3, 4, 5, 6].filter((i) => weekendDays.includes((i + 1) % 7))}
-      entries={entries}
-      prevHref={week > oldest ? `${base}?tab=schedule&week=${iso(week - 7 * DAY_MS)}` : null}
-      nextHref={week < thisMonday ? `${base}?tab=schedule&week=${iso(week + 7 * DAY_MS)}` : null}
-    />
-  )
+  const { canAdd, rows } = await projectsPage(actor)
+  return <Projects orgSlug={orgSlug} rows={rows} canAdd={canAdd} opened={sp.open} />
 }

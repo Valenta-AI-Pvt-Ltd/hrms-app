@@ -6,7 +6,7 @@ import { BREAK } from "@/lib/time-log"
 import { SENT } from "@/server/timesheet-lock"
 
 /*
- * Figures about someone's timesheets for Home, the profile and the Projects and Schedule tabs.
+ * Figures about someone's timesheets for Home and the profile.
  * A week from before timesheets were per day, sent as a whole, counts as it was sent.
  */
 

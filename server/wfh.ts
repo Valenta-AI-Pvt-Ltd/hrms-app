@@ -60,6 +60,8 @@ export async function wfhTeamRows(actor: Actor, state: "waiting" | "approved" | 
       late: false,
       decided: r.decidedAt ? show.on(r.decidedAt) + (by ? ` by ${by.displayName ?? `${by.firstName} ${by.lastName}`.trim()}` : "") : null,
       answer: r.note,
+      lines: [],
+      certificate: null,
     }
   })
 }

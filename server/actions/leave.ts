@@ -10,12 +10,22 @@ import { withRetry } from "@/lib/retry"
 import { lockPerson, notAtHome, settleBalance } from "@/server/leave-settle"
 import { tellApprover } from "@/server/tell-approver"
 import { ensureBalances, syncCredits } from "@/lib/leave-balances"
-import { employeeContext, workingDays } from "@/lib/holidays"
+import { employeeContext } from "@/lib/holidays"
+import { halvesNote, LEAVE_FORMS, leaveKind, leaveLength, readDetails, readHalves, sharesTime } from "@/lib/leave-fields"
+import { ACTIVE_STATUSES } from "@/server/employees-people"
 import { revalidatePath } from "next/cache"
 import type { Role } from "@prisma/client"
+import { z } from "zod"
+import { deleteDraft, saveDraft } from "@/server/leave-apply"
 
 const HR_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
 const DAY = 86400000
+
+const text = (n: number) => z.string().max(n).optional()
+const draftSchema = z.object({
+  leaveTypeId: text(100), fromDate: text(10), toDate: text(10), fromHalf: text(10), toHalf: text(10), reason: text(500),
+  handover: text(100), contact: text(40), relation: text(40), eventDate: text(10),
+})
 
 export type LeaveResult = { ok: boolean; message?: string; days?: number }
 
@@ -37,17 +47,22 @@ function parseDate(s: string): Date | null {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
 }
 
-// orgId and employeeId are accepted so existing pages keep compiling,
-// but they are ignored. The server uses the signed-in user instead.
-export async function applyLeave(data: {
+export type LeaveAsk = {
   employeeId?: string
   leaveTypeId: string
   fromDate: string
   toDate: string
+  fromHalf?: string // "full", "first" or "second"
+  toHalf?: string
   reason?: string
+  details?: Record<string, unknown> // the extra fields of this kind of leave
   orgId?: string
   orgSlug: string
-}): Promise<LeaveResult> {
+}
+
+// orgId and employeeId are accepted so existing pages keep compiling,
+// but they are ignored. The server uses the signed-in user instead.
+export async function applyLeave(data: LeaveAsk): Promise<LeaveResult & { id?: string }> {
   try {
     const actor = await requireActor(data.orgSlug)
     if (!actor.employeeId) throw new UserError("You do not have an employee record")
@@ -59,19 +74,34 @@ export async function applyLeave(data: {
     if ((to.getTime() - from.getTime()) / DAY > 366) throw new UserError("Date range is too long")
     if (from.getUTCFullYear() !== to.getUTCFullYear())
       throw new UserError("Leave cannot span two calendar years. Submit two requests.")
+    const halves = readHalves(from, to, data.fromHalf ?? "", data.toHalf ?? "")
+    if ("problem" in halves) throw new UserError(halves.problem)
+
+    const leaveType = await unscopedPrisma.leaveType.findFirst({
+      where: { id: data.leaveTypeId, orgId: actor.orgId },
+      select: { id: true, isActive: true, name: true, code: true, madeByApp: true },
+    })
+    if (!leaveType) throw new UserError("Leave type not found")
+    if (!leaveType.isActive) throw new UserError("This leave type is no longer offered")
+    const kind = leaveKind(leaveType)
+    const form = LEAVE_FORMS[kind]
+    if (!form.halfDays && (halves.fromHalf || halves.toHalf)) throw new UserError(`${leaveType.name} is taken in full days only`)
+    const reason = (data.reason ?? "").trim().slice(0, 500)
+    if (form.reason === "required" && reason.length < 3) throw new UserError(`Write the reason for ${leaveType.name.toLowerCase()}`)
+    const sent = data.details && typeof data.details === "object" ? data.details : {}
+    const cover = typeof sent.handover === "string" && sent.handover ? sent.handover : null
+    const coverer = cover && cover !== actor.employeeId
+      ? await unscopedPrisma.employee.findFirst({ where: { id: cover, orgId: actor.orgId, status: { in: [...ACTIVE_STATUSES] } }, select: { id: true, firstName: true, lastName: true, displayName: true } })
+      : null
+    const read = readDetails(kind, sent, new Map(coverer ? [[coverer.id, coverer.displayName ?? `${coverer.firstName} ${coverer.lastName}`.trim()]] : []))
+    if ("problem" in read) throw new UserError(read.problem)
 
     // Weekend days from the workspace settings, and holidays for this person's location
     // plus workspace-wide ones. Optional holidays still count as working days.
     const calendar = await employeeContext(actor.orgId, actor.employeeId, from, to)
-    const days = workingDays(calendar, from, to)
+    const span = { fromDate: from, toDate: to, ...halves }
+    const days = leaveLength(calendar, span)
     if (days === 0) throw new UserError("The selected dates have no working days")
-
-    const leaveType = await unscopedPrisma.leaveType.findFirst({
-      where: { id: data.leaveTypeId, orgId: actor.orgId },
-      select: { id: true, isActive: true },
-    })
-    if (!leaveType) throw new UserError("Leave type not found")
-    if (!leaveType.isActive) throw new UserError("This leave type is no longer offered")
 
     const employeeId = actor.employeeId
     const year = from.getUTCFullYear()
@@ -80,7 +110,7 @@ export async function applyLeave(data: {
     // booked in December), with any carry forward. Shared with the profile page and the chat.
     await ensureBalances(unscopedPrisma, actor.orgId, [employeeId], year)
 
-    await withRetry(() => unscopedPrisma.$transaction(
+    const id = await withRetry(() => unscopedPrisma.$transaction(
       async (tx) => {
         const balance = await tx.leaveBalance.findFirst({
           where: { orgId: actor.orgId, employeeId, leaveTypeId: leaveType.id, year },
@@ -90,12 +120,13 @@ export async function applyLeave(data: {
         const stillOffered = await tx.leaveType.count({ where: { id: leaveType.id, isActive: true } })
         if (!stillOffered) throw new UserError("This leave type is no longer offered")
         // Granted days and comp off have an end date, so they count only for the days they cover
-        const { left, notThen, otherYear } = await daysFor(tx, actor.orgId, { employeeId, leaveTypeId: leaveType.id, fromDate: from, toDate: to, days }, balance)
+        const { left, notThen, otherYear } = await daysFor(tx, actor.orgId, { employeeId, leaveTypeId: leaveType.id, days, ...span }, balance)
         if (days > left)
           throw new UserError(`Insufficient balance. Available: ${Math.max(0, left)} days${notThen ? `. ${notThen} extra ${notThen === 1 ? "day" : "days"} cannot be used on these dates` : ""}`)
         if (otherYear) throw new UserError(`Your leave in ${otherYear} needs the extra days. Choose fewer days or another leave type.`)
 
-        const overlap = await tx.leaveRequest.findFirst({
+        // Two halves of the same day can be asked for separately
+        const near = await tx.leaveRequest.findMany({
           where: {
             orgId: actor.orgId,
             employeeId,
@@ -103,15 +134,15 @@ export async function applyLeave(data: {
             fromDate: { lte: to },
             toDate: { gte: from },
           },
-          select: { id: true },
+          select: { fromDate: true, toDate: true, fromHalf: true, toHalf: true, isHalfDay: true },
         })
-        if (overlap) throw new UserError("You already have leave on some of these dates")
+        if (near.some((l) => sharesTime(l, span))) throw new UserError("You already have leave on some of these dates")
         const home = await tx.wfhRequest.count({
           where: { orgId: actor.orgId, employeeId, status: { in: ["PENDING", "APPROVED", "AUTO_APPROVED"] }, fromDate: { lte: to }, toDate: { gte: from } },
         })
         if (home) throw new UserError("You asked to work from home on some of these days. Cancel that request first.")
 
-        await tx.leaveRequest.create({
+        const created = await tx.leaveRequest.create({
           data: {
             orgId: actor.orgId,
             employeeId,
@@ -119,7 +150,11 @@ export async function applyLeave(data: {
             fromDate: from,
             toDate: to,
             days,
-            reason: data.reason?.slice(0, 500) ?? null,
+            fromHalf: halves.fromHalf,
+            toHalf: halves.toHalf,
+            isHalfDay: from.getTime() === to.getTime() && !!halves.fromHalf,
+            details: Object.keys(read.details).length ? read.details : undefined,
+            reason: reason || null,
             status: "PENDING",
           },
         })
@@ -128,13 +163,17 @@ export async function applyLeave(data: {
           data: { pending: { increment: days } },
         })
         await syncCredits(tx, actor.orgId, [employeeId])
+        // The draft was for this request
+        await tx.leaveDraft.deleteMany({ where: { employeeId } })
+        return created.id
       },
       { isolationLevel: "Serializable" }
     ))
-    await tellApprover(actor, "Leave request", `asked for ${days} day${days === 1 ? "" : "s"} of leave from ${shortDate(from)}.`, "team?tab=requests")
+    const note = halvesNote(span)
+    await tellApprover(actor, "Leave request", `asked for ${days} day${days === 1 ? "" : "s"} of ${leaveType.name.toLowerCase()} from ${shortDate(from)}${note ? ` (${note})` : ""}.`, "team?tab=requests")
 
     revalidatePath("/" + actor.orgSlug + "/leave", "layout") // the counts in the menu too
-    return { ok: true, days }
+    return { ok: true, days, id }
   } catch (e) {
     return fail(e)
   }
@@ -263,6 +302,28 @@ export async function cancelLeave(data: { requestId: string; orgId?: string; org
 
     revalidatePath("/" + actor.orgSlug + "/leave", "layout") // the counts in the menu too
     return { ok: true }
+  } catch (e) {
+    return fail(e)
+  }
+}
+/** Keeps the form for later. The file is not kept. */
+export async function saveLeaveDraft(orgSlug: string, input: unknown): Promise<LeaveResult> {
+  try {
+    const actor = await requireActor(orgSlug)
+    const data = draftSchema.safeParse(input)
+    if (!data.success) throw new UserError("The draft could not be read. Check the form.")
+    await saveDraft(actor, Object.fromEntries(Object.entries(data.data).filter(([, v]) => v)))
+    return { ok: true, message: "Draft saved. It is here when you come back." }
+  } catch (e) {
+    return fail(e)
+  }
+}
+
+export async function deleteLeaveDraft(orgSlug: string): Promise<LeaveResult> {
+  try {
+    await deleteDraft(await requireActor(orgSlug))
+    revalidatePath("/" + orgSlug + "/leave")
+    return { ok: true, message: "Draft deleted" }
   } catch (e) {
     return fail(e)
   }

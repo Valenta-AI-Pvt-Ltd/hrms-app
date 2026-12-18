@@ -103,8 +103,10 @@ export function TimeLogs(p: Props) {
             <div className="grid grid-cols-1 gap-3 @lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_9rem] @lg:items-end @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_10rem_auto]">
               <label className="block">
                 <span className="mb-1.5 block text-xs font-medium text-muted">Project or job</span>
-                <input list="ts-projects" value={project} onChange={(e) => setProject(e.target.value)} maxLength={80} placeholder="Choose or type a project" className={field} disabled={!!running} />
-                <datalist id="ts-projects">{data.projects.map((x) => <option key={x} value={x} />)}</datalist>
+                <select value={project} onChange={(e) => setProject(e.target.value)} className={field} disabled={!!running}>
+                  <option value="">Choose a project</option>
+                  {data.projects.map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-xs font-medium text-muted">What are you working on?</span>
@@ -160,6 +162,7 @@ export function TimeLogs(p: Props) {
                 )}
               </div>
             </div>
+            {!running && <p className="mt-3 text-xs text-muted">Project not in the list? <Link href={p.base.replace("tab=logs", "tab=projects")} className="font-semibold text-brand hover:underline">Ask for a new one</Link>.</p>}
             {running && <p className="mt-3 text-sm text-muted">Timer running: <strong className="text-ink">{running.project}</strong>{running.task && `, ${running.task}`}</p>}
             {message && <div className="mt-3"><RunMessage message={message} /></div>}
           </section>

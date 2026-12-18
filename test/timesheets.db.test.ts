@@ -63,6 +63,7 @@ describe.skipIf(!enabled)("Timesheets per day", () => {
     await person("emp", 0, "EMPLOYEE", "mgr")
     await person("far", 0, "MANAGER")
     await person("other", 1, "HR_ADMIN")
+    await db.project.createMany({ data: ["Enhancement", "Alpha", "Beta"].map((name) => ({ orgId: orgs[0].id, name })) })
     today = (await week("emp", "")).today
     yesterday = iso(Date.parse(today) - DAY)
   })
@@ -82,6 +83,8 @@ describe.skipIf(!enabled)("Timesheets per day", () => {
   afterAll(async () => {
     await clean()
     const w = { where: { orgId: { in: orgs.map((o) => o.id) } } }
+    await db.auditLog.deleteMany(w)
+    await db.project.deleteMany(w)
     await db.employee.updateMany({ ...w, data: { managerId: null } })
     await db.employee.deleteMany(w)
     await db.user.deleteMany(w)
@@ -101,7 +104,7 @@ describe.skipIf(!enabled)("Timesheets per day", () => {
       ["13:38", "14:23", "", "Break", 45, false],
       ["14:23", "19:25", "Hood Sweeney", "Enhancement", 302, true],
     ])
-    expect([w.approver, w.clients, w.projects]).toEqual(["mgr Test", ["Hood Sweeney"], ["Enhancement"]])
+    expect([w.approver, w.clients, w.projects]).toEqual(["mgr Test", ["Hood Sweeney"], ["Alpha", "Beta", "Enhancement"]])
   })
 
   it("refuses wrong entries", async () => {
@@ -343,5 +346,86 @@ describe.skipIf(!enabled)("Timesheets per day", () => {
     const off = new Date(all[1])
     await db.leaveRequest.create({ data: { orgId: orgs[0].id, employeeId: people.emp.employeeId, leaveTypeId: type.id, fromDate: off, toDate: off, days: 1, status: "APPROVED" } })
     expect(await left()).toEqual(all.slice(2))
+  })
+
+  it("shares one block of time between several projects, one after another", async () => {
+    const block = (lines: { project: string; minutes: number; billable?: boolean }[], from = "09:00", to = "13:00") =>
+      act().then((a) => a.saveTimesheetBlock(slug, yesterday, { from, to, lines: lines.map((l) => ({ task: "", billable: true, ...l })) }))
+    expect((await block([{ project: "Enhancement", minutes: 120 }, { project: "Alpha", minutes: 90, billable: false }])).message).toMatch(/add up to 3:30.*4:00/)
+    expect((await block([{ project: "Alpha", minutes: 120 }, { project: "alpha", minutes: 120 }])).message).toMatch(/twice/)
+    expect((await block([{ project: "Nowhere", minutes: 240 }])).message).toMatch(/not in the project list/)
+    expect((await block([{ project: "Enhancement", minutes: 150 }, { project: "alpha", minutes: 90, billable: false }])).ok).toBe(true)
+    expect((await week("emp", yesterday)).day.entries.map((e) => [e.project, e.from, e.to, e.billable])).toEqual([
+      ["Enhancement", "09:00", "11:30", true], ["Alpha", "11:30", "13:00", false],
+    ])
+    // The whole block is checked against the day
+    expect((await block([{ project: "Beta", minutes: 0 }], "12:00", "14:00")).message).toMatch(/overlaps with Alpha/)
+    expect((await block([{ project: "Beta", minutes: 0 }], "13:00", "14:00")).ok).toBe(true) // one project takes the whole block
+  })
+
+  it("logs time only on projects in the list, and keeps the name an old entry has", async () => {
+    await db.timeLog.create({ data: { orgId: orgs[0].id, employeeId: people.emp.employeeId, date: new Date(yesterday), project: "Typed long ago", minutes: 60, startedAt: new Date(`${yesterday}T03:30:00Z`) } })
+    const { id } = await db.timeLog.findFirstOrThrow({ where: { employeeId: people.emp.employeeId } })
+    expect((await add(yesterday, "09:00", "10:00", { project: "Typed long ago", task: "Changed" }, id)).ok).toBe(true)
+    expect((await add(yesterday, "10:00", "11:00", { project: "Typed long ago" })).message).toMatch(/not in the project list/)
+    expect((await (await logs()).addTimeLog(slug, yesterday, 1, { project: "Gone", task: "", billable: true })).message).toMatch(/not in the project list/)
+    expect((await add(yesterday, "10:00", "11:00", { project: "enhancement", client: "" })).ok).toBe(true) // written as in the list
+    expect((await week("emp", yesterday)).day.entries.map((e) => e.project)).toEqual(["Typed long ago", "Enhancement"])
+  })
+
+  describe("projects", () => {
+    const p = () => import("@/server/actions/projects")
+    const ask = async (k: string, name: string) => { as(k); return (await p()).addTimeProject(people[k].orgSlug, { name, client: "", note: "For the new client" }) }
+    afterEach(async () => {
+      await db.project.deleteMany({ where: { orgId: { in: orgs.map((o) => o.id) }, name: { notIn: ["Enhancement", "Alpha", "Beta"] } } })
+    })
+
+    it("lets managers and HR add projects, and others ask their manager", async () => {
+      expect((await ask("mgr", "Payroll")).message).toMatch(/Project added/)
+      expect((await ask("emp", "Mobile app")).message).toMatch(/once your manager approves/)
+      expect(await db.notification.count({ where: { userId: people.mgr.userId, title: "New project to approve" } })).toBe(1)
+      expect((await ask("emp", "mobile APP")).message).toMatch(/already asked/)
+      expect((await ask("hr", "payroll")).message).toMatch(/already a project/)
+      // Not in the list until it is approved
+      expect((await (await sheets()).myWeek(people.emp, {}))!.projects).not.toContain("Mobile app")
+      const { id } = await db.project.findFirstOrThrow({ where: { orgId: orgs[0].id, name: "Mobile app" } })
+      for (const k of ["emp", "far", "other"]) {
+        as(k)
+        expect((await (await p()).decideTimeProject(people[k].orgSlug, id, true, "")).ok, k).toBe(false)
+      }
+      as("mgr")
+      expect((await (await p()).decideTimeProject(slug, id, false, "")).message).toMatch(/reason/)
+      expect((await (await p()).decideTimeProject(slug, id, true, "")).ok).toBe(true)
+      expect((await (await p()).decideTimeProject(slug, id, true, "")).message).toMatch(/already handled/)
+      expect(await db.notification.count({ where: { userId: people.emp.userId, title: "Project approved" } })).toBe(1)
+      expect((await (await sheets()).myWeek(people.emp, {}))!.projects).toContain("Mobile app")
+    })
+
+    it("shows requests only to the one who asked, whoever decides and HR, and closes projects", async () => {
+      await ask("emp", "Secret idea")
+      const { projectsPage } = await import("@/server/projects")
+      const names = async (k: string) => (await projectsPage(people[k])).rows.map((r) => r.name)
+      expect(await names("far")).not.toContain("Secret idea")
+      expect(await names("mgr")).toContain("Secret idea")
+      expect(await names("hr")).toContain("Secret idea")
+      expect((await projectsPage(people.far)).canAdd).toBe(true) // the manager role
+      expect((await projectsPage(people.emp)).canAdd).toBe(false)
+      const alpha = await db.project.findFirstOrThrow({ where: { orgId: orgs[0].id, name: "Alpha" } })
+      as("emp")
+      expect((await (await p()).closeTimeProject(slug, alpha.id, true)).ok).toBe(false)
+      as("mgr")
+      expect((await (await p()).closeTimeProject(slug, alpha.id, true)).ok).toBe(true)
+      as("emp")
+      expect((await add(yesterday, "09:00", "10:00", { project: "Alpha" })).message).toMatch(/not in the project list/)
+      as("mgr")
+      expect((await (await p()).closeTimeProject(slug, alpha.id, false)).ok).toBe(true)
+    })
+
+    it("adds a name only once when two people add it at the same moment", async () => {
+      as("mgr")
+      const both = await Promise.all([(await p()).addTimeProject(slug, { name: "Twin", client: "", note: "" }), (await p()).addTimeProject(slug, { name: "twin", client: "", note: "" })])
+      expect(both.map((r) => r.ok).sort()).toEqual([false, true])
+      expect(await db.project.count({ where: { orgId: orgs[0].id, name: { equals: "twin", mode: "insensitive" } } })).toBe(1)
+    })
   })
 })

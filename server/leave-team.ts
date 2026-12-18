@@ -6,9 +6,11 @@ import { daysWaiting, isHrApprover } from "@/lib/approval-routing"
 import { SHORT_DATE } from "@/lib/display"
 import { onLeaveTodayWhere } from "@/lib/leave-today"
 import { leftAfterPending } from "@/lib/load-credits"
+import { detailLines, halvesNote, leaveKind, type Details } from "@/lib/leave-fields"
 import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
 import { approvalsFor, isOverdue } from "@/server/approvals"
+import { certificateState } from "@/server/leave-apply"
 import { ACTIVE_STATUSES, clashMap, liveStatus, type LiveStatus } from "@/server/employees-people"
 
 /*
@@ -78,7 +80,7 @@ export async function awayRows(actor: Actor, today: Date): Promise<{ today: Away
     key: l.id,
     type: l.leaveType.name,
     location: l.employee.location?.name ?? null,
-    when: show.range(l.fromDate, l.toDate) + (l.isHalfDay ? " (half day)" : ""),
+    when: show.range(l.fromDate, l.toDate) + (halvesNote(l) ? ` (${halvesNote(l)})` : ""),
     asked: show.on(l.createdAt, SHORT_DATE),
     approved: l.status !== "PENDING",
   })
@@ -97,22 +99,35 @@ export type RequestRow = {
   late: boolean // waiting longer than the reminder days
   decided: string | null // "15 Dec 2026 by Manav Shah"
   answer: string | null // why it was rejected
+  lines: string[] // the extra fields of this kind of leave, for example "Covers the work: Ravi Kumar"
+  certificate: { href: string; name: string } | { missing: true; required: boolean; due: string | null } | null
 }
 
-const requestInclude = { leaveType: { select: { name: true } }, employee: { select: person } } as const
+const requestInclude = { leaveType: { select: { name: true, code: true, madeByApp: true } }, employee: { select: person } } as const
 type Found = Prisma.LeaveRequestGetPayload<{ include: typeof requestInclude }>
 
-async function base() {
+async function base(rows: Found[]) {
   const show = await getDisplay()
-  return (l: Found) => ({
-    id: l.id,
-    person: toPerson(l.employee),
-    type: l.leaveType.name,
-    reason: l.reason || null,
-    when: show.range(l.fromDate, l.toDate),
-    days: l.isHalfDay ? "Half day" : `${l.days} ${l.days === 1 ? "day" : "days"}`,
-    raised: show.at(l.createdAt),
-  })
+  const states = new Map(await Promise.all(rows.map(async (l) => [l.id, await certificateState(l.orgId, l)] as const)))
+  return (l: Found) => {
+    const note = halvesNote(l)
+    const state = states.get(l.id)
+    return {
+      id: l.id,
+      person: toPerson(l.employee),
+      type: l.leaveType.name,
+      reason: l.reason || null,
+      when: show.range(l.fromDate, l.toDate) + (note ? ` (${note})` : ""),
+      days: `${l.days} ${l.days === 1 ? "day" : "days"}`,
+      raised: show.at(l.createdAt),
+      lines: detailLines(leaveKind(l.leaveType), l.details as Details | null),
+      certificate: l.fileUrl
+        ? { href: `/api/leave-requests/${l.id}`, name: l.fileName ?? "Certificate" }
+        : state && state.need !== "none" && l.status === "PENDING"
+          ? { missing: true as const, required: state.need === "required", due: state.due && show.day(state.due, SHORT_DATE) }
+          : null,
+    }
+  }
 }
 
 /** Leave this person may approve or reject now, oldest first. The same rule as the actions. */
@@ -127,7 +142,7 @@ export async function waitingRequests(actor: Actor, today: Date, now = new Date(
   const [clashes, leftAfter, toRow] = await Promise.all([
     clashMap(actor.orgId, today, rows),
     leftAfterPending(unscopedPrisma, actor.orgId, rows),
-    base(),
+    base(rows),
   ])
   return rows.map((l) => {
     const item = list.find((p) => p.id === l.id)
@@ -159,7 +174,7 @@ export async function decidedRequests(actor: Actor, status: "approved" | "reject
   const ids = [...new Set(rows.map((r) => r.approverId).filter((x) => x !== null))]
   const [approvers, toRow, show] = await Promise.all([
     unscopedPrisma.employee.findMany({ where: { orgId: actor.orgId, id: { in: ids } }, select: { id: true, firstName: true, lastName: true, displayName: true } }),
-    base(),
+    base(rows),
     getDisplay(),
   ])
   return rows.map((l) => {

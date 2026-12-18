@@ -65,7 +65,6 @@ export type Filters = {
   location: string
   from: string // "2026-12-16" or empty
   to: string
-  review: string // the date of a security review
   show: number // rows
 }
 export type Search = Record<string, string | string[] | undefined>
@@ -89,7 +88,6 @@ export function readFilters(page: AssetPage, sp: Search): Filters {
     location: text("location"),
     from: day("from"),
     to: day("to"),
-    review: day("review"),
     show: Math.min(5000, Math.max(ROWS, Math.ceil(Number(text("show")) / ROWS) * ROWS || ROWS)),
   }
 }
@@ -142,10 +140,21 @@ export function termPassed(start: string, end: string, today: string): number {
 
 /* ---------------- Take-home passes ---------------- */
 
-export type AssetKind = "Laptop" | "Headphones" | "Other"
+/** The devices in the Asset list of the forms. "Other" asks for the name. */
+export const ASSET_NAMES = ["Laptop", "Headphones", "Headset", "Mouse", "Keyboard", "Monitor", "UPS", "Other"] as const
+
+export type AssetKind = Exclude<(typeof ASSET_NAMES)[number], "Other"> | "Other"
+const KINDS: [AssetKind, RegExp][] = [
+  ["Headset", /head ?set/i],
+  ["Headphones", /head ?phone|ear ?(phone|bud)/i],
+  ["Laptop", /laptop|macbook|notebook/i],
+  ["Mouse", /\bmouse|\bmice\b/i],
+  ["Keyboard", /key ?board/i],
+  ["Monitor", /monitor|screen|display/i],
+  ["UPS", /\bups\b|power backup/i],
+]
 export function assetKind(name: string): AssetKind {
-  if (/head ?(phone|set)|ear ?(phone|bud)/i.test(name)) return "Headphones"
-  return /laptop|macbook|notebook/i.test(name) ? "Laptop" : "Other"
+  return KINDS.find(([, re]) => re.test(name))?.[0] ?? "Other"
 }
 
 /* ---------------- Security reviews ---------------- */

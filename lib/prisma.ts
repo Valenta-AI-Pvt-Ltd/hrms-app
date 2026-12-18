@@ -24,7 +24,7 @@ const TENANT_MODELS = new Set([
   "employeeDependent", "profileChangeRequest", "employeePayment", "employeeForm", "userPreference",
   "workJob", "workJobMember", "timeLog", "feedPost", "feedComment", "feedLike",
   "securityReview", "securityCheck", "hrRequest", "onboardingChecklist",
-  "clearance", "clearanceStep", "clearanceSigner",
+  "clearance", "clearanceStep", "clearanceSigner", "leaveDraft", "project",
 ])
 
 type LooseArgs = { data?: unknown; where?: Record<string, unknown> }

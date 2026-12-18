@@ -81,7 +81,9 @@ describe("agreements", () => {
 })
 
 it("recognises the asset", () => {
-  expect(["Dell laptop", "MacBook Pro", "Head set", "Headphones", "Monitor"].map(assetKind)).toEqual(["Laptop", "Laptop", "Headphones", "Headphones", "Other"])
+  expect(["Dell laptop", "MacBook Pro", "Head set", "Headphones", "Monitor", "Logitech mouse", "Keyboard", "UPS", "Chair"].map(assetKind)).toEqual(
+    ["Laptop", "Laptop", "Headset", "Headphones", "Monitor", "Mouse", "Keyboard", "UPS", "Other"]
+  )
 })
 
 it("colours issues and long inactive logins as in the design", () => {

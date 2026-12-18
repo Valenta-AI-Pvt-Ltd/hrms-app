@@ -2,7 +2,7 @@
 
 import { z } from "zod"
 import { run, valid, type RunResult } from "@/server/run"
-import { decideTimesheet, saveDayNote, saveEntry, submitDay } from "@/server/timesheets"
+import { decideTimesheet, MAX_LINES, saveBlock, saveDayNote, saveEntry, submitDay } from "@/server/timesheets"
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date").refine((v) => new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v), "Enter a valid date")
 const id = z.string().min(1).max(100)
@@ -23,6 +23,31 @@ export async function saveTimesheetEntry(orgSlug: string, date: string, input: u
   return run(orgSlug, "timesheet", async (actor) => {
     await saveEntry(actor, valid(day, date), valid(entry, input), valid(id.optional(), entryId))
     return "Saved"
+  })
+}
+
+const block = z.object({
+  from: z.string().max(5),
+  to: z.string().max(5),
+  lines: z
+    .array(
+      z.object({
+        project: z.string().trim().max(80, "The project can be up to 80 characters"),
+        task: z.string().trim().max(120, "The task can be up to 120 characters"),
+        billable: z.boolean(),
+        minutes: z.number().int().min(0).max(1440),
+      })
+    )
+    .min(1, "Add at least one project")
+    .max(MAX_LINES, `Add up to ${MAX_LINES} projects at once`),
+})
+
+/** One block of time shared by one or more projects. */
+export async function saveTimesheetBlock(orgSlug: string, date: string, input: unknown): Promise<RunResult> {
+  return run(orgSlug, "timesheet", async (actor) => {
+    const v = valid(block, input)
+    await saveBlock(actor, valid(day, date), v)
+    return v.lines.length > 1 ? `${v.lines.length} projects added` : "Saved"
   })
 }
 

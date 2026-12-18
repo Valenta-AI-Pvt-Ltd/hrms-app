@@ -12,6 +12,7 @@ import { getOrgSettings } from "@/lib/settings"
 import { BREAK, clockMinutes, clockOf, DAY_MINUTES, duration, momentAt, overlaps, WEEKS_BACK } from "@/lib/time-log"
 import { approvalsFor, approverFor, canAct, loadRouting } from "@/server/approvals"
 import { me } from "@/server/run"
+import { projectChoices } from "@/server/projects"
 import { withJob } from "@/server/time-logs"
 import { lockOpenDay, SENT } from "@/server/timesheet-lock"
 
@@ -67,7 +68,7 @@ export type MyWeek = {
   days: { date: string; minutes: number; billable: number; state: DayState; holiday: string | null; weekend: boolean; future: boolean }[]
   day: { date: string; state: DayState; note: string; canEdit: boolean; running: boolean; entries: EntryRow[]; events: SheetEvent[] }
   clients: string[]
-  projects: string[]
+  projects: string[] // the project list and the person's open jobs
   old: { status: string; hours: number; rows: { id: string; project: string; date: string; hours: number }[] } | null
 }
 
@@ -84,14 +85,13 @@ export async function myWeek(actor: Actor, asked: { week?: string; day?: string 
   const sunday = plus(monday, 6)
   const own = { orgId, employeeId }
 
-  const [logs, sheets, calendar, routing, jobs, clients, projects] = await Promise.all([
+  const [logs, sheets, calendar, routing, choices, clients] = await Promise.all([
     unscopedPrisma.timeLog.findMany({ where: { ...own, date: { gte: monday, lte: sunday } } }),
     unscopedPrisma.timesheet.findMany({ where: { ...own, weekStart: monday }, include: { entries: { orderBy: { date: "asc" } }, events: { orderBy: { createdAt: "desc" }, take: 1 } } }),
     employeeContext(orgId, employeeId, monday, sunday),
     loadRouting(unscopedPrisma, orgId),
-    unscopedPrisma.workJob.findMany({ where: { orgId, done: false, members: { some: { employeeId } } }, select: { name: true }, orderBy: { name: "asc" } }),
+    projectChoices(actor),
     unscopedPrisma.timeLog.findMany({ where: { ...own, date: { gte: first }, client: { not: null } }, select: { client: true }, distinct: ["client"], take: 50 }),
-    unscopedPrisma.timeLog.findMany({ where: { ...own, date: { gte: first }, project: { not: BREAK } }, select: { project: true }, distinct: ["project"], take: 50 }),
   ])
   const to = approverFor(routing, "timesheet", employeeId)
   const approver = to && (await unscopedPrisma.employee.findFirst({ where: { id: to, orgId }, select: person }))
@@ -128,7 +128,7 @@ export async function myWeek(actor: Actor, asked: { week?: string; day?: string 
       events: sheet ? await eventRows(orgId, sheet.id) : [],
     },
     clients: clients.map((c) => c.client!),
-    projects: [...new Set([...jobs.map((j) => j.name), ...projects.map((p) => p.project)])],
+    projects: choices.map((c) => c.name),
     old: week?.entries.length
       ? { status: week.status, hours: week.totalHours, rows: week.entries.map((e) => ({ id: e.id, project: e.project ?? "Other", date: isoDay(e.date), hours: e.hours })) }
       : null,
@@ -176,9 +176,57 @@ export async function saveEntry(actor: Actor, iso: string, input: EntryInput, id
     }
     if (minutesOf(others) + span.minutes > DAY_MINUTES) throw new UserError("A day cannot have more than 24 hours")
     if (!id && logs.length >= maxRows) throw new UserError(`A day can have up to ${maxRows} entries`)
-    const data = { ...(await withJob(tx, orgId, employeeId, what)), ...span }
+    const data = { ...(await withJob(tx, orgId, employeeId, what, logs.find((l) => l.id === id)?.project)), ...span }
     if (id) await tx.timeLog.update({ where: { id }, data })
     else await tx.timeLog.create({ data: { orgId, employeeId, date: day, ...data } })
+  })
+}
+
+export type BlockInput = { from: string; to: string; lines: { project: string; task: string; billable: boolean; minutes: number }[] }
+export const MAX_LINES = 6
+
+/**
+ * One block of time shared by several projects, for work on more than one project at the same time.
+ * The block is split into entries one after another, in the order of the lines, so no time is
+ * counted twice: 09:00 – 13:00 with two lines of 2 hours becomes 09:00 – 11:00 and 11:00 – 13:00.
+ */
+export async function saveBlock(actor: Actor, iso: string, input: BlockInput) {
+  const employeeId = me(actor)
+  const { orgId } = actor
+  const { day, timezone, maxRows } = await openDay(actor, iso)
+  const from = clockMinutes(input.from)
+  const to = clockMinutes(input.to)
+  if (from === null || to === null) throw new UserError("Enter when it started and ended")
+  const end = to === 0 ? DAY_MINUTES : to
+  if (end <= from) throw new UserError("The end must be after the start. For work past midnight, add the rest to the next day.")
+  const { lines } = input
+  if (!lines.length) throw new UserError("Add at least one project")
+  if (lines.length > MAX_LINES) throw new UserError(`Add up to ${MAX_LINES} projects at once`)
+  if (lines.some((l) => !l.project)) throw new UserError("Choose a project on every line")
+  if (new Set(lines.map((l) => l.project.toLowerCase())).size !== lines.length) throw new UserError("The same project is there twice. Put its time on one line.")
+  if (lines.length === 1) lines[0].minutes = end - from
+  if (lines.some((l) => !Number.isInteger(l.minutes) || l.minutes < 1)) throw new UserError("Give every project some time")
+  const shared = lines.reduce((n, l) => n + l.minutes, 0)
+  if (shared !== end - from) throw new UserError(`The projects add up to ${duration(shared)}, but ${input.from} – ${input.to} is ${duration(end - from)}. Share out all of it.`)
+  const span = { startedAt: momentAt(day, from, timezone), minutes: end - from }
+
+  await unscopedPrisma.$transaction(async (tx) => {
+    await lockOpenDay(tx, orgId, employeeId, day)
+    const logs = await tx.timeLog.findMany({ where: { orgId, employeeId, date: day } })
+    const clash = logs.find((l) => overlaps(span, l, new Date()))
+    if (clash) {
+      if (clash.minutes === null) throw new UserError(`This overlaps with your running timer, started at ${clockOf(clash.startedAt!, timezone)}. Stop it first.`)
+      const c = toRow(clash, timezone)
+      throw new UserError(`This overlaps with ${c.project}, ${c.from} – ${c.to}`)
+    }
+    if (minutesOf(logs) + span.minutes > DAY_MINUTES) throw new UserError("A day cannot have more than 24 hours")
+    if (logs.length + lines.length > maxRows) throw new UserError(`A day can have up to ${maxRows} entries`)
+    let at = from
+    for (const l of lines) {
+      const what = await withJob(tx, orgId, employeeId, { client: null, project: l.project, task: l.task || null, billable: l.billable })
+      await tx.timeLog.create({ data: { orgId, employeeId, date: day, ...what, startedAt: momentAt(day, at, timezone), minutes: l.minutes } })
+      at += l.minutes
+    }
   })
 }
 

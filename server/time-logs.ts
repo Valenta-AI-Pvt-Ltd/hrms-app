@@ -6,6 +6,7 @@ import { UserError } from "@/lib/employee-edit"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
 import { BREAK, clockOf, DAY_MINUTES, endOf, momentAt, overlaps, stoppedTimer, WEEKS_BACK } from "@/lib/time-log"
+import { chosenProject, projectChoices } from "@/server/projects"
 import { me } from "@/server/run"
 import { lockDay, lockOpenDay, SENT } from "@/server/timesheet-lock"
 
@@ -23,7 +24,7 @@ export type TimeLogData = {
   logs: TimeLogRow[]
   running: (TimeLogRow & { startedAt: string }) | null
   monthLogs: { date: string; project: string; hours: number; submitted: boolean }[]
-  projects: string[] // own open jobs first, then earlier projects
+  projects: string[] // the project list and the person's open jobs, A to Z
   weekend: number[]
 }
 
@@ -43,18 +44,12 @@ export async function timeLogData(actor: Actor, asked: { day?: string; month?: s
   const to = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 0))
 
   const own = { orgId, employeeId }
-  const [logs, running, monthLogs, sheets, jobs, earlier] = await Promise.all([
+  const [logs, running, monthLogs, sheets, choices] = await Promise.all([
     unscopedPrisma.timeLog.findMany({ where: { ...own, date: day }, orderBy: { createdAt: "desc" } }),
     unscopedPrisma.timeLog.findUnique({ where: { runningFor: employeeId } }),
     unscopedPrisma.timeLog.findMany({ where: { ...own, date: { gte: from, lte: to }, minutes: { not: null } }, select: { date: true, project: true, minutes: true } }),
     unscopedPrisma.timesheet.findMany({ where: { ...own, OR: [{ weekStart: { gte: mondayOf(from), lte: to } }, { weekStart: mondayOf(day) }], status: { in: SENT } }, select: { weekStart: true, day: true } }),
-    unscopedPrisma.workJob.findMany({ where: { orgId, done: false, members: { some: { employeeId } } }, select: { name: true }, orderBy: { name: "asc" } }),
-    unscopedPrisma.timeLog.findMany({
-      where: { ...own, date: { gte: oldest }, project: { not: BREAK } },
-      select: { project: true },
-      distinct: ["project"],
-      take: 50,
-    }),
+    projectChoices(actor),
   ])
   const toRow = (l: (typeof logs)[number]): TimeLogRow => ({
     id: l.id, client: l.client ?? "", project: l.project, task: l.task ?? "", billable: l.billable, startedAt: l.startedAt?.toISOString() ?? null, minutes: l.minutes,
@@ -70,20 +65,25 @@ export async function timeLogData(actor: Actor, asked: { day?: string; month?: s
     logs: logs.map(toRow),
     running: running?.startedAt ? { ...toRow(running), startedAt: running.startedAt.toISOString() } : null,
     monthLogs: monthLogs.map((l) => ({ date: isoDay(l.date), project: l.project, hours: l.minutes! / 60, submitted: isSent(l.date) })),
-    projects: [...new Set([...jobs.map((j) => j.name), ...earlier.map((e) => e.project)])],
+    projects: choices.map((c) => c.name),
     weekend: weekendDays,
   }
 }
 
 type What = { client: string | null; project: string; task: string | null; billable: boolean }
 
-// A project with the name of one of the person's open jobs counts for that job
-export async function withJob(tx: Prisma.TransactionClient, orgId: string, employeeId: string, w: What) {
+/**
+ * The project must be in the list (or be one of the person's open jobs); `keep` is the project an
+ * entry already has, which can stay. A project with the name of an open job counts for that job.
+ * The project's client is used when none is given.
+ */
+export async function withJob(tx: Prisma.TransactionClient, orgId: string, employeeId: string, w: What, keep?: string | null) {
+  const chosen = w.project === BREAK ? { name: BREAK, client: null } : await chosenProject(tx, orgId, employeeId, w.project, keep)
   const job = await tx.workJob.findFirst({
-    where: { orgId, done: false, name: { equals: w.project, mode: "insensitive" }, members: { some: { employeeId } } },
+    where: { orgId, done: false, name: { equals: chosen.name, mode: "insensitive" }, members: { some: { employeeId } } },
     select: { id: true, name: true },
   })
-  return { ...w, project: job?.name ?? w.project, jobId: job?.id ?? null }
+  return { ...w, client: w.client ?? chosen.client, project: job?.name ?? chosen.name, jobId: job?.id ?? null }
 }
 
 const CUT = {
