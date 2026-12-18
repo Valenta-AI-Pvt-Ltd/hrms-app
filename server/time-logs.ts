@@ -6,7 +6,7 @@ import { UserError } from "@/lib/employee-edit"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
 import { BREAK, clockOf, DAY_MINUTES, endOf, momentAt, overlaps, stoppedTimer, WEEKS_BACK } from "@/lib/time-log"
-import { chosenProject, projectChoices } from "@/server/projects"
+import { canAddProjects, chosenProject, projectApprover, projectChoices, projectNotes, type ProjectNote } from "@/server/projects"
 import { me } from "@/server/run"
 import { lockDay, lockOpenDay, SENT } from "@/server/timesheet-lock"
 
@@ -14,7 +14,10 @@ const toDay = (iso: string) => new Date(`${iso}T00:00:00Z`)
 const todayOf = async (actor: Actor) => orgToday((await getOrgSettings(actor.orgId)).timezone)
 const firstDay = (today: Date) => new Date(mondayOf(today).getTime() - WEEKS_BACK * 7 * DAY_MS)
 
-export type TimeLogRow = { id: string; client: string; project: string; task: string; billable: boolean; startedAt: string | null; minutes: number | null }
+export type TimeLogRow = {
+  id: string; client: string; project: string; task: string; billable: boolean; startedAt: string | null; minutes: number | null
+  projectNote: ProjectNote | null // who added the project and whether it is approved
+}
 export type TimeLogData = {
   today: string
   day: string // the day in the list
@@ -25,6 +28,9 @@ export type TimeLogData = {
   running: (TimeLogRow & { startedAt: string }) | null
   monthLogs: { date: string; project: string; hours: number; submitted: boolean }[]
   projects: string[] // the project list and the person's open jobs, A to Z
+  waiting: string[] // of those, their own project requests that are not approved yet
+  canAddProjects: boolean // a new project is added straight away, without a request
+  approver: string | null // who approves their project requests; null when nobody needs to
   weekend: number[]
 }
 
@@ -44,15 +50,19 @@ export async function timeLogData(actor: Actor, asked: { day?: string; month?: s
   const to = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 0))
 
   const own = { orgId, employeeId }
-  const [logs, running, monthLogs, sheets, choices] = await Promise.all([
+  const [logs, running, monthLogs, sheets, choices, adds, approver] = await Promise.all([
     unscopedPrisma.timeLog.findMany({ where: { ...own, date: day }, orderBy: { createdAt: "desc" } }),
     unscopedPrisma.timeLog.findUnique({ where: { runningFor: employeeId } }),
     unscopedPrisma.timeLog.findMany({ where: { ...own, date: { gte: from, lte: to }, minutes: { not: null } }, select: { date: true, project: true, minutes: true } }),
     unscopedPrisma.timesheet.findMany({ where: { ...own, OR: [{ weekStart: { gte: mondayOf(from), lte: to } }, { weekStart: mondayOf(day) }], status: { in: SENT } }, select: { weekStart: true, day: true } }),
     projectChoices(actor),
+    canAddProjects(actor),
+    projectApprover(orgId, employeeId),
   ])
+  const notes = await projectNotes(orgId, [...logs.map((l) => l.project), ...(running ? [running.project] : [])])
   const toRow = (l: (typeof logs)[number]): TimeLogRow => ({
     id: l.id, client: l.client ?? "", project: l.project, task: l.task ?? "", billable: l.billable, startedAt: l.startedAt?.toISOString() ?? null, minutes: l.minutes,
+    projectNote: notes.get(l.project.toLowerCase()) ?? null,
   })
   // A timesheet without a day is an older one, of the whole week
   const isSent = (d: Date) => sheets.some((s) => (s.day ?? d).getTime() === d.getTime() && s.weekStart.getTime() === mondayOf(d).getTime())
@@ -66,6 +76,9 @@ export async function timeLogData(actor: Actor, asked: { day?: string; month?: s
     running: running?.startedAt ? { ...toRow(running), startedAt: running.startedAt.toISOString() } : null,
     monthLogs: monthLogs.map((l) => ({ date: isoDay(l.date), project: l.project, hours: l.minutes! / 60, submitted: isSent(l.date) })),
     projects: choices.map((c) => c.name),
+    waiting: choices.filter((c) => c.waiting).map((c) => c.name),
+    canAddProjects: adds,
+    approver,
     weekend: weekendDays,
   }
 }
@@ -154,7 +167,8 @@ export async function stopTimer(actor: Actor): Promise<string> {
   return said
 }
 
-export async function addTime(actor: Actor, day: string, minutes: number, w: What) {
+/** Typed hours on one or more projects of a day, saved together. */
+export async function addTime(actor: Actor, day: string, items: { minutes: number; w: What }[]) {
   const employeeId = me(actor)
   const { orgId } = actor
   const date = toDay(day)
@@ -164,8 +178,8 @@ export async function addTime(actor: Actor, day: string, minutes: number, w: Wha
   await unscopedPrisma.$transaction(async (tx) => {
     await lockOpenDay(tx, orgId, employeeId, date)
     const { _sum } = await tx.timeLog.aggregate({ where: { orgId, employeeId, date }, _sum: { minutes: true } })
-    if ((_sum.minutes ?? 0) + minutes > DAY_MINUTES) throw new UserError("A day cannot have more than 24 hours")
-    await tx.timeLog.create({ data: { orgId, employeeId, date, ...(await withJob(tx, orgId, employeeId, w)), minutes } })
+    if ((_sum.minutes ?? 0) + items.reduce((n, i) => n + i.minutes, 0) > DAY_MINUTES) throw new UserError("A day cannot have more than 24 hours")
+    for (const { minutes, w } of items) await tx.timeLog.create({ data: { orgId, employeeId, date, ...(await withJob(tx, orgId, employeeId, w)), minutes } })
   })
 }
 

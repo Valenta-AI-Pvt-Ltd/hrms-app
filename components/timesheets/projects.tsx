@@ -20,7 +20,7 @@ const STATE: Record<ProjectRow["status"], { label: string; cls: string }> = {
 }
 
 /** The projects time is logged on. Managers and HR add them; everybody else asks, and their manager approves. */
-export function Projects({ orgSlug, rows, canAdd, opened }: { orgSlug: string; rows: ProjectRow[]; canAdd: boolean; opened?: string }) {
+export function Projects({ orgSlug, rows, canAdd, approver, opened }: { orgSlug: string; rows: ProjectRow[]; canAdd: boolean; approver: string | null; opened?: string }) {
   const [adding, setAdding] = useState(false)
   const [view, setView] = useState<"open" | "closed">("open")
   const [rejecting, setRejecting] = useState<string | null>(null)
@@ -45,7 +45,7 @@ export function Projects({ orgSlug, rows, canAdd, opened }: { orgSlug: string; r
         </button>
       </div>
       <RunMessage message={message} />
-      {adding && <ProjectForm orgSlug={orgSlug} canAdd={canAdd} onClose={() => setAdding(false)} />}
+      {adding && <ProjectForm orgSlug={orgSlug} canAdd={canAdd} approver={approver} onClose={() => setAdding(false)} />}
 
       {toDecide.length > 0 && (
         <section aria-labelledby="decide-heading" className="overflow-hidden rounded-xl border border-amber-200 bg-white">
@@ -80,7 +80,7 @@ export function Projects({ orgSlug, rows, canAdd, opened }: { orgSlug: string; r
             {mine.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
                 <span className="min-w-0 flex-1 font-semibold text-ink">{r.name}{r.status === "REJECTED" && r.note && <span className="block font-normal text-muted">Reason: {r.note}</span>}</span>
-                <span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", STATE[r.status].cls)}>{STATE[r.status].label}</span>
+                <span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", STATE[r.status].cls)}>{r.status === "PENDING" && approver ? `Waiting for ${approver}` : STATE[r.status].label}</span>
                 {r.status === "PENDING" && <button type="button" disabled={pending} onClick={() => run(() => withdrawTimeProject(orgSlug, r.id))} className={btn}>Withdraw</button>}
               </li>
             ))}
@@ -125,12 +125,12 @@ export function Projects({ orgSlug, rows, canAdd, opened }: { orgSlug: string; r
           </table>
         </div>
       )}
-      <p className="text-xs text-muted">Hours are of the last 12 weeks. Choose the project from the list when you log time. {canAdd ? "Requests from your team wait for you at the top." : "A new project shows in the list once your manager approves it."}</p>
+      <p className="text-xs text-muted">Hours are of the last 12 weeks. Choose the project from the list when you log time. {canAdd ? "Requests from your team wait for you at the top." : `A new project shows in everybody's list once ${approver ?? "your manager"} approves it.`}</p>
     </div>
   )
 }
 
-function ProjectForm({ orgSlug, canAdd, onClose }: { orgSlug: string; canAdd: boolean; onClose: () => void }) {
+function ProjectForm({ orgSlug, canAdd, approver, onClose }: { orgSlug: string; canAdd: boolean; approver: string | null; onClose: () => void }) {
   const [v, setV] = useState({ name: "", client: "", note: "" })
   const { pending, message, run } = useRun()
   const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value })
@@ -145,7 +145,11 @@ function ProjectForm({ orgSlug, canAdd, onClose }: { orgSlug: string; canAdd: bo
         <label>Client (optional)<input maxLength={80} value={v.client} onChange={set("client")} className={field} /></label>
         {!canAdd && <label className="sm:col-span-2">Why do you need it? (optional)<textarea rows={2} maxLength={500} value={v.note} onChange={set("note")} className={cn(field, "h-auto py-2")} /></label>}
       </div>
-      {!canAdd && <p className="text-sm text-muted">Your manager is told. The project shows in the list once they approve it.</p>}
+      {!canAdd && (
+        <p className="text-sm text-muted">
+          Approver: <strong className="text-ink">{approver ?? "your manager"}</strong>. They are told straight away. You can log time on it while it waits; it is marked as not approved, and it shows in everybody&apos;s list once it is approved.
+        </p>
+      )}
       <RunMessage message={message} onlyErrors />
       <div className="flex justify-end gap-2">
         <button type="button" disabled={pending} onClick={onClose} className={btn}>Cancel</button>

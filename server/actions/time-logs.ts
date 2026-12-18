@@ -31,8 +31,27 @@ export async function stopTimeLog(orgSlug: string): Promise<RunResult> {
 
 export async function addTimeLog(orgSlug: string, date: string, time: number, input: unknown): Promise<RunResult> {
   return run(orgSlug, "time-log", async (actor) => {
-    await addTime(actor, valid(day, date), Math.round(valid(hours, time) * 60), read(input))
+    await addTime(actor, valid(day, date), [{ minutes: Math.round(valid(hours, time) * 60), w: read(input) }])
     return "Saved"
+  })
+}
+
+const several = z
+  .array(z.object({ project: z.string(), hours: z.number() }))
+  .min(1, "Choose a project first")
+  .max(6, "Choose up to 6 projects")
+  .refine((l) => new Set(l.map((x) => x.project.trim().toLowerCase())).size === l.length, "Each project can be chosen once")
+
+/** The same work item and type on several projects, each with its own hours. */
+export async function addTimeLogs(orgSlug: string, date: string, items: unknown, input: unknown): Promise<RunResult> {
+  return run(orgSlug, "time-log", async (actor) => {
+    const common = valid(what.omit({ project: true }), input)
+    const list = valid(several, items).map((i) => ({
+      minutes: Math.round(valid(hours, i.hours) * 60),
+      w: read({ ...common, project: i.project }),
+    }))
+    await addTime(actor, valid(day, date), list)
+    return list.length > 1 ? `Saved on ${list.length} projects` : "Saved"
   })
 }
 

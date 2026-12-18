@@ -12,7 +12,7 @@ import { getOrgSettings } from "@/lib/settings"
 import { BREAK, clockMinutes, clockOf, DAY_MINUTES, duration, momentAt, overlaps, WEEKS_BACK } from "@/lib/time-log"
 import { approvalsFor, approverFor, canAct, loadRouting, needsNoApproval } from "@/server/approvals"
 import { me } from "@/server/run"
-import { projectChoices } from "@/server/projects"
+import { canAddProjects, projectChoices, projectNotes, type ProjectNote } from "@/server/projects"
 import { withJob } from "@/server/time-logs"
 import { lockOpenDay, SENT } from "@/server/timesheet-lock"
 
@@ -35,7 +35,10 @@ export const NO_APPROVER = "Not needed"
 const NO_APPROVER_NOTE = "Approved when sent: a Super Admin with no reporting manager"
 
 export type DayState = "none" | "draft" | "sent_back" | "submitted" | "approved"
-export type EntryRow = { id: string; client: string; project: string; task: string; billable: boolean; from: string | null; to: string | null; minutes: number }
+export type EntryRow = {
+  id: string; client: string; project: string; task: string; billable: boolean; from: string | null; to: string | null; minutes: number
+  projectNote: ProjectNote | null // who added the project and whether it is approved
+}
 export type SheetEvent = { id: string; action: string; by: string; at: string; note: string | null }
 
 type Log = { id: string; client: string | null; project: string; task: string | null; billable: boolean; startedAt: Date | null; minutes: number | null }
@@ -43,11 +46,17 @@ const minutesOf = (list: { minutes: number | null }[]) => list.reduce((a, l) => 
 function toRow(l: Log, timeZone: string): EntryRow {
   const start = l.startedAt && Math.floor(l.startedAt.getTime() / 60000) * 60000
   return {
-    id: l.id, client: l.client ?? "", project: l.project, task: l.task ?? "", billable: l.billable, minutes: l.minutes ?? 0,
+    id: l.id, client: l.client ?? "", project: l.project, task: l.task ?? "", billable: l.billable, minutes: l.minutes ?? 0, projectNote: null,
     from: start === null ? null : clockOf(new Date(start), timeZone),
     to: start === null ? null : clockOf(new Date(start + (l.minutes ?? 0) * 60000), timeZone),
   }
 }
+/** Adds to each entry who added its project and whether the project is approved. */
+async function withNotes(orgId: string, rows: EntryRow[]): Promise<EntryRow[]> {
+  const notes = await projectNotes(orgId, rows.map((r) => r.project))
+  return rows.map((r) => ({ ...r, projectNote: notes.get(r.project.toLowerCase()) ?? null }))
+}
+
 // In the order the day went; typed hours without a start come last
 const NEVER = Number.MAX_SAFE_INTEGER
 const inOrder = (a: Log, b: Log) => (a.startedAt?.getTime() ?? NEVER) - (b.startedAt?.getTime() ?? NEVER) || a.id.localeCompare(b.id)
@@ -74,6 +83,8 @@ export type MyWeek = {
   day: { date: string; state: DayState; note: string; canEdit: boolean; running: boolean; entries: EntryRow[]; events: SheetEvent[] }
   clients: string[]
   projects: string[] // the project list and the person's open jobs
+  waiting: string[] // of those, their own project requests that are not approved yet
+  canAddProjects: boolean // a new project is added straight away, without a request
   old: { status: string; hours: number; rows: { id: string; project: string; date: string; hours: number }[] } | null
 }
 
@@ -129,11 +140,13 @@ export async function myWeek(actor: Actor, asked: { week?: string; day?: string 
       date: open.date, state: open.state, note: sheet?.note ?? "",
       canEdit: !SENT.includes(open.state) && !(week && SENT.includes(week.status)),
       running: ofDay.some((l) => l.minutes === null),
-      entries: ofDay.filter((l) => l.minutes !== null).map((l) => toRow(l, timezone)),
+      entries: await withNotes(orgId, ofDay.filter((l) => l.minutes !== null).map((l) => toRow(l, timezone))),
       events: sheet ? await eventRows(orgId, sheet.id) : [],
     },
     clients: clients.map((c) => c.client!),
     projects: choices.map((c) => c.name),
+    waiting: choices.filter((c) => c.waiting).map((c) => c.name),
+    canAddProjects: await canAddProjects(actor),
     old: week?.entries.length
       ? { status: week.status, hours: week.totalHours, rows: week.entries.map((e) => ({ id: e.id, project: e.project ?? "Other", date: isoDay(e.date), hours: e.hours })) }
       : null,
@@ -367,8 +380,8 @@ export async function teamApprovals(actor: Actor, openId?: string): Promise<{ wa
     eventRows(orgId, s.id),
   ])
   const entries: EntryRow[] = s.day
-    ? logs.sort(inOrder).map((l) => toRow(l, timezone))
-    : s.entries.map((e) => ({ id: e.id, client: e.project ?? "Other", project: show.day(e.date, SHORT_DAY), task: e.task ?? "", billable: true, from: null, to: null, minutes: Math.round(e.hours * 60) }))
+    ? await withNotes(orgId, logs.sort(inOrder).map((l) => toRow(l, timezone)))
+    : s.entries.map((e) => ({ id: e.id, client: e.project ?? "Other", project: show.day(e.date, SHORT_DAY), task: e.task ?? "", billable: true, from: null, to: null, minutes: Math.round(e.hours * 60), projectNote: null }))
   const main = s.day && entries.filter((e) => e.project !== BREAK).sort((a, b) => b.minutes - a.minutes)[0]
   return {
     waiting,

@@ -90,6 +90,6 @@ async function Tab({ tab, sp, actor, base }: { tab: TimesheetTab; sp: Search; ac
     return <Jobs orgSlug={orgSlug} rows={rows} people={people} />
   }
 
-  const { canAdd, rows } = await projectsPage(actor)
-  return <Projects orgSlug={orgSlug} rows={rows} canAdd={canAdd} opened={sp.open} />
+  const { canAdd, approver, rows } = await projectsPage(actor)
+  return <Projects orgSlug={orgSlug} rows={rows} canAdd={canAdd} approver={approver} opened={sp.open} />
 }

@@ -382,12 +382,17 @@ describe.skipIf(!enabled)("Timesheets per day", () => {
 
     it("lets managers and HR add projects, and others ask their manager", async () => {
       expect((await ask("mgr", "Payroll")).message).toMatch(/Project added/)
-      expect((await ask("emp", "Mobile app")).message).toMatch(/once your manager approves/)
+      expect((await ask("emp", "Mobile app")).message).toMatch(/Request sent to mgr Test\. You can log time on it now/)
       expect(await db.notification.count({ where: { userId: people.mgr.userId, title: "New project to approve" } })).toBe(1)
       expect((await ask("emp", "mobile APP")).message).toMatch(/already asked/)
       expect((await ask("hr", "payroll")).message).toMatch(/already a project/)
-      // Not in the list until it is approved
-      expect((await (await sheets()).myWeek(people.emp, {}))!.projects).not.toContain("Mobile app")
+      // Until it is approved only the one who asked can use it, and it is marked as waiting
+      const mine = (await (await sheets()).myWeek(people.emp, {}))!
+      expect(mine.projects).toContain("Mobile app")
+      expect(mine.waiting).toEqual(["Mobile app"])
+      expect(mine.canAddProjects).toBe(false)
+      expect((await (await sheets()).myWeek(people.far, {}))!.projects).not.toContain("Mobile app")
+      expect((await (await import("@/server/projects")).projectsPage(people.emp)).approver).toBe("mgr Test")
       const { id } = await db.project.findFirstOrThrow({ where: { orgId: orgs[0].id, name: "Mobile app" } })
       for (const k of ["emp", "far", "other"]) {
         as(k)
@@ -399,6 +404,36 @@ describe.skipIf(!enabled)("Timesheets per day", () => {
       expect((await (await p()).decideTimeProject(slug, id, true, "")).message).toMatch(/already handled/)
       expect(await db.notification.count({ where: { userId: people.emp.userId, title: "Project approved" } })).toBe(1)
       expect((await (await sheets()).myWeek(people.emp, {}))!.projects).toContain("Mobile app")
+      expect((await (await sheets()).myWeek(people.emp, {}))!.waiting).toEqual([])
+    })
+
+    it("lets the one who asked log time on a project that waits, marked as not approved, until it is decided", async () => {
+      await ask("emp", "Pilot")
+      as("emp")
+      expect((await add(yesterday, "09:00", "10:00", { project: "pilot", client: "" })).ok).toBe(true)
+      // Several projects at once, with their own hours
+      const two = await (await logs()).addTimeLogs(slug, yesterday, [{ project: "Pilot", hours: 0.5 }, { project: "Beta", hours: 1 }], { task: "Set up", billable: true })
+      expect(two.message).toBe("Saved on 2 projects")
+      expect((await (await logs()).addTimeLogs(slug, yesterday, [{ project: "Beta", hours: 1 }, { project: "beta", hours: 1 }], { task: "", billable: true })).ok).toBe(false)
+      as("far")
+      expect((await add(yesterday, "09:00", "10:00", { project: "Pilot" })).message).toMatch(/not in the project list/)
+      const notes = async () => (await week("emp", yesterday)).day.entries.map((e) => [e.project, e.projectNote?.state, e.projectNote?.text])
+      expect(await notes()).toContainEqual(["Pilot", "waiting", "Asked by emp Test · waiting for mgr Test to approve"])
+      expect(await notes()).toContainEqual(["Beta", "approved", ""])
+      // The approver sees it in the day that was sent
+      as("emp")
+      expect((await send(yesterday)).ok).toBe(true)
+      as("mgr")
+      const open = (await queue("mgr")).open!
+      expect(open.entries.filter((e) => e.projectNote?.state === "waiting").map((e) => e.project)).toEqual(["Pilot", "Pilot"])
+      // Cannot be withdrawn once time is logged on it
+      as("emp")
+      const { id } = await db.project.findFirstOrThrow({ where: { orgId: orgs[0].id, name: "Pilot" } })
+      expect((await (await p()).withdrawTimeProject(slug, id)).message).toMatch(/You logged time on Pilot/)
+      as("mgr")
+      expect((await (await p()).decideTimeProject(slug, id, true, "")).ok).toBe(true)
+      expect(await notes()).toContainEqual(["Pilot", "approved", "Asked by emp Test · approved by mgr Test"])
+      expect((await queue("mgr")).open!.entries.every((e) => e.projectNote?.state !== "waiting")).toBe(true)
     })
 
     it("shows requests only to the one who asked, whoever decides and HR, and closes projects", async () => {

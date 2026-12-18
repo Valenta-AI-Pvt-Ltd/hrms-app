@@ -10,13 +10,14 @@ import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
 import { BREAK, WEEKS_BACK } from "@/lib/time-log"
-import { approverFor, canAct, canSeeApprovals, loadRouting } from "@/server/approvals"
+import { approverFor, canAct, canSeeApprovals, loadRouting, needsNoApproval } from "@/server/approvals"
 import { me } from "@/server/run"
 
 /*
  * Projects are what time is logged on. Managers and HR add them. Anybody else asks for one, and it
- * shows in the list once their manager (the timesheet approver) or HR approves it. Open jobs the
- * person is on can be chosen too, as before.
+ * shows in everybody's list once their manager (the timesheet approver) or HR approves it. While it
+ * waits, the person who asked can already log time on it; the entries say the project is not
+ * approved yet. Open jobs the person is on can be chosen too, as before.
  */
 
 type Tx = Prisma.TransactionClient
@@ -29,16 +30,30 @@ export async function canAddProjects(actor: Actor): Promise<boolean> {
   return canSeeApprovals(await loadRouting(unscopedPrisma, actor.orgId), actor)
 }
 
-/** The names a person can log time on: approved projects and their own open jobs, A to Z. */
-export async function projectChoices(actor: Actor): Promise<{ name: string; client: string | null }[]> {
+/** Who approves this person's project requests (their timesheet approver): a name, "HR" or null when nobody needs to. */
+export async function projectApprover(orgId: string, employeeId: string | null): Promise<string | null> {
+  if (!employeeId) return "HR"
+  const routing = await loadRouting(unscopedPrisma, orgId)
+  const to = approverFor(routing, "timesheet", employeeId)
+  const who = to && (await unscopedPrisma.employee.findFirst({ where: { id: to, orgId }, select: person }))
+  return who ? nameOf(who) : needsNoApproval(routing, employeeId) ? null : "HR"
+}
+
+/** What the person who asked can log time on while it waits: the approved list and their own requests. */
+const usable = (employeeId: string | null) =>
+  employeeId ? { OR: [{ status: "APPROVED" as const }, { status: "PENDING" as const, requestedById: employeeId }] } : { status: "APPROVED" as const }
+
+/** The names a person can log time on: approved projects, their own requests that wait, and their open jobs, A to Z. */
+export async function projectChoices(actor: Actor): Promise<{ name: string; client: string | null; waiting: boolean }[]> {
   const [projects, jobs] = await Promise.all([
-    unscopedPrisma.project.findMany({ where: { orgId: actor.orgId, status: "APPROVED" }, select: { name: true, client: true } }),
+    unscopedPrisma.project.findMany({ where: { orgId: actor.orgId, ...usable(actor.employeeId) }, select: { name: true, client: true, status: true } }),
     actor.employeeId
       ? unscopedPrisma.workJob.findMany({ where: { orgId: actor.orgId, done: false, members: { some: { employeeId: actor.employeeId } } }, select: { name: true } })
       : [],
   ])
-  const all = new Map<string, { name: string; client: string | null }>()
-  for (const p of [...projects, ...jobs.map((j) => ({ name: j.name, client: null }))]) if (!all.has(p.name.toLowerCase())) all.set(p.name.toLowerCase(), p)
+  const all = new Map<string, { name: string; client: string | null; waiting: boolean }>()
+  const rows = [...projects.map((p) => ({ name: p.name, client: p.client, waiting: p.status === "PENDING" })), ...jobs.map((j) => ({ name: j.name, client: null, waiting: false }))]
+  for (const p of rows) if (!all.has(p.name.toLowerCase())) all.set(p.name.toLowerCase(), p)
   return [...all.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
@@ -47,12 +62,60 @@ export async function projectChoices(actor: Actor): Promise<{ name: string; clie
  * name the person already used on this entry is kept, so old entries can still be changed.
  */
 export async function chosenProject(tx: Tx, orgId: string, employeeId: string, name: string, keep?: string | null) {
-  const project = await tx.project.findFirst({ where: { orgId, status: "APPROVED", name: { equals: name, mode: "insensitive" } }, select: { name: true, client: true } })
+  const project = await tx.project.findFirst({ where: { orgId, ...usable(employeeId), name: { equals: name, mode: "insensitive" } }, select: { name: true, client: true } })
   if (project) return project
   const job = await tx.workJob.findFirst({ where: { orgId, done: false, name: { equals: name, mode: "insensitive" }, members: { some: { employeeId } } }, select: { name: true } })
   if (job) return { name: job.name, client: null }
   if (keep && keep.toLowerCase() === name.toLowerCase()) return { name: keep, client: null }
   throw new UserError(`${name} is not in the project list. Choose a project from the list, or ask for a new one in Projects.`)
+}
+
+/* ---------------- Who added a project, and whether it is approved ---------------- */
+
+export type ProjectNote = { state: "approved" | "waiting" | "rejected" | "closed"; text: string }
+
+/**
+ * For the projects time was logged on: who added or asked for each one, who approved it, or who it
+ * waits for. Keyed by the name in lower case. Jobs and names without a project have no note.
+ */
+export async function projectNotes(orgId: string, names: string[]): Promise<Map<string, ProjectNote>> {
+  const wanted = [...new Set(names.filter((n) => n && n !== BREAK))]
+  const notes = new Map<string, ProjectNote>()
+  if (!wanted.length) return notes
+  const rows = await unscopedPrisma.project.findMany({
+    where: { orgId, OR: wanted.map((n) => ({ name: { equals: n, mode: "insensitive" as const } })) },
+    include: { requestedBy: { select: { id: true, ...person } } },
+    orderBy: { createdAt: "asc" },
+  })
+  if (!rows.length) return notes
+  const users = [...new Set(rows.flatMap((p) => [p.createdById, p.decidedById]).filter((x): x is string => !!x))]
+  const [people, routing] = await Promise.all([
+    unscopedPrisma.employee.findMany({ where: { orgId, userId: { in: users } }, select: { userId: true, ...person } }),
+    rows.some((p) => p.status === "PENDING") ? loadRouting(unscopedPrisma, orgId) : null,
+  ])
+  const byUser = new Map(people.map((e) => [e.userId, nameOf(e)]))
+  const waitingFor = new Map<string, string>()
+  for (const id of new Set(rows.filter((p) => p.status === "PENDING" && p.requestedById).map((p) => p.requestedById!))) {
+    const to = approverFor(routing!, "timesheet", id)
+    const who = to && (await unscopedPrisma.employee.findFirst({ where: { id: to, orgId }, select: person }))
+    waitingFor.set(id, who ? nameOf(who) : "HR")
+  }
+  for (const p of rows) {
+    const key = p.name.toLowerCase()
+    // A rejected request gives way to a project of the same name that was added later
+    if (notes.has(key) && p.status === "REJECTED") continue
+    const asked = p.requestedBy ? nameOf(p.requestedBy) : null
+    const decider = p.decidedById ? byUser.get(p.decidedById) ?? "HR" : null
+    const text =
+      p.status === "PENDING" ? `Asked by ${asked ?? "someone"} · waiting for ${waitingFor.get(p.requestedById ?? "") ?? "HR"} to approve`
+      : p.status === "REJECTED" ? `Asked by ${asked ?? "someone"} · not approved by ${decider ?? "HR"}`
+      : asked ? `Asked by ${asked} · approved by ${decider ?? "HR"}`
+      : p.createdById ? `Added by ${byUser.get(p.createdById) ?? "HR"}`
+      : ""
+    const state = p.status === "PENDING" ? "waiting" : p.status === "REJECTED" ? "rejected" : p.status === "CLOSED" ? "closed" : "approved"
+    notes.set(key, { state, text: state === "closed" ? [text, "closed"].filter(Boolean).join(" · ") : text })
+  }
+  return notes
 }
 
 /* ---------------- The Projects tab ---------------- */
@@ -100,6 +163,7 @@ export async function projectsPage(actor: Actor) {
   )
   return {
     canAdd: adds,
+    approver: adds ? null : await projectApprover(orgId, actor.employeeId),
     rows: shown.map((p): ProjectRow => {
       const of = sums.filter((s) => s.project.toLowerCase() === p.name.toLowerCase())
       const by = p.status === "PENDING" ? null : p.decidedById ?? p.createdById
@@ -162,7 +226,8 @@ export async function addProject(actor: Actor, v: ProjectInput): Promise<string>
   } catch (e) {
     console.error("[projects] the approver was not told", e)
   }
-  return "Request sent. The project shows in the list once your manager approves it."
+  const approver = await projectApprover(orgId, requester).catch(() => null)
+  return `Request sent to ${approver ?? "your manager"}. You can log time on it now; it shows in everybody's list once it is approved.`
 }
 
 /** The manager or HR approves or rejects a request. A rejection needs a reason. */
@@ -204,6 +269,12 @@ export async function closeProject(actor: Actor, id: string, close: boolean) {
 
 /** The person takes back a request that waits. */
 export async function withdrawProject(actor: Actor, id: string) {
-  const { count } = await unscopedPrisma.project.deleteMany({ where: { id, orgId: actor.orgId, status: "PENDING", requestedById: me(actor) } })
-  if (!count) throw new UserError("This request was already handled. Reload the page.")
+  const employeeId = me(actor)
+  await unscopedPrisma.$transaction(async (tx) => {
+    const p = await tx.project.findFirst({ where: { id, orgId: actor.orgId, status: "PENDING", requestedById: employeeId }, select: { name: true } })
+    if (!p) throw new UserError("This request was already handled. Reload the page.")
+    const used = await tx.timeLog.count({ where: { orgId: actor.orgId, employeeId, project: { equals: p.name, mode: "insensitive" } } })
+    if (used) throw new UserError(`You logged time on ${p.name}. Delete or change those entries first, or wait for the answer.`)
+    await tx.project.delete({ where: { id } })
+  })
 }
