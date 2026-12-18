@@ -60,8 +60,8 @@ export async function saveTimesheetDraft(orgSlug: string, date: string, text: st
 
 export async function submitTimesheet(orgSlug: string, date: string, text: string): Promise<RunResult> {
   return run(orgSlug, "timesheet", async (actor) => {
-    await submitDay(actor, valid(day, date), valid(note, text))
-    return "Submitted for approval"
+    const { approved } = await submitDay(actor, valid(day, date), valid(note, text))
+    return approved ? "Submitted and approved: you have no approver" : "Submitted for approval"
   })
 }
 

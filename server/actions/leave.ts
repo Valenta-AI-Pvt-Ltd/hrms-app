@@ -2,7 +2,7 @@
 
 import { unscopedPrisma } from "@/lib/prisma"
 import { requireActor } from "@/lib/access"
-import { canAct, loadRouting } from "@/server/approvals"
+import { canAct, loadRouting, needsNoApproval } from "@/server/approvals"
 import { notifyEmployee, SENT_BACK } from "@/lib/notify"
 import { UserError } from "@/lib/employee-edit"
 import { daysFor } from "@/lib/load-credits"
@@ -62,7 +62,7 @@ export type LeaveAsk = {
 
 // orgId and employeeId are accepted so existing pages keep compiling,
 // but they are ignored. The server uses the signed-in user instead.
-export async function applyLeave(data: LeaveAsk): Promise<LeaveResult & { id?: string }> {
+export async function applyLeave(data: LeaveAsk): Promise<LeaveResult & { id?: string; approved?: boolean }> {
   try {
     const actor = await requireActor(data.orgSlug)
     if (!actor.employeeId) throw new UserError("You do not have an employee record")
@@ -110,7 +110,7 @@ export async function applyLeave(data: LeaveAsk): Promise<LeaveResult & { id?: s
     // booked in December), with any carry forward. Shared with the profile page and the chat.
     await ensureBalances(unscopedPrisma, actor.orgId, [employeeId], year)
 
-    const id = await withRetry(() => unscopedPrisma.$transaction(
+    const { id, atOnce } = await withRetry(() => unscopedPrisma.$transaction(
       async (tx) => {
         const balance = await tx.leaveBalance.findFirst({
           where: { orgId: actor.orgId, employeeId, leaveTypeId: leaveType.id, year },
@@ -141,6 +141,7 @@ export async function applyLeave(data: LeaveAsk): Promise<LeaveResult & { id?: s
           where: { orgId: actor.orgId, employeeId, status: { in: ["PENDING", "APPROVED", "AUTO_APPROVED"] }, fromDate: { lte: to }, toDate: { gte: from } },
         })
         if (home) throw new UserError("You asked to work from home on some of these days. Cancel that request first.")
+        const atOnce = needsNoApproval(await loadRouting(tx, actor.orgId), employeeId)
 
         const created = await tx.leaveRequest.create({
           data: {
@@ -155,25 +156,26 @@ export async function applyLeave(data: LeaveAsk): Promise<LeaveResult & { id?: s
             isHalfDay: from.getTime() === to.getTime() && !!halves.fromHalf,
             details: Object.keys(read.details).length ? read.details : undefined,
             reason: reason || null,
-            status: "PENDING",
+            // A Super Admin with no reporting manager has no approver: approved as it is sent
+            ...(atOnce ? { status: "AUTO_APPROVED" as const, approvedAt: new Date() } : { status: "PENDING" as const }),
           },
         })
         await tx.leaveBalance.update({
           where: { id: balance.id },
-          data: { pending: { increment: days } },
+          data: atOnce ? { used: { increment: days } } : { pending: { increment: days } },
         })
         await syncCredits(tx, actor.orgId, [employeeId])
         // The draft was for this request
         await tx.leaveDraft.deleteMany({ where: { employeeId } })
-        return created.id
+        return { id: created.id, atOnce }
       },
       { isolationLevel: "Serializable" }
     ))
     const note = halvesNote(span)
-    await tellApprover(actor, "Leave request", `asked for ${days} day${days === 1 ? "" : "s"} of ${leaveType.name.toLowerCase()} from ${shortDate(from)}${note ? ` (${note})` : ""}.`, "team?tab=requests")
+    if (!atOnce) await tellApprover(actor, "Leave request", `asked for ${days} day${days === 1 ? "" : "s"} of ${leaveType.name.toLowerCase()} from ${shortDate(from)}${note ? ` (${note})` : ""}.`, "team?tab=requests")
 
     revalidatePath("/" + actor.orgSlug + "/leave", "layout") // the counts in the menu too
-    return { ok: true, days, id }
+    return { ok: true, days, id, approved: atOnce }
   } catch (e) {
     return fail(e)
   }

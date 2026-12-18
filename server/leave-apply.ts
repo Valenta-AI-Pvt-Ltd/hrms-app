@@ -11,7 +11,7 @@ import { employeeContext } from "@/lib/holidays"
 import { CERTIFICATE_TYPES, certificateDue, certificateNeed, leaveKind, MAX_CERTIFICATE_BYTES } from "@/lib/leave-fields"
 import { unscopedPrisma } from "@/lib/prisma"
 import { openFile, saveFile } from "@/lib/storage"
-import { approverFor, canAct, loadRouting } from "@/server/approvals"
+import { approverFor, canAct, loadRouting, needsNoApproval } from "@/server/approvals"
 import { discard } from "@/server/documents"
 import { ACTIVE_STATUSES } from "@/server/employees-people"
 import { me } from "@/server/run"
@@ -63,7 +63,7 @@ export async function applyHelp(actor: Actor) {
       name: nameOf(p),
       away: p.leaveRequests.map((l) => ({ from: isoDay(l.fromDate), to: isoDay(l.toDate), fromHalf: l.fromHalf, toHalf: l.toHalf, isHalfDay: l.isHalfDay })),
     })),
-    approver: approver ? nameOf(approver) : "HR",
+    approver: approver ? nameOf(approver) : needsNoApproval(routing, employeeId) ? "Not needed" : "HR",
     draft: draft ? { ...(draft.data as Record<string, string>), savedAt: draft.updatedAt.toISOString() } : null,
   }
 }

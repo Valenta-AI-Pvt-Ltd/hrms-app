@@ -10,7 +10,7 @@ import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
 import { BREAK, clockMinutes, clockOf, DAY_MINUTES, duration, momentAt, overlaps, WEEKS_BACK } from "@/lib/time-log"
-import { approvalsFor, approverFor, canAct, loadRouting } from "@/server/approvals"
+import { approvalsFor, approverFor, canAct, loadRouting, needsNoApproval } from "@/server/approvals"
 import { me } from "@/server/run"
 import { projectChoices } from "@/server/projects"
 import { withJob } from "@/server/time-logs"
@@ -28,6 +28,11 @@ const isDay = (v: string | undefined): v is string => !!v && /^\d{4}-\d{2}-\d{2}
 const nameOf = (e: { firstName: string; lastName: string; displayName: string | null }) => e.displayName ?? `${e.firstName} ${e.lastName}`
 const person = { firstName: true, lastName: true, displayName: true } as const
 const SHORT_DAY = { weekday: "short", day: "numeric", month: "short" } as const
+
+
+// A Super Admin with no reporting manager: nobody approves their requests
+export const NO_APPROVER = "Not needed"
+const NO_APPROVER_NOTE = "Approved when sent: a Super Admin with no reporting manager"
 
 export type DayState = "none" | "draft" | "sent_back" | "submitted" | "approved"
 export type EntryRow = { id: string; client: string; project: string; task: string; billable: boolean; from: string | null; to: string | null; minutes: number }
@@ -118,7 +123,7 @@ export async function myWeek(actor: Actor, asked: { week?: string; day?: string 
     prev: monday > first ? isoDay(plus(monday, -7)) : null,
     next: monday < last ? isoDay(plus(monday, 7)) : null,
     today: isoDay(today),
-    approver: approver ? nameOf(approver) : "HR",
+    approver: approver ? nameOf(approver) : needsNoApproval(routing, employeeId) ? NO_APPROVER : "HR",
     days,
     day: {
       date: open.date, state: open.state, note: sheet?.note ?? "",
@@ -245,19 +250,23 @@ export async function submitDay(actor: Actor, iso: string, text: string) {
   const { orgId, userId } = actor
   const { day } = await openDay(actor, iso)
   const note = text || null
-  const minutes = await unscopedPrisma.$transaction(async (tx) => {
+  const { minutes, atOnce } = await unscopedPrisma.$transaction(async (tx) => {
     const sheet = await lockOpenDay(tx, orgId, employeeId, day)
     const logs = await tx.timeLog.findMany({ where: { orgId, employeeId, date: day }, select: { minutes: true } })
     if (logs.some((l) => l.minutes === null)) throw new UserError("A timer is running on this day. Stop it first.")
     const total = minutesOf(logs)
     if (!total) throw new UserError("Add your time before you submit")
     const number = sheet.number ?? (await nextNumber(tx, orgId))
+    // A Super Admin with no reporting manager has no approver: the day is approved as it is sent
+    const atOnce = needsNoApproval(await loadRouting(tx, orgId), employeeId)
     // A day sent back and submitted again waits afresh, so it can remind again
-    await tx.timesheet.update({ where: { id: sheet.id }, data: { status: "submitted", totalHours: total / 60, note, number, remindedAt: null } })
+    await tx.timesheet.update({ where: { id: sheet.id }, data: { status: atOnce ? "approved" : "submitted", totalHours: total / 60, note, number, remindedAt: null } })
     await tx.timesheetEvent.create({ data: { orgId, timesheetId: sheet.id, action: "submitted", byId: userId, note } })
-    return total
+    if (atOnce) await tx.timesheetEvent.create({ data: { orgId, timesheetId: sheet.id, action: "approved", byId: userId, note: NO_APPROVER_NOTE } })
+    return { minutes: total, atOnce }
   })
-  await tellApprover(actor, employeeId, day, minutes)
+  if (!atOnce) await tellApprover(actor, employeeId, day, minutes)
+  return { approved: atOnce }
 }
 
 // Two people sending at the same moment wait for each other here, so no number is given twice
@@ -279,6 +288,7 @@ async function tellApprover(actor: Actor, employeeId: string, day: Date, minutes
       orgId: actor.orgId, title: "Timesheet to approve", type: "approval", link: `/${actor.orgSlug}/timesheets?tab=approvals`,
       body: `${nameOf(who)} sent ${duration(minutes)} hours for ${show.day(day, SHORT_DATE)}.`,
     }
+    if (needsNoApproval(routing, employeeId)) return // approved at once
     const approver = approverFor(routing, "timesheet", employeeId)
     if (approver) await notifyEmployee({ ...notice, employeeId: approver })
     else await notifyHr({ ...notice, exceptUserId: actor.userId })

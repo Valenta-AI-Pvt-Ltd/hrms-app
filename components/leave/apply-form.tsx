@@ -102,7 +102,9 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
         details: { handover: f.handover, contact: f.contact, relation: f.relation, eventDate: f.eventDate },
       })
       if (!r.ok || !r.id) return setError(r.message ?? "The request could not be sent")
-      let text = `Leave applied for ${r.days} ${r.days === 1 ? "day" : "days"}. ${help.approver === "HR" ? "HR was" : `${help.approver} was`} told.`
+      let text = r.approved
+        ? `Leave of ${r.days} ${r.days === 1 ? "day" : "days"} approved. You have no approver, so it needs nobody's approval.`
+        : `Leave applied for ${r.days} ${r.days === 1 ? "day" : "days"}. ${help.approver === "HR" ? "HR was" : `${help.approver} was`} told.`
       if (file) {
         const sent = await sendFile(orgSlug, r.id, file)
         text += sent.ok ? " The certificate is attached." : ` But the file was not saved: ${sent.message ?? ""} Add it from My requests.`
