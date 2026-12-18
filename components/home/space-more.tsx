@@ -19,6 +19,7 @@ import { isoDay } from "@/lib/dates"
 import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
 import { storageReady } from "@/lib/storage"
+import { duration } from "@/lib/time-log"
 import { cn } from "@/lib/utils"
 import { documentRows } from "@/server/documents"
 import { canSeeApprovals, loadRouting } from "@/server/approvals"
@@ -27,10 +28,11 @@ import { colleagues, feedbackRows } from "@/server/feedback"
 import { feedRows } from "@/server/feeds"
 import { getMyGoals } from "@/server/goals"
 import { assignable, jobRows } from "@/server/jobs"
-import { myRequests, myWeeks, type RequestState, type SheetWeek } from "@/server/my-requests"
+import { myRequests, myWeeks, type RequestState } from "@/server/my-requests"
 import { PROFILE_REVIEWERS, profileRequestRows } from "@/server/profile-requests"
 import { entryRows, formRequestRows } from "@/server/related-forms"
 import { timeLogData } from "@/server/time-logs"
+import type { SheetWeek } from "@/server/work-totals"
 
 const card = "rounded-xl border border-line bg-white"
 const chip = "inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold"
@@ -116,6 +118,7 @@ const STATE: Record<RequestState, { label: string; cls: string }> = {
   waiting: { label: "Waiting", cls: "bg-amber-50 text-amber-800" },
   approved: { label: "Approved", cls: "bg-emerald-50 text-emerald-700" },
   rejected: { label: "Rejected", cls: "bg-red-50 text-red-700" },
+  sent_back: { label: "Sent back", cls: "bg-red-50 text-red-700" },
   withdrawn: { label: "Cancelled", cls: "bg-page text-muted" },
 }
 
@@ -157,7 +160,7 @@ async function Approvals({ actor }: { actor: Actor }) {
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-semibold text-ink">{r.what} <span className="font-normal text-muted">{r.detail}</span></span>
                     <span className="block text-xs text-muted">Sent {r.sent}</span>
-                    {r.state === "rejected" && r.reason && <span className="block break-words text-xs text-red-700">Reason: {r.reason}</span>}
+                    {(r.state === "rejected" || r.state === "sent_back") && r.reason && <span className="block break-words text-xs text-red-700">Reason: {r.reason}</span>}
                   </span>
                   <span className={cn(chip, STATE[r.state].cls)}>{STATE[r.state].label}</span>
                 </Link>
@@ -193,7 +196,7 @@ async function Weeks({ weeks, base }: { weeks: SheetWeek[]; base: string }) {
                 {show.range(w.week, new Date(new Date(w.week).getTime() + 6 * 86400000))}
                 {i === 0 && <span className="ml-2 text-xs font-normal text-muted">This week</span>}
               </span>
-              <span className="text-sm tabular-nums text-muted">{w.hours} hrs</span>
+              <span className="text-sm tabular-nums text-muted">{duration(w.minutes)} hrs</span>
               <span className={cn(chip, "w-24 text-center", WEEK[w.status].cls)}>{WEEK[w.status].label}</span>
             </Link>
           </li>

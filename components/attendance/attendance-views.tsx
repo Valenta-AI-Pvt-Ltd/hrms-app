@@ -1,298 +1,149 @@
 "use client"
 
-import type { Display } from "@/lib/display"
-import { useDisplay } from "@/components/display-provider"
-import { useTransition } from "react"
+import { useRef, useState, useTransition, type Ref } from "react"
 import { usePathname, useRouter } from "next/navigation"
-import { CalendarDays, ChartGantt, ChevronLeft, ChevronRight, Table2 } from "lucide-react"
+import { ArrowRight, CalendarDays, ChartGantt, ChevronLeft, ChevronRight, Table2 } from "lucide-react"
+import { useDisplay } from "@/components/display-provider"
+import { attendanceTotals, dayOfMoment, MAX_DAYS, monthOf, reach, readPeriod, samePeriod, stepPeriod, VIEWS, weekOf, type AttendanceRow, type AttendanceView, type DayState, type Period } from "@/lib/attendance"
+import { clockLabel, type Shift } from "@/lib/shift"
 import { cn } from "@/lib/utils"
-import {
-  type AttendanceDay,
-  type Shift,
-  LiveTimer,
-  clock,
-  hhmm,
-  minutesOf,
-  useNow,
-  workedMinutes,
-} from "./attendance-time"
+import { hhmm, LiveTimer, minutesOf, useNow, workedMinutes } from "./attendance-time"
 
-export type AttendanceView = "timeline" | "table" | "calendar"
+const VIEW_TABS = { timeline: { label: "Timeline", icon: ChartGantt }, table: { label: "Table", icon: Table2 }, calendar: { label: "Calendar", icon: CalendarDays } }
 
-const DAY = 86400000
+type Look = { word: string; chip: string; dot: string; row?: string; bar?: string }
+const LOOK: Record<DayState, Look> = {
+  present: { word: "Present", chip: "bg-emerald-50 text-emerald-800", dot: "bg-emerald-500" },
+  in_progress: { word: "In progress", chip: "bg-brand-tint text-brand-dark", dot: "bg-brand", row: "bg-brand-tint/40" },
+  no_checkout: { word: "No check-out", chip: "bg-red-50 text-red-700", dot: "bg-red-400" },
+  leave: { word: "Leave", chip: "bg-amber-100 text-amber-900", dot: "bg-amber-400", bar: "bg-amber-400" },
+  half_leave: { word: "Leave", chip: "bg-amber-100 text-amber-900", dot: "bg-amber-400", bar: "bg-amber-200" },
+  holiday: { word: "Holiday", chip: "bg-indigo-50 text-indigo-800", dot: "bg-indigo-400", row: "bg-indigo-50/40", bar: "bg-indigo-300" },
+  weekend: { word: "Weekend", chip: "bg-amber-50 text-amber-800", dot: "bg-gray-300", row: "bg-amber-50/40" },
+  absent: { word: "Absent", chip: "bg-red-50 text-red-700", dot: "bg-red-500" },
+  today: { word: "Not checked in", chip: "bg-page text-muted", dot: "bg-gray-400", row: "bg-brand-tint/40" },
+  upcoming: { word: "Upcoming", chip: "bg-page text-muted", dot: "bg-gray-200" },
+  outside: { word: "Not employed", chip: "bg-page text-muted", dot: "bg-gray-200" },
+}
+const wordOf = (d: AttendanceRow) => LOOK[d.state].word + (d.half ? (d.state === "half_leave" ? " · ½ day" : " · ½ leave") : "")
 
-const VIEW_TABS: { id: AttendanceView; label: string; icon: typeof Table2 }[] = [
-  { id: "timeline", label: "Timeline", icon: ChartGantt },
-  { id: "table", label: "Table", icon: Table2 },
-  { id: "calendar", label: "Calendar", icon: CalendarDays },
-]
+function Pay({ d }: { d: AttendanceRow }) {
+  if (d.state === "in_progress") return <span className="text-xs text-muted">Pending check-out{d.payable ? " · ½ day payable" : ""}</span>
+  if (d.payable === null || d.state === "outside") return null
+  if (d.payable === 0) return <span className="text-xs font-semibold text-red-700">Not payable</span>
+  return <span className="text-xs font-semibold text-emerald-700">{d.payable === 0.5 ? "½ day payable" : "Payable"}</span>
+}
 
-type Status = { word: string; dot: string; chip: string; text: string }
+const detailOf = (d: AttendanceRow) =>
+  [d.checkIn && (d.home ? "Work from home" : "Office"), d.state === "weekend" && "Weekend", d.detail].filter(Boolean).join(" · ")
 
-/** How a day reads everywhere: word, dot colour, calendar chip colour. */
-function statusOf(d: AttendanceDay): Status {
-  const s = (word: string, dot: string, chip: string, text = "text-ink"): Status => ({ word, dot, chip, text })
-  switch (d.kind) {
-    case "present":
-      return s("Present", "bg-emerald-500", "border-emerald-500 bg-emerald-50 text-emerald-900")
-    case "wfh":
-      return s("Work from home", "bg-teal-400", "border-teal-400 bg-teal-50 text-teal-900")
-    case "leave":
-      return s("On leave", "bg-amber-400", "border-amber-400 bg-amber-50 text-amber-900")
-    case "missed":
-      return s("Absent", "bg-red-500", "border-red-500 bg-red-50 text-red-800")
-    case "holiday":
-      return s(d.label ?? "Holiday", "bg-sky-400", "border-sky-400 bg-sky-50 text-sky-900")
-    case "weekend":
-      return s("Weekend", "bg-gray-300", "border-gray-300 bg-gray-50 text-gray-600", "text-muted")
-    case "today":
-      return s("Yet to check in", "bg-green-700", "border-green-700 bg-green-50 text-green-900")
-    default: // future
-      if (d.off === "weekend") return s("Weekend", "bg-gray-300", "border-gray-300 bg-gray-50 text-gray-600", "text-muted")
-      if (d.off === "holiday") return s(d.label ?? "Holiday", "bg-sky-400", "border-sky-400 bg-sky-50 text-sky-900")
-      if (d.off === "leave") return s("Leave planned", "bg-amber-400", "border-amber-400 bg-amber-50 text-amber-900")
-      return s("Upcoming", "bg-gray-200", "border-gray-200 bg-white text-gray-400", "text-gray-400")
+/** When the work of a day started and ended: for the bars in minutes on the company's clock, in words on the person's own clock. */
+function useSpans() {
+  const show = useDisplay()
+  const zone = show.companyTimeZone
+  const now = useNow(30000)
+  return {
+    now,
+    spanOf(d: AttendanceRow): { start: number; end: number | null } | null {
+      if (!d.checkIn) return null
+      const end = d.checkOut ?? (d.state === "in_progress" ? now?.toISOString() : null)
+      // Work past midnight fills the rest of its day
+      return { start: minutesOf(d.checkIn, zone), end: !end ? null : dayOfMoment(end, zone) > d.date ? 24 * 60 : minutesOf(end, zone) }
+    },
+    times: (d: AttendanceRow) => (d.checkIn ? `${show.time(d.checkIn)} – ${d.checkOut ? show.time(d.checkOut) : "not yet out"}` : "—"),
   }
 }
 
-const utc = (iso: string) => new Date(iso + "T00:00:00Z")
-const isoOf = (d: Date) => d.toISOString().slice(0, 10)
+/* ---------------- Timeline ---------------- */
 
-function periodLabel(show: Display, view: AttendanceView, period: AttendanceDay[]) {
-  const first = period[0]?.date
-  const last = period[period.length - 1]?.date
-  if (!first || !last) return ""
-  if (view === "calendar") return show.day(first, { month: "long", year: "numeric" })
-  return show.range(first, last)
-}
+const COLS = "grid grid-cols-[5.5rem_minmax(16rem,1fr)_12rem_5.5rem_8.5rem] gap-x-4 px-4 sm:px-5"
+const head = "text-[11px] font-semibold uppercase tracking-wide text-muted"
 
-function shiftAt(view: AttendanceView, at: string, step: number) {
-  const d = utc(at)
-  if (view === "calendar") return isoOf(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + step, 1)))
-  return isoOf(new Date(d.getTime() + step * 7 * DAY))
-}
-
-/** "+00:41" / "−00:12" against the shift length */
-function Difference({ worked, shift }: { worked: number | null; shift: Shift }) {
-  if (worked == null) return <span className="text-gray-300">—</span>
-  const diff = worked - (shift.end - shift.start)
-  if (Math.abs(diff) < 1) return <span className="text-muted tabular-nums">00:00</span>
-  return (
-    <span className={cn("font-medium tabular-nums", diff > 0 ? "text-emerald-700" : "text-amber-700")}>
-      {diff > 0 ? "+" : "−"}
-      {hhmm(diff)}
-    </span>
-  )
-}
-
-// ---------------------------------------------------------------- Timeline
-
-const COLS = "grid grid-cols-[4.75rem_6.5rem_minmax(0,1fr)_7rem_6rem]"
-
-function TimelineView({ days, shift, todayIso }: { days: AttendanceDay[]; shift: Shift; todayIso: string }) {
+function TimelineView({ days, shift, todayIso }: ViewProps) {
   const show = useDisplay()
-  const now = useNow(30000)
-  const from = Math.floor((shift.start - 60) / 60) * 60
-  const to = Math.ceil((shift.end + 60) / 60) * 60
-  const span = to - from
-  const pos = (min: number) => Math.min(100, Math.max(0, ((min - from) / span) * 100))
-  const nowMin = now ? minutesOf(now, show.companyTimeZone) : null
-  const showNow = days.some((d) => d.date === todayIso) && nowMin !== null && nowMin >= from && nowMin <= to
-  const step = span > 12 * 60 ? 120 : 60
-  const ticks: number[] = []
-  for (let m = from; m <= to; m += step) ticks.push(m)
+  const { now, spanOf, times } = useSpans()
+  const spans = days.map(spanOf)
+  // Wide enough for the shift with an hour around it, and for anyone who came earlier or left later
+  const from = Math.floor(Math.min(shift.start - 60, ...spans.flatMap((s) => (s ? [s.start] : []))) / 60) * 60
+  const to = Math.ceil(Math.max(shift.end + 60, ...spans.flatMap((s) => (s?.end ? [s.end] : []))) / 60) * 60
+  const pos = (m: number) => ((m - from) / (to - from)) * 100
+  const bar = (start: number, end: number) => ({ left: `${pos(start)}%`, width: `${Math.max(0.6, pos(end) - pos(start))}%` })
 
   return (
     <div className="overflow-x-auto">
-      <div className="min-w-[760px]">
-        <ul>
-          {days.map((d) => {
-            const isToday = d.date === todayIso
-            const st = statusOf(d)
-            const inMin = d.checkIn ? minutesOf(d.checkIn, show.companyTimeZone) : null
-            const live = isToday && !!d.checkIn && !d.checkOut
-            const outMin = d.checkOut ? minutesOf(d.checkOut, show.companyTimeZone) : live && nowMin !== null ? nowMin : null
-            const worked = workedMinutes(d, now)
-            const offDay = !d.checkIn && (d.off || d.kind === "weekend" || d.kind === "holiday" || d.kind === "leave")
-            const home = d.kind === "wfh"
-            return (
-              <li key={d.date} className={cn(COLS, "items-stretch border-b border-line last:border-b-0", isToday && "bg-brand-tint/50")}>
-                {/* Day */}
-                <div className="py-3.5 pl-4">
-                  <p className={cn("text-sm font-semibold", isToday ? "text-brand" : "text-ink")}>
-                    {isToday ? "Today" : show.day(d.date, { weekday: "short" })}
-                  </p>
-                  <p className="text-xs text-muted tabular-nums">{show.day(d.date, { day: "2-digit", month: "short" })}</p>
-                </div>
-
-                {/* Check in */}
-                <div className="py-3.5 pr-2">
-                  {d.checkIn ? (
-                    <>
-                      <p className={cn("text-xs font-medium", home ? "text-teal-700" : "text-emerald-700")}>{home ? "From home" : "Office"}</p>
-                      <p className="text-sm font-semibold text-ink tabular-nums" suppressHydrationWarning>{show.time(d.checkIn)}</p>
-                    </>
-                  ) : d.kind === "missed" || d.kind === "today" ? (
-                    <>
-                      <p className={cn("text-xs font-medium", d.kind === "missed" ? "text-red-600" : "text-green-700")}>{st.word}</p>
-                      <p className="text-sm text-gray-300">—</p>
-                    </>
-                  ) : null}
-                </div>
-
-                {/* Track */}
-                <div className="relative min-h-[3.5rem]">
-                  {showNow && (
-                    <span className="pointer-events-none absolute inset-y-0 z-10 w-px bg-brand/70" style={{ left: `${pos(nowMin!)}%` }} aria-hidden />
-                  )}
-                  {offDay ? (
-                    <>
-                      <span
-                        className={cn(
-                          "absolute inset-x-[4%] top-1/2 -translate-y-1/2 border-t-2 border-dashed",
-                          d.off === "holiday" || d.kind === "holiday" ? "border-sky-200" : d.off === "leave" || d.kind === "leave" ? "border-amber-200" : "border-gray-200"
-                        )}
-                        aria-hidden
-                      />
-                      <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-0.5 text-xs font-medium text-ink shadow-sm">
-                        <span className={cn("h-1.5 w-1.5 rounded-full", st.dot)} aria-hidden /> {st.word}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      {/* shift band with its two ends */}
-                      <span
-                        className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-gray-100"
-                        style={{ left: `${pos(shift.start)}%`, width: `${pos(shift.end) - pos(shift.start)}%` }}
-                        aria-hidden
-                      />
-                      {[shift.start, shift.end].map((m) => (
-                        <span key={m} className="absolute top-1/2 h-3 w-px -translate-y-1/2 bg-gray-300" style={{ left: `${pos(m)}%` }} aria-hidden />
-                      ))}
-                      {inMin !== null && outMin !== null && (
-                        <>
-                          <span
-                            className={cn("absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full", home ? "bg-teal-400" : "bg-emerald-500")}
-                            style={{ left: `${pos(inMin)}%`, width: `${Math.max(0.8, pos(outMin) - pos(inMin))}%` }}
-                            title={`${clock(inMin)} to ${d.checkOut ? clock(outMin) : "now"}`}
-                          />
-                          <span
-                            className={cn("absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-white", home ? "border-teal-400" : "border-emerald-500")}
-                            style={{ left: `${pos(inMin)}%` }}
-                            aria-hidden
-                          />
-                          <span
-                            className={cn(
-                              "absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full",
-                              live ? "bg-emerald-500 ring-4 ring-emerald-500/20 animate-pulse" : cn("border-2 bg-white", home ? "border-teal-400" : "border-emerald-500")
-                            )}
-                            style={{ left: `${pos(outMin)}%` }}
-                            aria-hidden
-                          />
-                        </>
-                      )}
-                    </>
-                  )}
-                </div>
-
-                {/* Check out */}
-                <div className="py-3.5 pl-4">
-                  {d.checkOut ? (
-                    <>
-                      <p className="text-xs text-muted">Checked out</p>
-                      <p className="text-sm font-semibold text-ink tabular-nums" suppressHydrationWarning>{show.time(d.checkOut)}</p>
-                    </>
-                  ) : live ? (
-                    <>
-                      <p className="text-xs font-medium text-emerald-700">Working</p>
-                      <p className="text-sm font-semibold text-ink tabular-nums"><LiveTimer since={d.checkIn!} /></p>
-                    </>
-                  ) : null}
-                </div>
-
-                {/* Hours */}
-                <div className="py-3.5 pr-4 text-right">
-                  <p className="text-sm font-semibold text-ink tabular-nums">{worked != null ? hhmm(worked) : "00:00"}</p>
-                  <p className="text-xs">{d.checkOut ? <Difference worked={worked} shift={shift} /> : <span className="text-muted">Hrs worked</span>}</p>
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-
-        {/* Time scale */}
-        <div className={cn(COLS, "border-t border-line bg-page/60")} aria-hidden>
-          <div />
-          <div />
-          <div className="relative h-8">
-            {ticks.map((m) => (
-              <span key={m} className="absolute top-0 flex -translate-x-1/2 flex-col items-center" style={{ left: `${pos(m)}%` }}>
-                <span className="h-1.5 w-px bg-gray-300" />
-                <span className="mt-1 whitespace-nowrap text-[11px] text-muted tabular-nums">{clock(m)}</span>
-              </span>
-            ))}
-          </div>
-          <div />
-          <div />
+      <div className="min-w-[860px]" role="table" aria-label="Attendance per day">
+        <div role="row" className={cn(COLS, "items-center border-b border-line py-3")}>
+          <span role="columnheader" className={head}>Day</span>
+          <span role="columnheader" className="flex justify-between text-[11px] tabular-nums text-muted">
+            <span className="sr-only">Time worked, from </span>
+            {[0, 1, 2, 3, 4].map((i) => <span key={i}>{clockLabel(from + ((to - from) / 4) * i).replace(":00", "")}</span>)}
+          </span>
+          <span role="columnheader" className={head}>In – out</span>
+          <span role="columnheader" className={head}>Worked</span>
+          <span role="columnheader" className={head}>Status</span>
         </div>
+        {days.map((d, i) => {
+          const look = LOOK[d.state]
+          const s = spans[i]
+          const live = d.state === "in_progress"
+          const worked = workedMinutes(d, live ? now : null)
+          const detail = detailOf(d)
+          return (
+            <div role="row" key={d.date} className={cn(COLS, "items-center border-b border-line py-3.5", look.row)}>
+              <div role="cell">
+                <p className="text-sm font-semibold text-ink">{show.day(d.date, { weekday: "short" })}</p>
+                <p className={cn("inline-block text-xs tabular-nums", d.date === todayIso ? "rounded bg-brand px-1.5 py-0.5 font-semibold text-white" : "text-muted")}>{show.day(d.date, { day: "numeric", month: "short" })}</p>
+              </div>
+              <div role="cell" aria-hidden className="relative h-3 rounded-full bg-gray-100">
+                <span className="absolute inset-y-0 rounded-full bg-gray-200" style={bar(shift.start, shift.end)} />
+                {!s && look.bar && <span className={cn("absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full", look.bar)} style={bar(shift.start, shift.end)} />}
+                {s && s.end !== null && s.end >= s.start && <span className={cn("absolute top-1/2 h-2 -translate-y-1/2 rounded-full", live ? STRIPES : "bg-brand")} style={bar(s.start, s.end)} />}
+              </div>
+              <div role="cell" className="min-w-0">
+                <p className="text-sm font-semibold tabular-nums text-ink" suppressHydrationWarning>{times(d)}</p>
+                {detail && <p className="truncate text-xs text-muted" title={detail}>{detail}</p>}
+                {d.note && <p className="truncate text-xs text-muted" title={d.note}>Note: {d.note}</p>}
+              </div>
+              <p role="cell" className="text-sm font-semibold tabular-nums text-ink">{worked !== null ? hhmm(worked) : "—"}</p>
+              <div role="cell" className="flex flex-col items-start gap-1">
+                <span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", look.chip)}>{wordOf(d)}</span>
+                <Pay d={d} />
+              </div>
+            </div>
+          )
+        })}
       </div>
     </div>
   )
 }
+const STRIPES = "bg-[repeating-linear-gradient(90deg,var(--color-brand)_0_7px,var(--color-brand-light)_7px_12px)]"
 
-// ---------------------------------------------------------------- Table
+/* ---------------- Table ---------------- */
 
-function TableView({ days, shift, todayIso }: { days: AttendanceDay[]; shift: Shift; todayIso: string }) {
+function TableView({ days, shift, todayIso }: ViewProps) {
   const show = useDisplay()
-  const now = useNow(30000)
-  const shiftLen = hhmm(shift.end - shift.start)
-  const th = "px-4 py-3 text-left text-xs font-medium text-muted whitespace-nowrap"
-  const td = "px-4 py-3.5 whitespace-nowrap"
+  const { now, times } = useSpans()
+  const th = cn(head, "whitespace-nowrap px-4 py-3 text-left")
+  const td = "whitespace-nowrap px-4 py-3"
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[880px] text-sm">
-        <thead className="bg-page/70">
-          <tr>
-            <th scope="col" className={th}>Date</th>
-            <th scope="col" className={th}>Check in</th>
-            <th scope="col" className={th}>Check out</th>
-            <th scope="col" className={cn(th, "text-right")}>Hours worked</th>
-            <th scope="col" className={cn(th, "text-right")}>Shift hours</th>
-            <th scope="col" className={cn(th, "text-right")}>Difference</th>
-            <th scope="col" className={th}>Worked from</th>
-            <th scope="col" className={th}>Status</th>
-          </tr>
+      <table className="w-full min-w-[820px] text-sm">
+        <thead className="border-b border-line bg-page/60">
+          <tr>{["Date", "In – out", "Worked", "Against shift", "Details", "Status", "Payable"].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
         </thead>
         <tbody className="divide-y divide-line">
           {days.map((d) => {
-            const isToday = d.date === todayIso
-            const st = statusOf(d)
-            const live = isToday && !!d.checkIn && !d.checkOut
-            const worked = workedMinutes(d, now)
-            const workday = !d.off && d.kind !== "weekend" && d.kind !== "holiday"
+            const worked = workedMinutes(d, d.state === "in_progress" ? now : null)
+            const diff = d.checkOut && worked !== null ? worked - (shift.end - shift.start) : null
             return (
-              <tr key={d.date} className={cn("hover:bg-page/60", isToday && "bg-brand-tint/50 hover:bg-brand-tint/60", d.kind === "future" && "text-gray-400")}>
-                <td className={td}>
-                  <span className={cn("font-medium", isToday ? "text-brand" : d.kind === "future" ? "" : "text-ink")}>
-                    {show.day(d.date, { weekday: "short" })}, {show.day(d.date, { day: "2-digit", month: "short", year: "numeric" })}
-                  </span>
-                  {isToday && <span className="ml-2 rounded-full bg-brand px-1.5 py-0.5 text-[10px] font-semibold text-white">Today</span>}
-                </td>
-                <td className={cn(td, "tabular-nums")} suppressHydrationWarning>{d.checkIn ? show.time(d.checkIn) : <span className="text-gray-300">—</span>}</td>
-                <td className={cn(td, "tabular-nums")} suppressHydrationWarning>
-                  {d.checkOut ? show.time(d.checkOut) : live ? <span className="font-medium text-emerald-700">Working</span> : <span className="text-gray-300">—</span>}
-                </td>
-                <td className={cn(td, "text-right font-semibold tabular-nums", d.kind !== "future" && "text-ink")}>
-                  {live ? <LiveTimer since={d.checkIn!} /> : worked != null ? hhmm(worked) : <span className="font-normal text-gray-300">—</span>}
-                </td>
-                <td className={cn(td, "text-right tabular-nums text-muted")}>{workday ? shiftLen : <span className="text-gray-300">—</span>}</td>
-                <td className={cn(td, "text-right")}>{d.checkOut ? <Difference worked={worked} shift={shift} /> : <span className="text-gray-300">—</span>}</td>
-                <td className={td}>{d.checkIn ? (d.kind === "wfh" ? "Home" : "Office") : <span className="text-gray-300">—</span>}</td>
-                <td className={td}>
-                  <span className={cn("inline-flex items-center gap-2", st.text)}>
-                    <span className={cn("h-2 w-2 rounded-full", st.dot)} aria-hidden /> {st.word}
-                  </span>
-                </td>
+              <tr key={d.date} className={cn(d.date === todayIso && "bg-brand-tint/40")}>
+                <td className={cn(td, "font-medium text-ink")}>{show.day(d.date, { weekday: "short" })}, {show.day(d.date)}</td>
+                <td className={cn(td, "tabular-nums")} suppressHydrationWarning>{times(d)}</td>
+                <td className={cn(td, "font-semibold tabular-nums text-ink")}>{worked !== null ? hhmm(worked) : "—"}</td>
+                <td className={cn(td, "tabular-nums", diff === null ? "text-muted" : diff < 0 ? "text-amber-800" : "text-emerald-700")}>{diff === null ? "—" : `${diff < 0 ? "−" : "+"}${hhmm(diff)}`}</td>
+                <td className="max-w-[16rem] truncate px-4 py-3 text-muted" title={d.note ?? undefined}>{[detailOf(d), d.note].filter(Boolean).join(" · ") || "—"}</td>
+                <td className={td}><span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", LOOK[d.state].chip)}>{wordOf(d)}</span></td>
+                <td className={td}><Pay d={d} /></td>
               </tr>
             )
           })}
@@ -302,60 +153,38 @@ function TableView({ days, shift, todayIso }: { days: AttendanceDay[]; shift: Sh
   )
 }
 
-// ---------------------------------------------------------------- Calendar
+/* ---------------- Calendar ---------------- */
 
-function CalendarView({ days, todayIso }: { days: AttendanceDay[]; todayIso: string }) {
+function CalendarView({ days, todayIso }: ViewProps) {
   const show = useDisplay()
-  const now = useNow(30000)
-  const lead = days.length ? (utc(days[0].date).getUTCDay() + 6) % 7 : 0
-  const cells: (AttendanceDay | null)[] = [...Array<null>(lead).fill(null), ...days]
+  const { now } = useSpans()
+  const lead = new Date(days[0].date).getUTCDay()
+  const cells: (AttendanceRow | null)[] = [...Array<null>(lead).fill(null), ...days]
   while (cells.length % 7) cells.push(null)
-
   return (
     <div className="p-3 sm:p-4">
       <div className="grid grid-cols-7 gap-px overflow-hidden rounded-lg border border-line bg-line">
-        {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((w) => (
-          <div key={w} className="bg-page px-2 py-2 text-xs font-medium text-muted sm:px-3">{w}</div>
-        ))}
+        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((w) => <div key={w} className="bg-page px-1 py-2 text-center text-xs font-medium text-muted sm:px-3 sm:text-left">{w}</div>)}
         {cells.map((d, i) => {
           if (!d) return <div key={`x${i}`} className="bg-page/50" aria-hidden />
-          const isToday = d.date === todayIso
-          const st = statusOf(d)
-          const rest = d.kind === "weekend" || d.off === "weekend"
-          const live = isToday && !!d.checkIn && !d.checkOut
-          const worked = workedMinutes(d, now)
-          const showChip = d.kind !== "future" || (d.off && d.off !== "weekend")
+          const worked = workedMinutes(d, d.state === "in_progress" ? now : null)
+          const quiet = d.state === "upcoming" || d.state === "outside"
           return (
-            <div
-              key={d.date}
-              title={`${show.day(d.date, { weekday: "long", day: "numeric", month: "long" })}: ${st.word}`}
-              className={cn("flex min-h-[4.25rem] flex-col p-1.5 sm:min-h-[6.75rem] sm:p-2.5", rest ? "bg-gray-50" : "bg-white")}
-            >
-              <span
-                className={cn(
-                  "inline-flex h-6 min-w-6 items-center justify-center self-start rounded-full px-1 text-xs font-semibold tabular-nums sm:text-sm",
-                  isToday ? "bg-brand text-white" : d.kind === "future" ? "text-gray-400" : "text-ink"
-                )}
-              >
-                {d.num}
+            <div key={d.date} title={[wordOf(d), detailOf(d)].filter(Boolean).join(" · ")} className={cn("flex min-h-[4.25rem] flex-col p-1.5 sm:min-h-[6.5rem] sm:p-2.5", d.state === "weekend" ? "bg-gray-50" : "bg-white")}>
+              <span className={cn("inline-flex h-6 min-w-6 items-center justify-center self-start rounded-full px-1 text-xs font-semibold tabular-nums sm:text-sm", d.date === todayIso ? "bg-brand text-white" : quiet ? "text-gray-500" : "text-ink")}>
+                {show.day(d.date, d.date.endsWith("-01") ? { day: "numeric", month: "short" } : { day: "numeric" })}
               </span>
-              {showChip && !(rest && !d.checkIn) && (
+              <span className="sr-only">{wordOf(d)}</span>
+              {!quiet && (
                 <>
-                  {/* phone: a dot; larger screens: a chip with the hours */}
-                  <span className={cn("mx-auto mt-auto mb-1 h-2 w-2 rounded-full sm:hidden", st.dot)} aria-hidden />
-                  <span className={cn("mt-2 hidden rounded-md border-l-[3px] px-2 py-1.5 text-xs sm:block", st.chip)}>
-                    <span className="block truncate font-semibold">{live ? "Working now" : st.word}</span>
-                    {d.checkIn && (
-                      <span className="block tabular-nums opacity-80">
-                        {live ? <LiveTimer since={d.checkIn} /> : worked != null ? `${hhmm(worked)} hrs` : ""}
-                        {!live && d.kind === "wfh" ? " · Home" : ""}
-                      </span>
-                    )}
+                  {/* Phone: a dot. Larger screens: the status and the hours. */}
+                  <span className={cn("mx-auto mb-1 mt-auto h-2 w-2 rounded-full sm:hidden", LOOK[d.state].dot)} aria-hidden />
+                  <span aria-hidden className={cn("mt-2 hidden rounded-md px-2 py-1.5 text-xs sm:block", LOOK[d.state].chip)}>
+                    <span className="block truncate font-semibold">{wordOf(d)}</span>
+                    {(d.checkIn || d.detail) && <span className="block truncate tabular-nums">{d.checkIn ? (d.state === "in_progress" ? <LiveTimer since={d.checkIn} /> : worked !== null && `${hhmm(worked)} hrs`) : d.detail}</span>}
                   </span>
                 </>
               )}
-              {rest && !d.checkIn && <span className="mt-auto hidden text-[11px] text-gray-400 sm:block">Weekend</span>}
-              <span className="sr-only">{st.word}</span>
             </div>
           )
         })}
@@ -364,120 +193,145 @@ function CalendarView({ days, todayIso }: { days: AttendanceDay[]; todayIso: str
   )
 }
 
-// ---------------------------------------------------------------- Shell
+/* ---------------- Period, figures and the chosen view ---------------- */
 
-export function AttendanceViews({
-  view,
-  at,
-  period,
-  shift,
-  todayIso,
-}: {
-  view: AttendanceView
-  at: string
-  period: AttendanceDay[]
-  shift: Shift
-  todayIso: string
-}) {
-  const show = useDisplay()
+type ViewProps = { days: AttendanceRow[]; shift: Shift; todayIso: string }
+
+export function AttendanceViews({ view, period, ...p }: ViewProps & { view: AttendanceView; period: Period }) {
+  const { days, shift, todayIso } = p
   const router = useRouter()
   const pathname = usePathname()
   const [pending, start] = useTransition()
+  const fromInput = useRef<HTMLInputElement>(null)
+  const [problem, setProblem] = useState("")
+  const { timeZone, companyTimeZone } = useDisplay()
+  const otherClock = timeZone !== companyTimeZone
   const now = useNow(60000)
 
-  const go = (v: AttendanceView, a: string) =>
-    start(() => router.push(`${pathname}?view=${v}&at=${a}`, { scroll: false }))
+  const go = (to: Period, v: AttendanceView = view) => {
+    setProblem("")
+    start(() => router.push(`${pathname}?view=${v}&from=${to.from}&to=${to.to}`, { scroll: false }))
+  }
+  // A date the page would refuse is not opened, so the person sees why
+  const open = (to: Period) => {
+    if (samePeriod(readPeriod(to, new Date(todayIso)), to)) return go(to)
+    setProblem("Choose a date within about a year of today")
+  }
+  // The other end follows when the two would cross or be too far apart
+  const limit = (iso: string, n: number) => new Date(Date.parse(iso) + n * 86400000).toISOString().slice(0, 10)
+  const setFrom = (from: string) => open({ from, to: period.to < from || period.to > limit(from, MAX_DAYS - 1) ? from : period.to })
+  const setTo = (to: string) => open({ from: period.from > to || period.from < limit(to, 1 - MAX_DAYS) ? to : period.from, to })
 
-  const hasToday = period.some((d) => d.date === todayIso)
-  const past = period.filter((d) => d.kind !== "future")
-  const count = (k: string) => past.filter((d) => d.kind === k).length
-  const totalMin = past.reduce((sum, d) => sum + (workedMinutes(d, now) ?? 0), 0)
+  const presets = [["This week", weekOf(todayIso)], ["Next week", weekOf(todayIso, 1)], ["This month", monthOf(todayIso)]] as const
+  const limits = reach(todayIso)
+  const isPreset = presets.some(([, x]) => samePeriod(x, period))
+  const totals = attendanceTotals(days, todayIso)
+  const minutes = days.reduce((a, d) => a + (workedMinutes(d, d.state === "in_progress" ? now : null) ?? 0), 0)
+  const figures = [["Payable days", totals.payable], ["Present", totals.present], ["Leave", totals.leave], ["Holidays", totals.holidays], ["Weekends", totals.weekends]] as const
 
-  const summary = [
-    { label: "Present", value: `${count("present")} days`, bar: "bg-emerald-500" },
-    { label: "Work from home", value: `${count("wfh")} days`, bar: "bg-teal-400" },
-    { label: "On leave", value: `${count("leave")} days`, bar: "bg-amber-400" },
-    { label: "Absent", value: `${count("missed")} days`, bar: "bg-red-500" },
-    { label: "Holidays", value: `${period.filter((d) => d.kind === "holiday" || d.off === "holiday").length} days`, bar: "bg-sky-400" },
-    { label: "Weekends", value: `${period.filter((d) => d.kind === "weekend" || d.off === "weekend").length} days`, bar: "bg-gray-300" },
-    { label: "Hours worked", value: `${hhmm(totalMin)} hrs`, bar: "bg-brand" },
-  ]
+  const arrow = "flex h-10 w-8 flex-shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink hover:bg-page sm:w-10"
+  const date = "h-10 w-full min-w-0 rounded-lg border border-gray-300 bg-white px-1.5 text-[13px] font-medium text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 sm:px-3 sm:text-sm"
+  const chip = (on: boolean) => cn("h-9 whitespace-nowrap rounded-full border px-4 text-sm font-medium", on ? "border-ink bg-ink text-white" : "border-line bg-white text-ink hover:bg-page")
 
   return (
-    <section aria-labelledby="records-heading" className="overflow-hidden rounded-xl border border-line bg-white">
-      {/* Toolbar */}
-      <div className="flex flex-col gap-3 border-b border-line px-4 py-3.5 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 id="records-heading" className="text-[15px] font-semibold text-ink">My attendance</h2>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => go(view, shiftAt(view, at, -1))}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-line text-ink hover:bg-page"
-              aria-label={view === "calendar" ? "Previous month" : "Previous week"}
-            >
-              <ChevronLeft className="h-4 w-4" aria-hidden />
-            </button>
-            <button
-              type="button"
-              onClick={() => go(view, shiftAt(view, at, 1))}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-line text-ink hover:bg-page"
-              aria-label={view === "calendar" ? "Next month" : "Next week"}
-            >
-              <ChevronRight className="h-4 w-4" aria-hidden />
-            </button>
-            <span className="ml-2 text-sm font-semibold text-ink tabular-nums">{periodLabel(show, view, period)}</span>
-            {!hasToday && (
-              <button type="button" onClick={() => go(view, todayIso)} className="ml-2 h-8 rounded-lg px-2.5 text-sm font-medium text-brand hover:bg-brand-tint">
-                {view === "calendar" ? "This month" : "This week"}
-              </button>
-            )}
+    <>
+      <section aria-label="Period" className="flex flex-wrap items-end justify-between gap-4 rounded-xl border border-line bg-white px-4 py-3.5">
+        <div className="flex w-full items-end gap-1.5 sm:w-auto sm:gap-2">
+          <button type="button" onClick={() => go(stepPeriod(period, -1))} className={arrow} aria-label="Earlier"><ChevronLeft className="h-4 w-4" aria-hidden /></button>
+          <label className="min-w-0 flex-1 sm:w-40"><span className="mb-1 block text-xs font-medium text-ink">From</span>
+            <DateBox ref={fromInput} value={period.from} limits={limits} onPick={setFrom} className={date} /></label>
+          <ArrowRight className="mb-3 hidden h-4 w-4 flex-shrink-0 text-muted sm:block" aria-hidden />
+          <label className="min-w-0 flex-1 sm:w-40"><span className="mb-1 block text-xs font-medium text-ink">To</span>
+            <DateBox value={period.to} limits={limits} onPick={setTo} className={date} /></label>
+          <button type="button" onClick={() => go(stepPeriod(period, 1))} className={arrow} aria-label="Later"><ChevronRight className="h-4 w-4" aria-hidden /></button>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {presets.map(([label, x]) => <button key={label} type="button" aria-pressed={samePeriod(x, period)} onClick={() => go(x)} className={chip(samePeriod(x, period))}>{label}</button>)}
+          <button type="button" aria-pressed={!isPreset} onClick={() => fromInput.current?.focus()} className={chip(!isPreset)}>Custom</button>
+        </div>
+        {problem && <p role="alert" className="w-full text-sm text-red-600">{problem}</p>}
+      </section>
+
+      <dl aria-label="Days in this period" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {figures.map(([label, n], i) => (
+          <div key={label} className={cn("rounded-xl border px-4 py-3.5", i === 0 ? "border-brand bg-brand-tint/50" : "border-line bg-white")}>
+            <dt className="text-xs text-muted">{label}</dt>
+            <dd className="mt-1 text-2xl font-semibold tabular-nums text-ink">{n}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <section aria-label="Days" className="overflow-hidden rounded-xl border border-line bg-white">
+        <div className="flex justify-end border-b border-line px-3 py-2.5">
+          <div className="inline-flex rounded-lg bg-page p-1" role="group" aria-label="View">
+            {VIEWS.map((v) => {
+              const { label, icon: Icon } = VIEW_TABS[v]
+              return (
+                // A calendar is most useful for a whole month
+                <button key={v} type="button" aria-pressed={view === v} onClick={() => view !== v && go(v === "calendar" ? monthOf(period.from) : period, v)} className={cn("inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm", view === v ? "bg-white font-semibold text-ink shadow-sm" : "font-medium text-muted hover:text-ink")}>
+                  <Icon className="h-4 w-4" aria-hidden /> {label}
+                </button>
+              )
+            })}
           </div>
         </div>
-
-        <div className="inline-flex self-start rounded-lg bg-page p-1 lg:self-auto" role="tablist" aria-label="View">
-          {VIEW_TABS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={view === id}
-              onClick={() => view !== id && go(id, at)}
-              className={cn(
-                "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm",
-                view === id ? "bg-white font-semibold text-ink shadow-sm" : "font-medium text-muted hover:text-ink"
-              )}
-            >
-              <Icon className="h-4 w-4" aria-hidden /> {label}
-            </button>
-          ))}
+        <div className={cn("transition-opacity", pending && "pointer-events-none opacity-50")} aria-busy={pending}>
+          {view === "timeline" && <TimelineView {...p} />}
+          {view === "table" && <TableView {...p} />}
+          {view === "calendar" && <CalendarView {...p} />}
         </div>
-      </div>
-
-      {/* Body */}
-      <div className={cn("transition-opacity", pending && "pointer-events-none opacity-50")} aria-busy={pending}>
-        {view === "timeline" && <TimelineView days={period} shift={shift} todayIso={todayIso} />}
-        {view === "table" && <TableView days={period} shift={shift} todayIso={todayIso} />}
-        {view === "calendar" && <CalendarView days={period} todayIso={todayIso} />}
-      </div>
-
-      {/* Summary for the period */}
-      <div className="flex flex-col gap-4 border-t border-line bg-page/60 px-4 py-4 sm:px-5 xl:flex-row xl:items-center xl:justify-between">
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4 lg:grid-cols-7">
-          {summary.map(({ label, value, bar }) => (
-            <div key={label} className="flex gap-2.5">
-              <span className={cn("w-[3px] flex-shrink-0 rounded-full", bar)} aria-hidden />
-              <div>
-                <dt className="text-xs text-muted whitespace-nowrap">{label}</dt>
-                <dd className="text-sm font-semibold text-ink tabular-nums whitespace-nowrap">{value}</dd>
-              </div>
-            </div>
-          ))}
-        </dl>
-        <p className="text-xs text-muted whitespace-nowrap">
-          Shift <span className="font-semibold text-ink">{clock(shift.start)} – {clock(shift.end)}</span>
-        </p>
-      </div>
-    </section>
+        <footer className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3.5 text-xs text-muted sm:px-5">
+          <Key cls="bg-gray-200">Shift {clockLabel(shift.start)} – {clockLabel(shift.end)}</Key>
+          {otherClock && <span>The shift{view === "timeline" && ", the scale and the bars"} use company time. Check-in and check-out are in your own time.</span>}
+          {view === "timeline" && <><Key cls="bg-brand">Time worked</Key><Key cls={STRIPES}>In progress</Key></>}
+          <span className="sm:ml-auto">Absent <strong className="tabular-nums text-ink">{totals.absent}</strong></span>
+          <span>Hours worked <strong className="tabular-nums text-ink">{hhmm(minutes)}</strong></span>
+        </footer>
+      </section>
+    </>
   )
+}
+
+/**
+ * A date box that lets the person finish typing. Every key can already make a valid date ("0002" on the
+ * way to 2026), so typed dates count on Enter or when the box is left. A day picked in the calendar
+ * of the browser counts at once.
+ */
+function DateBox({ ref, value, limits, onPick, className }: { ref?: Ref<HTMLInputElement>; value: string; limits: Period; onPick: (iso: string) => void; className: string }) {
+  const [text, setText] = useState(value)
+  const [shown, setShown] = useState(value)
+  const typing = useRef(false)
+  if (shown !== value) {
+    // Another period was opened
+    setShown(value)
+    setText(value)
+  }
+  const done = (iso: string) => {
+    typing.current = false
+    setText(value) // the new period brings its own date; an unfinished or refused one goes away
+    if (iso && iso !== value) onPick(iso)
+  }
+  return (
+    <input
+      ref={ref}
+      type="date"
+      min={limits.from}
+      max={limits.to}
+      value={text}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") done(e.currentTarget.value)
+        else if (e.key !== "Tab") typing.current = true
+      }}
+      onChange={(e) => {
+        setText(e.target.value)
+        if (!typing.current) done(e.target.value)
+      }}
+      onBlur={(e) => done(e.target.value)}
+      className={className}
+    />
+  )
+}
+
+function Key({ cls, children }: { cls: string; children: React.ReactNode }) {
+  return <span className="inline-flex items-center gap-1.5"><span className={cn("h-2 w-6 rounded-full", cls)} aria-hidden />{children}</span>
 }

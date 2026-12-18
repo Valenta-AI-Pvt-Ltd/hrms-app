@@ -11,6 +11,7 @@ import { countFormRequests } from "@/server/related-forms"
 import { recentJoiners, upcomingAnniversaries, upcomingBirthdays } from "@/lib/celebrations"
 import { ACTIVE_STATUSES, daysOffToday, onLeaveTodayWhere } from "@/server/employees-people"
 import { approvalsFor, isOverdue, remindOverdue } from "@/server/approvals"
+import { daysToSend } from "@/server/work-totals"
 
 /*
  * Everything Home shows, for one signed-in person, in one call.
@@ -27,7 +28,6 @@ import { approvalsFor, isOverdue, remindOverdue } from "@/server/approvals"
 const HR_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
 // Users and roles (where invites live) is open to these two only
 const USER_ADMIN_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN"]
-const SUBMITTED_OR_APPROVED = ["submitted", "approved"]
 const UNRESOLVED_TICKETS = ["OPEN", "IN_PROGRESS", "ON_HOLD"] as const
 export const INVITE_STALE_DAYS = 3
 export const HOME_LIST_LIMIT = 10
@@ -139,13 +139,8 @@ async function attentionBlock(c: Ctx): Promise<AttentionItem[]> {
   const zero = Promise.resolve(0)
   const staleBefore = new Date(c.now.getTime() - INVITE_STALE_DAYS * DAY_MS)
 
-  const [mySheet, notices, approvals, staleInvites, noManager, unassigned, profileApprovals, formApprovals] = await Promise.all([
-    employeeId
-      ? prisma.timesheet.findUnique({
-          where: { employeeId_weekStart: { employeeId, weekStart: c.weekStart } },
-          select: { status: true },
-        })
-      : Promise.resolve(undefined),
+  const [toSend, notices, approvals, staleInvites, noManager, unassigned, profileApprovals, formApprovals] = await Promise.all([
+    employeeId ? daysToSend(orgId, employeeId, c.today) : [],
     // Unread notices that a request came back, and unread ticket updates, in one query
     prisma.notification.groupBy({
       by: ["type"],
@@ -195,9 +190,7 @@ async function attentionBlock(c: Ctx): Promise<AttentionItem[]> {
     if (count > 0) items.push({ kind, count, label, href })
   }
 
-  if (employeeId && (!mySheet || !SUBMITTED_OR_APPROVED.includes(mySheet.status))) {
-    add("timesheet_due", 1, "This week's timesheet is not submitted", `${b}/timesheets`)
-  }
+  add("timesheet_due", toSend.length, `${toSend.length} ${plural(toSend.length, "day has", "days have")} no submitted timesheet`, `${b}/timesheets?day=${toSend[0]}`)
   const leaveBack = noticeCount(SENT_BACK.leave.type)
   add("leave_sent_back", leaveBack, `${leaveBack} leave ${plural(leaveBack, "request was", "requests were")} rejected`, `${b}/leave`)
   const sheetBack = noticeCount(SENT_BACK.timesheet.type)
@@ -205,7 +198,7 @@ async function attentionBlock(c: Ctx): Promise<AttentionItem[]> {
   const tickets = noticeCount("helpdesk")
   add("ticket_updates", tickets, `${tickets} unread ${plural(tickets, "update", "updates")} on your tickets`, `${b}/helpdesk`)
   add("leave_approvals", leaveApprovals, `${leaveApprovals} leave ${plural(leaveApprovals, "request", "requests")} waiting for you`, `${b}/people/approvals?type=Leave`)
-  add("timesheet_approvals", sheetApprovals, `${sheetApprovals} ${plural(sheetApprovals, "timesheet", "timesheets")} waiting for you`, `${b}/people/approvals?type=Timesheet`)
+  add("timesheet_approvals", sheetApprovals, `${sheetApprovals} ${plural(sheetApprovals, "timesheet", "timesheets")} waiting for you`, `${b}/timesheets?tab=approvals`)
   add("profile_approvals", profileApprovals, `${profileApprovals} profile ${plural(profileApprovals, "change", "changes")} waiting for you`, `${b}/people/approvals?type=Profile`)
   add("form_approvals", formApprovals, `${formApprovals} ${plural(formApprovals, "form", "forms")} waiting for you`, `${b}/people/approvals?type=Forms`)
   add("overdue_approvals", overdue, `${overdue} ${plural(overdue, "request has", "requests have")} waited more than ${reminderDays} ${plural(reminderDays, "day", "days")}`, `${b}/people/approvals`)

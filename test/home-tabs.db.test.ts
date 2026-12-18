@@ -180,51 +180,17 @@ describe.skipIf(!enabled)("Home tabs", () => {
     expect((await t.deleteTimeLog(slug, all[0].id)).ok).toBe(false)
   })
 
-  it("adds a week to the timesheet once, and not to one that was sent", async () => {
+  it("takes time only for days in range, up to 24 hours", async () => {
     const t = await logs()
     const slug = people.emp.orgSlug
     as("emp")
     const { timeLogData } = await import("@/server/time-logs")
     const today = (await timeLogData(people.emp, {}))!.today
-    expect((await t.logsToTimesheet(slug, today)).ok).toBe(false)
     expect((await t.addTimeLog(slug, iso(new Date(Date.parse(today) + DAY)), 1, work)).ok).toBe(false)
     expect((await t.addTimeLog(slug, "2020-01-01", 1, work)).ok).toBe(false)
     expect((await t.addTimeLog(slug, today, 25, work)).ok).toBe(false)
-    await t.addTimeLog(slug, today, 20, work)
+    expect((await t.addTimeLog(slug, today, 20, work)).ok).toBe(true)
     expect((await t.addTimeLog(slug, today, 5, work)).message).toMatch(/24 hours/)
-    for (let i = 0; i < 2; i++) expect((await t.logsToTimesheet(slug, today)).ok).toBe(true)
-    const sheet = await db.timesheet.findFirstOrThrow({ where: { employeeId: people.emp.employeeId }, include: { entries: true } })
-    expect([sheet.totalHours, sheet.entries.length, sheet.status]).toEqual([20, 1, "draft"])
-    await db.timesheet.update({ where: { id: sheet.id }, data: { status: "submitted" } })
-    expect((await t.logsToTimesheet(slug, today)).message).toMatch(/already submitted/)
-  })
-
-  it("never counts hours twice when a timesheet is changed twice at the same moment", async () => {
-    const t = await logs()
-    const { saveTimesheet } = await import("@/server/actions/timesheets")
-    const { timeLogData } = await import("@/server/time-logs")
-    const { mondayOf } = await import("@/lib/dates")
-    const slug = people.emp.orgSlug
-    as("emp")
-    const today = (await timeLogData(people.emp, {}))!.today
-    const monday = iso(mondayOf(new Date(today)))
-    await t.addTimeLog(slug, today, 3, work)
-    const hours = [0, 1, 2, 3, 4, 5, 6].map((i) => (iso(new Date(Date.parse(monday) + i * DAY)) === today ? 2 : 0))
-    for (let round = 0; round < 8; round++) {
-      await db.timesheetEntry.deleteMany({ where: { orgId: orgs[0].id } })
-      await db.timesheet.deleteMany({ where: { orgId: orgs[0].id } })
-      const submit = round % 2 === 1
-      const typed = [{ project: "Beta", hours }]
-      const done = await Promise.all([t.logsToTimesheet(slug, today), saveTimesheet(slug, monday, typed, submit), t.logsToTimesheet(slug, today), saveTimesheet(slug, monday, typed, submit)])
-      const sheet = await db.timesheet.findFirstOrThrow({ where: { employeeId: people.emp.employeeId }, include: { entries: true } })
-      const names = sheet.entries.map((e) => e.project)
-      expect(new Set(names).size, names.join()).toBe(names.length)
-      expect(sheet.totalHours).toBe(sheet.entries.reduce((a, e) => a + e.hours, 0))
-      if (submit) {
-        expect([done[1].ok, done[3].ok].filter(Boolean).length).toBe(1)
-        expect([sheet.status, names]).toEqual(["submitted", ["Beta"]])
-      } else expect(done.every((r) => r.ok), JSON.stringify(done)).toBe(true)
-    }
   })
 
   it("a timer left running gets only what is left of its day", async () => {
@@ -243,8 +209,8 @@ describe.skipIf(!enabled)("Home tabs", () => {
     }
     expect(await forgotten()).toBe(60)
     expect(await forgotten()).toBe(0)
-    expect((await t.logsToTimesheet(slug, today)).ok).toBe(true)
-    expect((await db.timesheet.findFirstOrThrow({ where: { employeeId: people.emp.employeeId } })).totalHours).toBe(24)
+    const { _sum } = await db.timeLog.aggregate({ where: { employeeId: people.emp.employeeId }, _sum: { minutes: true } })
+    expect(_sum.minutes).toBe(24 * 60)
   })
 
   it("shows others' leave only to people near them, without type or reason", async () => {

@@ -287,6 +287,8 @@ model Employee {
   goals             Goal[]                   @relation("EmployeeGoals")
   leaveBalances     LeaveBalance[]
   leaveRequests     LeaveRequest[]
+  leaveCredits      LeaveCredit[]
+  wfhRequests       WfhRequest[]
   offboarding       OffboardingCase[]        @relation("EmployeeOffboarding")
   onboarding        OnboardingTask[]
   performance       PerformanceReview[]
@@ -516,8 +518,10 @@ model LeaveType {
   isPaid       Boolean        @default(true)
   color        String?
   isActive     Boolean        @default(true) // archived types stay for old requests and balances
+  madeByApp    Boolean        @default(false) // comp off, when HR has no type for it; not shown in Settings
   balances     LeaveBalance[]
   requests     LeaveRequest[]
+  credits      LeaveCredit[]
   org          Organization   @relation(fields: [orgId], references: [id])
 
   @@unique([orgId, code])
@@ -535,6 +539,8 @@ model LeaveBalance {
   pending     Float     @default(0)
   carried     Float     @default(0)
   adjusted    Float     @default(0) // HR adjustments, kept apart so a new allowance does not wipe them
+  creditUsed  Float     @default(0) // extra days (leave_credits) taken this year; written by syncCredits()
+  creditLeft  Float     @default(0) // extra days that can still be taken; 0 once they expire
   employee    Employee  @relation(fields: [employeeId], references: [id])
   leaveType   LeaveType @relation(fields: [leaveTypeId], references: [id])
 
@@ -577,6 +583,7 @@ model AttendanceRecord {
   status        String?
   isRegularised Boolean   @default(false)
   source        String?
+  checkOutNote  String?
   employee      Employee  @relation(fields: [employeeId], references: [id])
 
   @@unique([employeeId, date])
@@ -584,22 +591,45 @@ model AttendanceRecord {
   @@map("attendance_records")
 }
 
+// One day of work, sent for approval. What was done is in TimeLog, by employee and date.
+// Rows without a day are from before: a whole week, with its hours in TimesheetEntry. Read only.
 model Timesheet {
   id         String           @id @default(cuid())
   orgId      String
   employeeId String
-  weekStart  DateTime         @db.Date
-  status     String           @default("draft")
-  totalHours Float            @default(0)
+  weekStart  DateTime         @db.Date // the Monday
+  day        DateTime?        @db.Date
+  number     Int? // given when it is first sent, counted per workspace
+  status     String           @default("draft") // draft, submitted or approved
+  totalHours Float            @default(0) // set when it is sent
+  note       String? // from the employee to the approver
   remindedAt DateTime?
   createdAt  DateTime         @default(now())
   updatedAt  DateTime         @updatedAt
   entries    TimesheetEntry[]
+  events     TimesheetEvent[]
   employee   Employee         @relation(fields: [employeeId], references: [id])
 
-  @@unique([employeeId, weekStart])
+  @@unique([employeeId, day])
+  @@unique([orgId, number])
+  @@index([employeeId, weekStart])
   @@index([orgId, status, weekStart])
   @@map("timesheets")
+}
+
+// Who sent, approved or sent back a timesheet, and when
+model TimesheetEvent {
+  id          String    @id @default(cuid())
+  orgId       String
+  timesheetId String
+  action      String // submitted, approved or sent_back
+  byId        String // user id
+  note        String?
+  createdAt   DateTime  @default(now())
+  timesheet   Timesheet @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
+
+  @@index([timesheetId, createdAt])
+  @@map("timesheet_events")
 }
 
 model TimesheetEntry {
@@ -655,6 +685,7 @@ model TimeLog {
   employeeId String
   jobId      String?
   date       DateTime  @db.Date
+  client     String?
   project    String
   task       String?
   billable   Boolean   @default(true)
@@ -1666,4 +1697,55 @@ enum TicketPriority {
   MEDIUM
   HIGH
   URGENT
+}
+
+enum LeaveCreditKind {
+  GRANT // a manager or HR gave the days
+  COMP_OFF // asked for after working on a day off
+}
+
+// Extra leave days with an end date. Only APPROVED ones count in the balance.
+model LeaveCredit {
+  id          String          @id @default(cuid())
+  orgId       String
+  employeeId  String
+  kind        LeaveCreditKind
+  leaveTypeId String? // empty while a comp off request waits
+  days        Float
+  startsOn    DateTime        @db.Date // comp off: the day that was worked
+  validUntil  DateTime        @db.Date
+  reason      String
+  status      LeaveStatus     @default(PENDING)
+  decidedById String? // employee id; empty when that account has no employee record
+  decidedAt   DateTime?
+  note        String? // why it was rejected
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  employee    Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  leaveType   LeaveType?      @relation(fields: [leaveTypeId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, kind, status])
+  @@index([employeeId, status])
+  @@map("leave_credits")
+}
+
+model WfhRequest {
+  id         String      @id @default(cuid())
+  orgId      String
+  employeeId String
+  fromDate   DateTime    @db.Date
+  toDate     DateTime    @db.Date
+  days       Float
+  reason     String
+  status     LeaveStatus @default(PENDING)
+  approverId String? // employee id
+  decidedAt  DateTime?
+  note       String? // why it was rejected
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  employee   Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, status, fromDate])
+  @@index([employeeId, fromDate])
+  @@map("wfh_requests")
 }

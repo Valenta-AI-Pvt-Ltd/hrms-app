@@ -30,6 +30,8 @@ import { profileScore } from "@/lib/profile-score"
 import { ProfileList } from "@/components/people/profile-lists"
 import { ageOn, fieldsOf, PROFILE_FIELDS, type ProfileSection } from "@/lib/profile-fields"
 import { listRows, profileValues } from "@/server/profile-details"
+import { weekTotals } from "@/server/work-totals"
+import { duration } from "@/lib/time-log"
 import { Avatar } from "@/components/ui/avatar"
 
 const HR_ROLES = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
@@ -87,7 +89,9 @@ function Card({
   action,
   children,
   className,
+  id,
 }: {
+  id?: string
   title: string
   note?: string
   action?: React.ReactNode
@@ -95,7 +99,7 @@ function Card({
   className?: string
 }) {
   return (
-    <section className={cn("bg-white border border-line rounded-2xl", className)}>
+    <section id={id} className={cn("scroll-mt-20 bg-white border border-line rounded-2xl", className)}>
       <div className="flex items-center justify-between gap-3 px-5 sm:px-6 py-4 border-b border-line">
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-ink">{title}</h2>
@@ -164,10 +168,7 @@ export default async function EmployeeProfilePage({
       })
     : 0
   const sheet = canSeePrivate
-    ? await unscopedPrisma.timesheet.findUnique({
-        where: { employeeId_weekStart: { employeeId: employee.id, weekStart: thisMonday } },
-        select: { totalHours: true },
-      })
+    ? (await weekTotals(actor.orgId, employee.id, [thisMonday]))[0]
     : null
   const requests = canSeePrivate
     ? await unscopedPrisma.leaveRequest.findMany({
@@ -218,7 +219,7 @@ export default async function EmployeeProfilePage({
 
   const stats = [
     { label: "Leave left", value: String(leaveLeft), sub: "days this year", icon: CalendarOff },
-    { label: "Hours this week", value: String(sheet?.totalHours ?? 0), sub: "of 40 scheduled", icon: Timer },
+    { label: "Hours this week", value: duration(sheet?.minutes ?? 0), sub: "of 40 scheduled", icon: Timer },
     { label: "Present", value: String(presentDays), sub: "days this month", icon: CalendarCheck },
     { label: "Tenure", value: tenure(employee.joinDate, today), sub: "with the company", icon: Hourglass },
   ]
@@ -446,7 +447,7 @@ export default async function EmployeeProfilePage({
           )}
 
           {canSeePrivate && (
-            <Card title="Leave balances" note={String(year)}>
+            <Card id="leave" title="Leave balances" note={String(year)}>
               {balancesToShow.length === 0 ? (
                 <p className="text-sm text-muted">No leave types are set up yet.</p>
               ) : (

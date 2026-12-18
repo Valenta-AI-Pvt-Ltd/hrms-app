@@ -1,9 +1,10 @@
 "use client"
 
 import { useState, useTransition } from "react"
+import Link from "next/link"
 import { CalendarOff, Clock, CheckCircle2, AlertTriangle, Check, X } from "lucide-react"
-import { approveMany } from "@/server/actions/dashboard"
-import { rejectTimesheet } from "@/server/actions/timesheet-review"
+import { approveMany, type ApproveInput } from "@/server/actions/dashboard"
+import { reviewTimesheet } from "@/server/actions/timesheets"
 import { Avatar } from "@/components/ui/avatar"
 import type { ApprovalRow } from "@/server/employees-people"
 
@@ -33,7 +34,7 @@ export function ApprovalsTable({ rows, orgSlug }: { rows: ApprovalRow[]; orgSlug
   function approveSelected() {
     const items = rows
       .filter((r) => selected.has(keyOf(r)))
-      .map((r) => ({ kind: r.kind, id: r.id }))
+      .map((r): ApproveInput => (r.kind === "Timesheet" ? { kind: r.kind, id: r.id, seen: r.seen } : { kind: r.kind, id: r.id }))
     if (items.length === 0) return
     setMessage(null)
     startTransition(async () => {
@@ -47,10 +48,10 @@ export function ApprovalsTable({ rows, orgSlug }: { rows: ApprovalRow[]; orgSlug
     })
   }
 
-  function sendBack(r: ApprovalRow) {
+  function sendBack(r: Extract<ApprovalRow, { kind: "Timesheet" }>) {
     setMessage(null)
     startTransition(async () => {
-      const res = await rejectTimesheet(orgSlug, r.id, reason)
+      const res = await reviewTimesheet(orgSlug, r.id, false, reason, r.seen)
       if (!res.ok) {
         setMessage({ ok: false, text: res.message ?? "Could not send the timesheet back" })
         return
@@ -128,6 +129,9 @@ export function ApprovalsTable({ rows, orgSlug }: { rows: ApprovalRow[]; orgSlug
                       {r.checkLabel}
                     </span>
                     {r.kind === "Timesheet" && (
+                      <Link href={`/${orgSlug}/timesheets?tab=approvals&id=${r.id}`} className="inline-flex h-8 items-center rounded-lg border border-line bg-white px-3 text-[13px] font-semibold text-ink hover:bg-page">View</Link>
+                    )}
+                    {r.kind === "Timesheet" && (
                       <button
                         type="button"
                         disabled={pending}
@@ -143,7 +147,7 @@ export function ApprovalsTable({ rows, orgSlug }: { rows: ApprovalRow[]; orgSlug
                   </div>
                 </div>
 
-                {rejectingKey === k && (
+                {r.kind === "Timesheet" && rejectingKey === k && (
                   <div className="flex flex-col gap-2 px-4 pb-3.5 sm:flex-row sm:pl-[4.75rem]">
                     <label htmlFor={`reason-${k}`} className="sr-only">Reason for sending back</label>
                     <input

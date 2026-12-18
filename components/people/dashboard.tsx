@@ -9,7 +9,7 @@ import {
 import { Avatar } from "@/components/ui/avatar"
 import type { DashboardData } from "@/server/employees-dashboard"
 import { approveItem } from "@/server/actions/dashboard"
-import { rejectTimesheet } from "@/server/actions/timesheet-review"
+import { reviewTimesheet } from "@/server/actions/timesheets"
 
 /* ---------- Tabs (used by people/layout.tsx) ---------- */
 
@@ -285,15 +285,15 @@ function ApprovalsInbox({
   function approve(a: DashboardData["approvals"][number]) {
     setError("")
     startTransition(async () => {
-      const res = await approveItem(a.kind, a.id, orgSlug)
+      const res = await approveItem(a.kind === "Timesheet" ? { kind: a.kind, id: a.id, seen: a.seen } : { kind: a.kind, id: a.id }, orgSlug)
       if (!res.ok) setError(res.message ?? "Failed")
     })
   }
 
-  function sendBack(a: DashboardData["approvals"][number]) {
+  function sendBack(a: Extract<DashboardData["approvals"][number], { kind: "Timesheet" }>) {
     setError("")
     startTransition(async () => {
-      const res = await rejectTimesheet(orgSlug, a.id, reason)
+      const res = await reviewTimesheet(orgSlug, a.id, false, reason, a.seen)
       if (!res.ok) {
         setError(res.message ?? "Could not send the timesheet back")
         return
@@ -364,7 +364,7 @@ function ApprovalsInbox({
                     </button>
                   </div>
                 </div>
-                {rejectingKey === k && (
+                {a.kind === "Timesheet" && rejectingKey === k && (
                   <div className="mt-3 flex flex-col sm:flex-row gap-2 sm:pl-12">
                     <label htmlFor={`reason-${k}`} className="sr-only">Reason for sending back</label>
                     <input

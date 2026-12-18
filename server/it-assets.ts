@@ -208,7 +208,11 @@ export async function saveReview(tx: Prisma.TransactionClient, actor: Actor, dat
   if (new Set(ids).size !== ids.length) throw new UserError("The same person is in the list twice")
   if ((await tx.employee.count({ where: { orgId, id: { in: ids } } })) !== ids.length) throw new UserError("Choose each person from the list")
   const key = { orgId, date: new Date(date) }
-  const review = await tx.securityReview.upsert({ where: { orgId_date: key }, create: { ...key, runById: actor.userId }, update: {} })
+  // Two HR users can save the same new date at the same moment. Only one of them creates the review, and
+  // the lock makes the other one wait here, so both keep their rows.
+  await tx.securityReview.createMany({ data: [{ ...key, runById: actor.userId }], skipDuplicates: true })
+  const review = await tx.securityReview.findUniqueOrThrow({ where: { orgId_date: key }, select: { id: true } })
+  await tx.$queryRaw`SELECT "id" FROM "security_reviews" WHERE "id" = ${review.id} FOR UPDATE`
   const updated = await tx.securityCheck.count({ where: { reviewId: review.id, employeeId: { in: ids } } })
   for (const { employeeId, ...result } of checks)
     await tx.securityCheck.upsert({

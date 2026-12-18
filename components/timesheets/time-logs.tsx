@@ -4,12 +4,12 @@ import { useDisplay } from "@/components/display-provider"
 import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { CalendarDays, ChevronLeft, ArrowRight, ChevronRight, Clock, List, Play, Plus, Square, Trash2, X } from "lucide-react"
+import { CalendarDays, ChevronLeft, ChevronRight, ArrowRight, Clock, List, Play, Plus, Square, Trash2, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { hms, useNow } from "@/components/attendance/attendance-time"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
-import { addTimeLog, deleteTimeLog, logsToTimesheet, startTimeLog, stopTimeLog } from "@/server/actions/time-logs"
+import { addTimeLog, deleteTimeLog, startTimeLog, stopTimeLog } from "@/server/actions/time-logs"
 import type { TimeLogData, TimeLogRow } from "@/server/time-logs"
 import { DAY, PROJECT_TONES, byProject, hhmm, isoOf, utc } from "./shared"
 
@@ -46,7 +46,7 @@ export function TimeLogs(p: Props) {
   const work = { project, task: item, billable }
   const startTimer = () => run(() => startTimeLog(orgSlug, work), () => day !== today && router.push(p.base, { scroll: false }))
   const stop = () => run(() => stopTimeLog(orgSlug))
-  const resume = (l: TimeLogRow) => run(() => startTimeLog(orgSlug, { project: l.project, task: l.task, billable: l.billable }), () => day !== today && router.push(p.base, { scroll: false }))
+  const resume = (l: TimeLogRow) => run(() => startTimeLog(orgSlug, { client: l.client, project: l.project, task: l.task, billable: l.billable }), () => day !== today && router.push(p.base, { scroll: false }))
   const addManual = () =>
     run(() => addTimeLog(orgSlug, day, Number(manualHours), work), () => {
       setManual(false)
@@ -179,7 +179,7 @@ export function TimeLogs(p: Props) {
                 <p className="mt-1 max-w-sm text-sm text-muted">Pick a project, then start the timer or add the time you spent.</p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="relative overflow-x-auto">
                 <table className="w-full min-w-[620px] text-sm">
                   <thead>
                     <tr className="border-b border-line text-left text-xs font-medium text-muted">
@@ -196,7 +196,7 @@ export function TimeLogs(p: Props) {
                       const live = l.minutes === null
                       return (
                         <tr key={l.id} className={cn(live ? "bg-emerald-50/50" : "hover:bg-page/60")}>
-                          <td className="px-5 py-3 font-medium text-ink">{l.project}</td>
+                          <td className="px-5 py-3 font-medium text-ink">{l.project}{l.client && <span className="block text-xs font-normal text-muted">{l.client}</span>}</td>
                           <td className="px-3 py-3 text-ink">{l.task || <span className="text-gray-300">—</span>}</td>
                           <td className="px-3 py-3">
                             <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", l.billable ? "bg-emerald-50 text-emerald-700" : "bg-page text-muted")}>
@@ -220,9 +220,9 @@ export function TimeLogs(p: Props) {
                                   <Play className="h-3.5 w-3.5 fill-current" aria-hidden />
                                 </button>
                               )}
-                              <button type="button" disabled={pending} onClick={() => run(() => deleteTimeLog(orgSlug, l.id))} className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-600" aria-label={`Delete log: ${l.project}`}>
+                              {!data.locked && <button type="button" disabled={pending} onClick={() => run(() => deleteTimeLog(orgSlug, l.id))} className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-600" aria-label={`Delete log: ${l.project}`}>
                                 <Trash2 className="h-4 w-4" aria-hidden />
-                              </button>
+                              </button>}
                             </div>
                           </td>
                         </tr>
@@ -241,13 +241,13 @@ export function TimeLogs(p: Props) {
               { label: "Non-billable", value: total - billableTotal, bar: "bg-gray-300" },
             ]}
             action={
-              <button type="button" disabled={pending} onClick={() => run(() => logsToTimesheet(orgSlug, day))} className={totalsBtn}>
-                Add this week to timesheet <ArrowRight className="h-4 w-4" aria-hidden />
-              </button>
+              <Link href={`${p.timesheetHref}?day=${day}`} className={totalsBtn}>
+                Open the timesheet of this day <ArrowRight className="h-4 w-4" aria-hidden />
+              </Link>
             }
           />
           <p className="text-xs text-muted">
-            Time logs are saved here. Adding the week puts them into your timesheet as a draft, in quarters of an hour; you still <Link href={p.timesheetHref} className="font-semibold text-brand hover:underline">check and submit it</Link>.
+            {data.locked ? "This day was sent for approval and can no longer be changed." : "Your time logs are in the timesheet of their day. Check it there and submit it for approval."}
           </p>
         </>
       ) : (

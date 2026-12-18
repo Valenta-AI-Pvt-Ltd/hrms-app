@@ -255,8 +255,8 @@ export default async function OrgHomePage({
   const stats = overview
     ? [
         { label: "Active employees", value: overview.activeCount, href: `${base}/people`, attention: false, icon: Users },
-        { label: "Out today", value: overview.outCount, href: `${base}/leave`, attention: false, icon: CalendarOff },
-        { label: "Leave to review", value: overview.pendingCount, href: `${base}/leave`, attention: overview.pendingCount > 0, icon: ClipboardCheck },
+        { label: "Out today", value: overview.outCount, href: `${base}/leave/team?tab=on-leave`, attention: false, icon: CalendarOff },
+        { label: "Leave to review", value: overview.pendingCount, href: `${base}/leave/team?tab=requests`, attention: overview.pendingCount > 0, icon: ClipboardCheck },
         { label: "Open jobs", value: overview.openJobs, href: `${base}/recruitment`, attention: false, icon: Briefcase },
       ]
     : []
@@ -277,7 +277,7 @@ export default async function OrgHomePage({
             {overview && overview.pendingCount > 0 && (
               <>
                 {". "}
-                <Link href={`${base}/leave`} className="font-semibold text-brand hover:text-brand-dark underline-offset-4 hover:underline">
+                <Link href={`${base}/leave/team?tab=requests`} className="font-semibold text-brand hover:text-brand-dark underline-offset-4 hover:underline">
                   {overview.pendingCount} leave {overview.pendingCount === 1 ? "request needs" : "requests need"} your review
                 </Link>
               </>
@@ -352,7 +352,7 @@ export default async function OrgHomePage({
                   )}
                 </h3>
                 {overview.pendingCount > 3 && (
-                  <Link href={`${base}/leave`} className="text-sm font-semibold text-brand hover:text-brand-dark">
+                  <Link href={`${base}/leave/team?tab=requests`} className="text-sm font-semibold text-brand hover:text-brand-dark">
                     See all
                   </Link>
                 )}
@@ -373,7 +373,7 @@ export default async function OrgHomePage({
                         </p>
                       </div>
                       <Link
-                        href={`${base}/leave`}
+                        href={`${base}/leave/team?tab=requests`}
                         className="h-8 px-3 inline-flex items-center rounded-lg border border-gray-300 text-sm font-semibold text-ink hover:border-brand hover:text-brand flex-shrink-0"
                       >
                         Review
