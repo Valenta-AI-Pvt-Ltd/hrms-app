@@ -1,15 +1,15 @@
 "use client"
 
 import { useState } from "react"
-import { Check, Trash2, X } from "lucide-react"
+import { Check, Pencil, Trash2, X } from "lucide-react"
 import { Bar, Person } from "@/components/it-assets/parts"
-import { Panel, plainBtn } from "@/components/it-assets/panel"
+import { FormButtons, Panel, plainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { PAGE_SIZES } from "@/lib/hr-desk"
-import { GROUPS, ITEMS, KEYS, percent, PROGRESS, type ItemKey, type OnboardingFilters, type Progress } from "@/lib/onboarding"
+import { GROUPS, ITEMS, KEYS, MAX_NOTE, percent, PROGRESS, type ItemKey, type OnboardingFilters, type Progress } from "@/lib/onboarding"
 import { cn } from "@/lib/utils"
-import { removeOnboarding, setOnboardingItem } from "@/server/actions/onboarding"
+import { removeOnboarding, saveOnboarding } from "@/server/actions/onboarding"
 import type { ChecklistRow } from "@/server/onboarding"
 import { CountButtons, Pager } from "./desk-bar"
 
@@ -24,7 +24,7 @@ const Mark = ({ done }: { done: boolean }) => (
 
 export function OnboardingList({ orgSlug, isHr, filters, rows, counts, total, page, pages }: Props) {
   const [removing, setRemoving] = useState<ChecklistRow | null>(null)
-  const [problem, setProblem] = useState("")
+  const [editing, setEditing] = useState<ChecklistRow | null>(null)
   const mayAny = rows.some((r) => r.may.length)
   const head = "border-b border-line bg-page px-2 py-2 text-[11px] font-semibold text-muted"
   return (
@@ -35,7 +35,6 @@ export function OnboardingList({ orgSlug, isHr, filters, rows, counts, total, pa
           <Mark done /> Yes <span className="w-1" /> <Mark done={false} /> No
         </p>
       </div>
-      {problem && <p role="alert" className="text-sm text-red-600">{problem}</p>}
       {total === 0 ? (
         <div className="rounded-2xl border border-dashed border-gray-300 bg-white px-6 py-14 text-center">
           <p className="text-[15px] font-semibold text-ink">No new joiners in this view</p>
@@ -44,7 +43,7 @@ export function OnboardingList({ orgSlug, isHr, filters, rows, counts, total, pa
       ) : (
         <div className="rounded-2xl border border-line bg-white">
           <div role="region" aria-label="Onboarding checklists" tabIndex={0} className="relative overflow-x-auto rounded-t-2xl">
-            <table className="w-full min-w-[1780px] border-separate border-spacing-0 text-left text-sm text-ink">
+            <table className="w-full min-w-[2020px] border-separate border-spacing-0 text-left text-sm text-ink">
               <thead className="align-bottom">
                 <tr>
                   <th scope="col" rowSpan={2} className={cn(head, "z-10 border-r px-3 uppercase tracking-wide sm:sticky sm:left-0")}>Employee</th>
@@ -53,9 +52,10 @@ export function OnboardingList({ orgSlug, isHr, filters, rows, counts, total, pa
                   {GROUPS.map((g) => (
                     <th key={g.label} scope="colgroup" colSpan={g.items.length} className={cn(head, "border-l bg-brand-tint text-center uppercase tracking-wide text-brand-dark")}>{g.label}</th>
                   ))}
-                  <th scope="col" rowSpan={2} className={cn(head, "border-l px-3 uppercase tracking-wide")}>Modified by</th>
+                  <th scope="col" rowSpan={2} className={cn(head, "border-l px-3 uppercase tracking-wide")}>Comment</th>
+                  <th scope="col" rowSpan={2} className={cn(head, "px-3 uppercase tracking-wide")}>Modified by</th>
                   <th scope="col" rowSpan={2} className={cn(head, "px-3 uppercase tracking-wide")}>Modified time</th>
-                  {isHr && <th scope="col" rowSpan={2} className={head}><span className="sr-only">Remove</span></th>}
+                  {mayAny && <th scope="col" rowSpan={2} className={cn(head, "px-3 uppercase tracking-wide")}>Actions</th>}
                 </tr>
                 <tr>
                   {ITEMS.map((i) => (
@@ -76,9 +76,17 @@ export function OnboardingList({ orgSlug, isHr, filters, rows, counts, total, pa
                       <Bar percent={percent(r.done.length, KEYS.length)} />
                     </td>
                     {ITEMS.map((i) => (
-                      <Item key={i.key} orgSlug={orgSlug} row={r} item={i.key} label={i.label} onProblem={setProblem} />
+                      <td key={i.key} className={cn("border-l text-center", !r.done.includes(i.key) && "bg-red-50/60")}>
+                        <span className="inline-flex h-11 w-11 items-center justify-center">
+                          <Mark done={r.done.includes(i.key)} />
+                          <span className="sr-only">{r.done.includes(i.key) ? "Yes" : "No"}</span>
+                        </span>
+                      </td>
                     ))}
-                    <td className="whitespace-nowrap border-l px-3">
+                    <td className="min-w-52 max-w-72 border-l px-3">
+                      {r.note ? <span title={r.note} className="line-clamp-2 whitespace-pre-line break-words text-[13px]">{r.note}</span> : <span className="text-muted">—</span>}
+                    </td>
+                    <td className="whitespace-nowrap px-3">
                       {r.changedBy ? (
                         <>
                           {r.changedBy.name}
@@ -89,11 +97,20 @@ export function OnboardingList({ orgSlug, isHr, filters, rows, counts, total, pa
                       )}
                     </td>
                     <td className="whitespace-nowrap px-3">{r.changed ?? <span className="text-muted">Not changed yet</span>}</td>
-                    {isHr && (
-                      <td className="px-2">
-                        <button type="button" onClick={() => setRemoving(r)} aria-label={`Remove the checklist of ${r.person.name}`} className="flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-page hover:text-red-700">
-                          <Trash2 className="h-4 w-4" aria-hidden />
-                        </button>
+                    {mayAny && (
+                      <td className="whitespace-nowrap px-2">
+                        <span className="flex items-center gap-1">
+                          {r.may.length > 0 && (
+                            <button type="button" onClick={() => setEditing(r)} aria-label={`Edit the checklist of ${r.person.name}`} className="inline-flex h-10 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-brand hover:bg-page">
+                              <Pencil className="h-4 w-4" aria-hidden /> Edit
+                            </button>
+                          )}
+                          {isHr && (
+                            <button type="button" onClick={() => setRemoving(r)} aria-label={`Remove the checklist of ${r.person.name}`} className="flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-page hover:text-red-700">
+                              <Trash2 className="h-4 w-4" aria-hidden />
+                            </button>
+                          )}
+                        </span>
                       </td>
                     )}
                   </tr>
@@ -101,47 +118,74 @@ export function OnboardingList({ orgSlug, isHr, filters, rows, counts, total, pa
               </tbody>
             </table>
           </div>
-          <Pager page={page} pages={pages} size={filters.size} sizes={PAGE_SIZES} shown={rows.length} total={total} one="new joiner" many="new joiners" hint={mayAny ? "Select a mark to change it" : "Only HR and the new joiner can change these"} />
+          <Pager page={page} pages={pages} size={filters.size} sizes={PAGE_SIZES} shown={rows.length} total={total} one="new joiner" many="new joiners" hint={mayAny ? "Select Edit to change the items or add a comment" : "Only HR and the new joiner can change these"} />
         </div>
       )}
       {removing && <Remove orgSlug={orgSlug} row={removing} onClose={() => setRemoving(null)} />}
+      {editing && <Edit orgSlug={orgSlug} row={editing} onClose={() => setEditing(null)} />}
     </div>
   )
 }
 
-/** One mark. A button for the people who may change it. */
-function Item({ orgSlug, row, item, label, onProblem }: { orgSlug: string; row: ChecklistRow; item: ItemKey; label: string; onProblem: (text: string) => void }) {
-  const { pending, run } = useRun()
-  const done = row.done.includes(item)
+/** The whole checklist in one form: the items this person may change, and a comment. */
+function Edit({ orgSlug, row, onClose }: { orgSlug: string; row: ChecklistRow; onClose: () => void }) {
+  const { pending, message, run } = useRun()
+  const [done, setDone] = useState<ItemKey[]>(row.done)
+  const [note, setNote] = useState(row.note ?? "")
+  const mine = row.may
+  const flip = (k: ItemKey) => setDone((d) => (d.includes(k) ? d.filter((x) => x !== k) : [...d, k]))
+  const setMine = (on: boolean) => setDone((d) => (on ? [...new Set([...d, ...mine])] : d.filter((k) => !mine.includes(k))))
   return (
-    <td className={cn("border-l text-center", !done && "bg-red-50/60")}>
-      {row.may.includes(item) ? (
-        <button
-          type="button"
-          role="checkbox"
-          aria-checked={done}
-          aria-label={`${label}, ${row.person.name}`}
-          title={done ? "Change to No" : "Change to Yes"}
-          disabled={pending}
-          onClick={() =>
-            run(async () => {
-              onProblem("")
-              const r = await setOnboardingItem(orgSlug, row.id, item, !done).catch(() => ({ ok: false, message: "Could not reach the server. Check your connection and try again." }))
-              if (!r.ok) onProblem(r.message ?? "Something went wrong")
-              return r
-            })
-          }
-          className="mx-auto flex h-11 w-11 items-center justify-center rounded-lg hover:bg-page focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40"
-        >
-          <Mark done={done} />
-        </button>
-      ) : (
-        <span className="inline-flex h-11 w-11 items-center justify-center">
-          <Mark done={done} />
-          <span className="sr-only">{done ? "Yes" : "No"}</span>
-        </span>
-      )}
-    </td>
+    <Panel title={`Edit checklist: ${row.person.name}`} side busy={pending} onClose={onClose}>
+      <form
+        className="space-y-5"
+        onSubmit={(e) => {
+          e.preventDefault()
+          run(() => saveOnboarding(orgSlug, row.id, { done, note, version: row.version }), onClose)
+        }}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm text-muted">
+            <span className="font-semibold tabular-nums text-ink">{done.length}/{KEYS.length}</span> done
+          </p>
+          <span className="flex gap-1">
+            <button type="button" onClick={() => setMine(true)} className="rounded-lg px-2.5 py-1.5 text-[13px] font-semibold text-brand hover:bg-page">Tick all</button>
+            <button type="button" onClick={() => setMine(false)} className="rounded-lg px-2.5 py-1.5 text-[13px] font-semibold text-muted hover:bg-page">Clear all</button>
+          </span>
+        </div>
+        {GROUPS.map((g) => (
+          <fieldset key={g.label}>
+            <legend className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-brand-dark">{g.label}</legend>
+            <div className="divide-y divide-line rounded-xl border border-line">
+              {g.items.map((i) => {
+                const may = mine.includes(i.key)
+                return (
+                  <label key={i.key} className={cn("flex min-h-11 items-center gap-3 px-3 py-2 text-sm", may ? "cursor-pointer hover:bg-page" : "text-muted")}>
+                    <input type="checkbox" checked={done.includes(i.key)} disabled={!may} onChange={() => flip(i.key)} className="h-4 w-4 accent-brand" />
+                    <span className="flex-1">{i.label}</span>
+                    {!may && <span className="text-xs">HR or the new joiner</span>}
+                  </label>
+                )
+              })}
+            </div>
+          </fieldset>
+        ))}
+        <label className="block text-[13px] font-semibold text-ink">
+          Comment <span className="font-normal text-muted">(optional)</span>
+          <textarea
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={MAX_NOTE}
+            rows={4}
+            placeholder="For example: ID card form sent to admin on Monday"
+            className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-normal text-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand/20"
+          />
+          <span className="mt-1 block text-xs font-normal text-muted">HR, {row.person.name} and the managers above can read it. {note.length}/{MAX_NOTE}</span>
+        </label>
+        <RunMessage message={message} onlyErrors />
+        <FormButtons pending={pending} label="Save" onClose={onClose} />
+      </form>
+    </Panel>
   )
 }
 

@@ -42,6 +42,7 @@ export const GROUPS = [
 export type ItemKey = (typeof GROUPS)[number]["items"][number]["key"]
 export const ITEMS: readonly { key: ItemKey; label: string }[] = GROUPS.flatMap((g) => [...g.items])
 export const KEYS = ITEMS.map((i) => i.key)
+export const MAX_NOTE = 1000 // characters in the comment
 const MANAGER_ITEMS: ItemKey[] = ["manager_call", "first_week_goals"]
 
 /** The items this person may change: HR and the new joiner every item, the managers above their own two. */

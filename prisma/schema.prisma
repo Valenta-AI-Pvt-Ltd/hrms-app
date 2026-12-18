@@ -822,6 +822,7 @@ model OnboardingChecklist {
   orgId       String
   employeeId  String    @unique
   done        String[]  @default([]) // keys of the items that are ticked
+  note        String? // a comment by HR, the new joiner or a manager above
   createdById String // user ids
   changedById String?
   changedAt   DateTime?

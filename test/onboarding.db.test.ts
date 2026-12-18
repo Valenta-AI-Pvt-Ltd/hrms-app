@@ -38,7 +38,17 @@ async function add(k: string, orgId: string, orgSlug: string, role: Role, boss?:
 const as = (k: string) => (session.actor = people[k]) as Actor
 const actions = () => import("@/server/actions/onboarding")
 const start = async (who: string, joiner: string) => (await actions()).addNewJoiner(as(who).orgSlug, people[joiner].employeeId)
-const tick = async (who: string, id: string, item: string, done = true) => (await actions()).setOnboardingItem(as(who).orgSlug, id, item, done)
+// The edit form: the whole list of ticked items and the comment, with the version it was opened with
+const versionOf = async (id: string) => {
+  const c = await db.onboardingChecklist.findUnique({ where: { id } })
+  return { done: c?.done ?? [], note: c?.note ?? "", version: c ? (c.changedAt ?? c.createdAt).toISOString() : "gone" }
+}
+const save = async (who: string, id: string, edit: { done: string[]; note: string; version: string }) =>
+  (await actions()).saveOnboarding(as(who).orgSlug, id, edit as never)
+const tick = async (who: string, id: string, item: string, done = true) => {
+  const now = await versionOf(id)
+  return save(who, id, { ...now, done: done ? [...now.done, item] : now.done.filter((k) => k !== item) })
+}
 const remove = async (who: string, id: string) => (await actions()).removeOnboarding(as(who).orgSlug, id)
 const list = async (who: string, sp: Search = {}) => {
   const a = as(who)
@@ -103,7 +113,7 @@ describe.skipIf(!enabled)("Onboarding checklist", () => {
     expect((await tick("asha", id, "profile")).ok).toBe(true)
     expect((await tick("hr", id, "laptop")).ok).toBe(true)
     expect((await tick("boss", id, "manager_call")).ok).toBe(true)
-    expect(await tick("boss", id, "hipaa")).toMatchObject({ ok: false, message: "Only HR or the new joiner can change this item" })
+    expect(await tick("boss", id, "hipaa")).toMatchObject({ ok: false, message: "Only HR or the new joiner can change \"HIPAA training completed\"" })
     for (const who of ["ravi", "stranger"]) expect(await tick(who, id, "buddy")).toMatchObject({ ok: false, message: "This checklist was not found. Reload the page." })
     expect((await tick("hr", id, "something")).ok).toBe(false)
     expect((await saved("asha"))!.done.sort()).toEqual(["laptop", "manager_call", "profile"])
@@ -112,11 +122,26 @@ describe.skipIf(!enabled)("Onboarding checklist", () => {
     expect((await saved("asha"))!.done).not.toContain("laptop")
   })
 
-  it("keeps every tick made at the same moment", async () => {
-    const all = await Promise.all(KEYS.map((k) => tick("hr", id, k)))
-    expect(all.every((r) => r.ok)).toBe(true)
+  it("saves every item and a comment at once, and never overwrites a change made meanwhile", async () => {
+    const opened = await versionOf(id)
+    expect(await save("hr", id, { ...opened, done: [...KEYS], note: "  ID card form sent to admin  " })).toMatchObject({ ok: true, message: "Saved" })
+    expect(await saved("asha")).toMatchObject({ note: "ID card form sent to admin" })
     expect((await saved("asha"))!.done.sort()).toEqual([...KEYS].sort())
     expect(await list("hr")).toMatchObject({ counts: { all: 1, complete: 1, pending: 0 }, open: 0, average: 100 })
+    expect((await list("asha")).rows[0].note).toBe("ID card form sent to admin")
+    // A form opened before that save is refused, so nothing is lost
+    expect(await save("asha", id, { ...opened, note: "old form" })).toMatchObject({ ok: false, message: expect.stringMatching(/changed this checklist a moment ago/) })
+    // Two people saving from the same form at the same moment: one wins
+    const fresh = await versionOf(id)
+    const both = await Promise.all([save("hr", id, { ...fresh, note: "one" }), save("asha", id, { ...fresh, note: "two" })])
+    expect(both.filter((r) => r.ok)).toHaveLength(1)
+    // A manager above may comment, and tick only their two items
+    const now = await versionOf(id)
+    expect((await save("boss", id, { ...now, note: "Call done on Monday" })).ok).toBe(true)
+    expect(await save("boss", id, { ...(await versionOf(id)), done: [] })).toMatchObject({ ok: false, message: expect.stringMatching(/Only HR or the new joiner/) })
+    expect((await save("hr", id, { ...(await versionOf(id)), note: "x".repeat(1001) })).ok).toBe(false)
+    const { ONBOARDING_HEAD, onboardingExport } = await import("@/server/onboarding")
+    expect((await onboardingExport(as("hr"), readOnboardingFilters({}, true)))[0][ONBOARDING_HEAD.indexOf("Comment")]).toBe("Call done on Monday")
   })
 
   it("does not change who changed it when nothing changes", async () => {

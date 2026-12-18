@@ -4,7 +4,7 @@ import { audit, AUDIT_ACTIONS } from "@/lib/audit"
 import { UserError } from "@/lib/employee-edit"
 import { dayIn } from "@/lib/hr-desk"
 import { notifyEmployee } from "@/lib/notify"
-import { doneItems, fitsOnboarding, ITEMS, KEYS, mayTick, percent, progressOf, type ItemKey, type OnboardingFilters, type Progress } from "@/lib/onboarding"
+import { doneItems, fitsOnboarding, ITEMS, KEYS, MAX_NOTE, mayTick, percent, progressOf, type ItemKey, type OnboardingFilters, type Progress } from "@/lib/onboarding"
 import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
 import { isHr, loadPeople, type PersonLine } from "@/server/it-assets"
@@ -18,6 +18,8 @@ export type ChecklistRow = {
   may: ItemKey[] // the items the signed-in person may change
   changedBy: { name: string; code: string | null } | null
   changed: string | null
+  note: string | null
+  version: string // when it last changed; the edit form sends it back
 }
 
 async function findChecklists(actor: Actor, f: OnboardingFilters) {
@@ -42,6 +44,8 @@ async function findChecklists(actor: Actor, f: OnboardingFilters) {
       may: mayTick({ isHr: hr, isSelf, isAbove: !hr && !isSelf }),
       changedBy: c.changedById ? (by.get(c.changedById) ?? { name: "Unknown", code: null }) : null,
       changed: c.changedAt && show.on(c.changedAt),
+      note: c.note,
+      version: versionOf(c),
     }
     if (fitsOnboarding({ ...row, addedDay: dayIn(show.timeZone, c.createdAt), changedDay: c.changedAt && dayIn(show.timeZone, c.changedAt) }, f)) found.push(row)
   }
@@ -59,11 +63,11 @@ export async function onboardingPage(actor: Actor, f: OnboardingFilters) {
   return { lists, rows: rows.slice((page - 1) * f.size, page * f.size), total: rows.length, page, pages, counts, open: all - ticked, average: percent(ticked, all) }
 }
 
-export const ONBOARDING_HEAD = ["Employee", "Employee ID", "Added time", "Progress", ...ITEMS.map((i) => i.label), "Modified by", "Modified time"]
+export const ONBOARDING_HEAD = ["Employee", "Employee ID", "Added time", "Progress", ...ITEMS.map((i) => i.label), "Comment", "Modified by", "Modified time"]
 export async function onboardingExport(actor: Actor, f: OnboardingFilters) {
   const { rows } = await findChecklists(actor, f)
   return rows.map((r) => [
-    r.person.name, r.person.code, r.added, `${percent(r.done.length, KEYS.length)}%`, ...KEYS.map((k) => (r.done.includes(k) ? "Yes" : "No")), r.changedBy?.name ?? "", r.changed ?? "",
+    r.person.name, r.person.code, r.added, `${percent(r.done.length, KEYS.length)}%`, ...KEYS.map((k) => (r.done.includes(k) ? "Yes" : "No")), r.note ?? "", r.changedBy?.name ?? "", r.changed ?? "",
   ])
 }
 
@@ -89,26 +93,46 @@ export async function addJoiner(actor: Actor, employeeId: string): Promise<strin
   return name
 }
 
-/** Ticks one item or opens it again. It says which of the two, so a double click changes nothing. */
-export async function setItem(actor: Actor, id: string, key: ItemKey, done: boolean) {
+const versionOf = (c: { changedAt: Date | null; createdAt: Date }) => (c.changedAt ?? c.createdAt).toISOString()
+
+/**
+ * Saves the whole checklist at once: the ticked items and the comment. HR and the new joiner may
+ * change every item, the managers above their two; all of them may write the comment. `version` is
+ * what the form was opened with, so a change someone else made meanwhile is never overwritten.
+ */
+export async function saveChecklist(actor: Actor, id: string, edit: { done: ItemKey[]; note: string; version: string }) {
   const { orgId } = actor
   const c = await unscopedPrisma.onboardingChecklist.findFirst({ where: { id, orgId }, select: { employeeId: true } })
   const who = { isHr: isHr(actor), isSelf: c?.employeeId === actor.employeeId, isAbove: false }
   if (c && !who.isHr && !who.isSelf) who.isAbove = await isAbove(actor, c.employeeId)
+  const may = mayTick(who)
   // The same answer for a checklist that does not exist and one this person may not see
-  if (!c || !mayTick(who).length) throw new UserError("This checklist was not found. Reload the page.")
-  if (!mayTick(who).includes(key)) throw new UserError("Only HR or the new joiner can change this item")
-  await unscopedPrisma.$transaction(async (tx) => {
-    // One change at a time per checklist, so two people ticking different items both keep theirs
+  if (!c || !may.length) throw new UserError("This checklist was not found. Reload the page.")
+  const note = edit.note.trim().slice(0, MAX_NOTE) || null
+  return unscopedPrisma.$transaction(async (tx) => {
+    // One change at a time per checklist
     await tx.$queryRaw`SELECT "id" FROM "onboarding_checklists" WHERE "id" = ${id} FOR UPDATE`
-    const now = await tx.onboardingChecklist.findUnique({ where: { id }, select: { done: true } })
+    const now = await tx.onboardingChecklist.findUnique({ where: { id }, select: { done: true, note: true, changedAt: true, createdAt: true } })
     if (!now) throw new UserError("This checklist was removed. Reload the page.")
-    if (now.done.includes(key) === done) return
+    if (versionOf(now) !== edit.version) throw new UserError("Someone changed this checklist a moment ago. Close the form, reload the page and edit it again.")
+    const before = doneItems(now.done)
+    const changed = KEYS.filter((k) => before.includes(k) !== edit.done.includes(k))
+    const notMine = changed.find((k) => !may.includes(k))
+    if (notMine) throw new UserError(`Only HR or the new joiner can change "${ITEMS.find((i) => i.key === notMine)!.label}"`)
+    const noteChanged = note !== now.note
+    if (!changed.length && !noteChanged) return false
     await tx.onboardingChecklist.update({
       where: { id },
-      data: { done: done ? [...now.done, key] : now.done.filter((k) => k !== key), changedById: actor.userId, changedAt: new Date() },
+      data: { done: KEYS.filter((k) => edit.done.includes(k)), note, changedById: actor.userId, changedAt: new Date() },
     })
-    await audit(tx, actor, { action: AUDIT_ACTIONS.onboardingChanged, entity: "onboarding", entityId: c.employeeId, before: { [key]: !done }, after: { [key]: done } })
+    await audit(tx, actor, {
+      action: AUDIT_ACTIONS.onboardingChanged,
+      entity: "onboarding",
+      entityId: c.employeeId,
+      before: { ...Object.fromEntries(changed.map((k) => [k, before.includes(k)])), ...(noteChanged ? { comment: now.note ?? "" } : {}) },
+      after: { ...Object.fromEntries(changed.map((k) => [k, edit.done.includes(k)])), ...(noteChanged ? { comment: note ?? "" } : {}) },
+    })
+    return true
   })
 }
 
