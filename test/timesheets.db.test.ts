@@ -263,6 +263,21 @@ describe.skipIf(!enabled)("Timesheets per day", () => {
       expect(await saved()).toEqual([["Alpha", yesterday, 60], ["Enhancement", yesterday, 60], ["Alpha", yesterday, 30], ["Enhancement", today, 60], ["Beta", today, null]])
     })
 
+    it("runs on several projects at once and splits the time evenly when it stops", async () => {
+      const t = await logs()
+      clock(yesterday, "10:00")
+      expect((await t.startTimeLog(slug, timer, ["Beta", "alpha"])).message).toMatch(/once/)
+      expect((await t.startTimeLog(slug, timer, ["Gone"])).message).toMatch(/not in the project list/)
+      expect((await t.startTimeLog(slug, timer, ["beta", "Enhancement"])).ok).toBe(true)
+      clock(yesterday, "10:31")
+      expect((await t.stopTimeLog(slug)).message).toMatch(/split evenly over 3 projects/)
+      // One after another within the time, the odd minute on the first; names as in the list
+      expect(await saved()).toEqual([["Alpha", yesterday, 11], ["Beta", yesterday, 10], ["Enhancement", yesterday, 10]])
+      const starts = (await db.timeLog.findMany({ where: { employeeId: people.emp.employeeId }, orderBy: { startedAt: "asc" } })).map((l) => [l.startedAt!.toISOString().slice(11, 16), l.sharedWith])
+      expect(starts.map((x) => x[1])).toEqual([[], [], []])
+      expect(new Set(starts.map((x) => x[0])).size).toBe(3)
+    })
+
     it("can be stopped and started again in the same minute", async () => {
       const t = await logs()
       clock(yesterday, "10:00")

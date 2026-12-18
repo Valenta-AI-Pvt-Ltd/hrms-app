@@ -46,7 +46,11 @@ export function TimeLogs(p: Props) {
   const billableTotal = logs.filter((l) => l.billable).reduce((a, l) => a + lengthOf(l), 0)
 
   const many = chosen.length > 1
-  const startTimer = () => run(() => startTimeLog(orgSlug, { project: chosen[0] ?? "", task: item, billable }), () => day !== today && router.push(p.base, { scroll: false }))
+  const startTimer = () =>
+    run(() => startTimeLog(orgSlug, { project: chosen[0] ?? "", task: item, billable }, chosen.slice(1)), () => {
+      setChosen([])
+      if (day !== today) router.push(p.base, { scroll: false })
+    })
   const stop = () => run(() => stopTimeLog(orgSlug))
   const resume = (l: TimeLogRow) => run(() => startTimeLog(orgSlug, { client: l.client, project: l.project, task: l.task, billable: l.billable }), () => day !== today && router.push(p.base, { scroll: false }))
   const addManual = () =>
@@ -163,7 +167,7 @@ export function TimeLogs(p: Props) {
                   </>
                 ) : (
                   <>
-                    <button type="button" disabled={pending || many} onClick={startTimer} title={many ? "A timer runs on one project. Pick one, or use Add time." : undefined} className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50">
+                    <button type="button" disabled={pending} onClick={startTimer} title={many ? "The time is split evenly between the projects when you stop it" : undefined} className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50">
                       <Play className="h-4 w-4 fill-current" aria-hidden /> Start timer
                     </button>
                     <button type="button" onClick={() => setManual(true)} className="inline-flex h-10 items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-ink hover:bg-page">
@@ -175,11 +179,11 @@ export function TimeLogs(p: Props) {
             </div>
             {!running && (
               <p className="mt-3 text-xs text-muted">
-                {many ? "A timer runs on one project at a time. For several projects, use Add time and give the hours of each. " : ""}
+                {many ? "With several projects, a timer's time is split evenly between them when you stop it; Add time lets you give the hours of each. " : ""}
                 Project not in the list? Ask for it at the bottom of the list{data.approver && !data.canAddProjects ? <>: <strong className="text-ink">{data.approver}</strong> approves it</> : ""}. See all in <Link href={p.base.replace("tab=logs", "tab=projects")} className="font-semibold text-brand hover:underline">Projects</Link>.
               </p>
             )}
-            {running && <p className="mt-3 text-sm text-muted">Timer running: <strong className="text-ink">{running.project}</strong>{running.task && `, ${running.task}`}</p>}
+            {running && <p className="mt-3 text-sm text-muted">Timer running: <strong className="text-ink">{[running.project, ...running.sharedWith].join(" + ")}</strong>{running.task && `, ${running.task}`}{running.sharedWith.length > 0 && <span className="block text-xs">The time is split evenly between them when you stop it.</span>}</p>}
             {message && <div className="mt-3"><RunMessage message={message} /></div>}
           </section>
 
@@ -215,7 +219,7 @@ export function TimeLogs(p: Props) {
                       const live = l.minutes === null
                       return (
                         <tr key={l.id} className={cn(live ? "bg-emerald-50/50" : "hover:bg-page/60")}>
-                          <td className="px-5 py-3 font-medium text-ink">{l.project}{l.client && <span className="block text-xs font-normal text-muted">{l.client}</span>}<ProjectNoteLine note={l.projectNote} /></td>
+                          <td className="px-5 py-3 font-medium text-ink">{[l.project, ...l.sharedWith].join(" + ")}{l.client && <span className="block text-xs font-normal text-muted">{l.client}</span>}<ProjectNoteLine note={l.projectNote} /></td>
                           <td className="px-3 py-3 text-ink">{l.task || <span className="text-gray-300">—</span>}</td>
                           <td className="px-3 py-3">
                             <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", l.billable ? "bg-emerald-50 text-emerald-700" : "bg-page text-muted")}>

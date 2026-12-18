@@ -17,6 +17,7 @@ const firstDay = (today: Date) => new Date(mondayOf(today).getTime() - WEEKS_BAC
 export type TimeLogRow = {
   id: string; client: string; project: string; task: string; billable: boolean; startedAt: string | null; minutes: number | null
   projectNote: ProjectNote | null // who added the project and whether it is approved
+  sharedWith: string[] // a running timer: the other projects it is shared with
 }
 export type TimeLogData = {
   today: string
@@ -63,6 +64,7 @@ export async function timeLogData(actor: Actor, asked: { day?: string; month?: s
   const toRow = (l: (typeof logs)[number]): TimeLogRow => ({
     id: l.id, client: l.client ?? "", project: l.project, task: l.task ?? "", billable: l.billable, startedAt: l.startedAt?.toISOString() ?? null, minutes: l.minutes,
     projectNote: notes.get(l.project.toLowerCase()) ?? null,
+    sharedWith: l.sharedWith,
   })
   // A timesheet without a day is an older one, of the whole week
   const isSent = (d: Date) => sheets.some((s) => (s.day ?? d).getTime() === d.getTime() && s.weekStart.getTime() === mondayOf(d).getTime())
@@ -119,8 +121,22 @@ async function stopRunning(tx: Prisma.TransactionClient, employeeId: string, tim
   const others = await tx.timeLog.findMany({ where: { orgId: r.orgId, employeeId, date: r.date, id: { not: r.id } }, select: { startedAt: true, minutes: true } })
   const left = Math.max(0, DAY_MINUTES - others.reduce((a, l) => a + (l.minutes ?? 0), 0))
   const { minutes, cut } = stoppedTimer(r.startedAt ?? r.createdAt, new Date(), momentAt(r.date, DAY_MINUTES, timeZone), others)
-  await tx.timeLog.update({ where: { id: r.id }, data: { runningFor: null, minutes: Math.min(left, minutes) } })
-  return cut ? CUT[cut] : "Saved"
+  const total = Math.min(left, minutes)
+  // Shared with other projects: the time is split evenly, one project after another, the first ones get the odd minutes
+  const n = 1 + r.sharedWith.length
+  const share = (i: number) => Math.floor(total / n) + (i < total % n ? 1 : 0)
+  await tx.timeLog.update({ where: { id: r.id }, data: { runningFor: null, sharedWith: [], minutes: share(0) } })
+  let start = (r.startedAt ?? r.createdAt).getTime() + share(0) * 60000
+  for (const [i, project] of r.sharedWith.entries()) {
+    const m = share(i + 1)
+    if (m > 0) {
+      const w = await withJob(tx, r.orgId, employeeId, { client: null, project, task: r.task, billable: r.billable }, project)
+      await tx.timeLog.create({ data: { orgId: r.orgId, employeeId, date: r.date, ...w, startedAt: new Date(start), minutes: m } })
+    }
+    start += m * 60000
+  }
+  if (n === 1) return cut ? CUT[cut] : "Saved"
+  return `${cut ? CUT[cut] : "Saved."} The time was split evenly over ${n} projects; change the hours in the timesheet if needed.`
 }
 
 // A timer that was just stopped counts whole minutes, so it can end a moment from now
@@ -138,8 +154,8 @@ function freeFrom(logs: { project: string; startedAt: Date | null; minutes: numb
   }
 }
 
-/** Starts a timer. One that is still running is stopped and kept. */
-export async function startTimer(actor: Actor, w: What): Promise<string> {
+/** Starts a timer, on one project or shared by several. One that is still running is stopped and kept. */
+export async function startTimer(actor: Actor, w: What, also: string[] = []): Promise<string> {
   const employeeId = me(actor)
   const { orgId } = actor
   const date = await todayOf(actor)
@@ -150,7 +166,15 @@ export async function startTimer(actor: Actor, w: What): Promise<string> {
       const stopped = await stopRunning(tx, employeeId, timezone)
       const logs = await tx.timeLog.findMany({ where: { orgId, employeeId, date }, select: { project: true, startedAt: true, minutes: true } })
       const startedAt = freeFrom(logs, new Date(), timezone)
-      await tx.timeLog.create({ data: { orgId, employeeId, date, ...(await withJob(tx, orgId, employeeId, w)), startedAt, runningFor: employeeId } })
+      const first = await withJob(tx, orgId, employeeId, w)
+      // The other projects must be in the list too; they are saved by the names in the list
+      const others: string[] = []
+      for (const project of also) {
+        const o = await withJob(tx, orgId, employeeId, { ...w, client: null, project })
+        if ([first.project, ...others].some((x) => x.toLowerCase() === o.project.toLowerCase())) throw new UserError("Each project can be chosen once")
+        others.push(o.project)
+      }
+      await tx.timeLog.create({ data: { orgId, employeeId, date, ...first, sharedWith: others, startedAt, runningFor: employeeId } })
       return stopped && stopped !== "Saved" ? `Timer started. ${stopped}` : "Timer started"
     })
   } catch (e) {

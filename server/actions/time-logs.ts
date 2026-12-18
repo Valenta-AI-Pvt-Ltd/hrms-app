@@ -17,9 +17,12 @@ const read = (input: unknown) => {
   return { ...w, client: w.client || null, task: w.task || null }
 }
 
-export async function startTimeLog(orgSlug: string, input: unknown): Promise<RunResult> {
+const others = z.array(z.string().trim().min(1).max(80)).max(5, "Choose up to 6 projects").default([])
+
+/** A timer on one project, or shared by several: `also` are the other projects. */
+export async function startTimeLog(orgSlug: string, input: unknown, also?: unknown): Promise<RunResult> {
   return run(orgSlug, "time-log", async (actor) => {
-    return startTimer(actor, read(input))
+    return startTimer(actor, read(input), valid(others, also ?? []))
   })
 }
 

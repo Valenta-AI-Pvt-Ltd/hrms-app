@@ -760,6 +760,7 @@ model TimeLog {
   startedAt  DateTime? // empty: the hours were typed in
   minutes    Int? // empty: the timer is running
   runningFor String?   @unique // the employee id while the timer runs, so there is only one
+  sharedWith String[]  @default([]) // while the timer runs: the other projects it is shared with, split evenly when it stops
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
