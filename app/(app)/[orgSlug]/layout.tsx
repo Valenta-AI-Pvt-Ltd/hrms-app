@@ -1,11 +1,9 @@
 import { getDisplay } from "@/lib/preferences"
 import { DisplayProvider } from "@/components/display-provider"
-import { cookies } from "next/headers"
 import { redirect, notFound } from "next/navigation"
 import { requireActor, isServiceError, type Actor } from "@/lib/access"
 import { unscopedPrisma } from "@/lib/prisma"
 import { AppShell } from "@/components/nav/app-shell"
-import { SIDEBAR_COOKIE } from "@/components/nav/sidebar-cookie"
 
 export default async function AppLayout({
   children,
@@ -29,7 +27,7 @@ export default async function AppLayout({
   }
   if (!actor) redirect("/login")
 
-  const [org, user, unread, display, cookieStore] = await Promise.all([
+  const [org, user, unread, display] = await Promise.all([
     unscopedPrisma.organization.findUnique({
       where: { id: actor.orgId },
       select: { name: true, plan: true },
@@ -42,7 +40,6 @@ export default async function AppLayout({
       where: { userId: actor.userId, orgId: actor.orgId, isRead: false },
     }),
     getDisplay(),
-    cookies(),
   ])
   if (!org) notFound()
 
@@ -56,7 +53,6 @@ export default async function AppLayout({
       userImage={user?.image ?? null}
       role={actor.role}
       unread={unread}
-      sidebarClosed={cookieStore.get(SIDEBAR_COOKIE)?.value === "closed"}
     >
       <DisplayProvider timeZone={display.timeZone} companyTimeZone={display.companyTimeZone} dateFormat={display.dateFormat}>
         {children}

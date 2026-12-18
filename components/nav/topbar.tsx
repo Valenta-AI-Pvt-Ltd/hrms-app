@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Bell, Menu, ChevronRight, Home as HomeIcon, PanelLeftClose, PanelLeftOpen } from "lucide-react"
+import { Bell, Menu, ChevronRight, Home as HomeIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { QuickAdd } from "./quick-add"
 import { UserMenu } from "./user-menu"
@@ -63,11 +63,9 @@ type Props = {
   unread?: number
   menuOpen?: boolean
   onMenu?: () => void
-  sidebarClosed?: boolean
-  onSidebar?: () => void
 }
 
-export function Topbar({ orgSlug, orgName, userName, userImage, role = "EMPLOYEE", unread = 0, menuOpen = false, onMenu, sidebarClosed = false, onSidebar }: Props) {
+export function Topbar({ orgSlug, orgName, userName, userImage, role = "EMPLOYEE", unread = 0, menuOpen = false, onMenu }: Props) {
   const pathname = usePathname()
   const parts = pathname.replace(`/${orgSlug}`, "").split("/").filter(Boolean)
 
@@ -84,8 +82,7 @@ export function Topbar({ orgSlug, orgName, userName, userImage, role = "EMPLOYEE
     <header
       className={cn(
         "print:hidden fixed top-0 right-0 left-0 h-14 border-b border-line bg-white flex items-center gap-2 sm:gap-4 px-3 sm:px-6 z-20",
-        "transition-[left] duration-200 ease-out motion-reduce:transition-none",
-        !sidebarClosed && "lg:left-60"
+        "lg:left-60"
       )}
     >
       <button
@@ -97,17 +94,6 @@ export function Topbar({ orgSlug, orgName, userName, userImage, role = "EMPLOYEE
         className="lg:hidden h-10 w-10 rounded-lg flex items-center justify-center text-ink hover:bg-page"
       >
         <Menu className="h-5 w-5" />
-      </button>
-      <button
-        type="button"
-        onClick={onSidebar}
-        aria-label={sidebarClosed ? "Open side menu" : "Close side menu"}
-        title={sidebarClosed ? "Open side menu" : "Close side menu"}
-        aria-controls="app-sidebar"
-        aria-expanded={!sidebarClosed}
-        className="hidden lg:flex -ml-2 h-10 w-10 flex-shrink-0 rounded-lg items-center justify-center text-ink hover:bg-page"
-      >
-        {sidebarClosed ? <PanelLeftOpen className="h-5 w-5" aria-hidden /> : <PanelLeftClose className="h-5 w-5" aria-hidden />}
       </button>
       <nav aria-label="Breadcrumb" className="min-w-0">
         <ol className="flex items-center gap-1.5 text-sm min-w-0">
