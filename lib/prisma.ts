@@ -10,6 +10,7 @@ export function getOrgId(): string {
 }
 
 const TENANT_MODELS = new Set([
+  "allocation", "exitInterview",
   "employee", "department", "location", "leaveType", "leaveBalance",
   "leaveRequest", "attendanceRecord", "timesheet", "timesheetEntry", "timesheetEvent",
   "jobPosting", "candidate", "application", "interview", "applicationNote",

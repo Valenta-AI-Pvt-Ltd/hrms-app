@@ -311,6 +311,8 @@ model Employee {
   securityChecks    SecurityCheck[]
   hrRequests        HrRequest[]
   attendanceAlerts  AttendanceAlert[]
+  allocations       Allocation[]
+  exitInterviews    ExitInterview[]
   leaveDraft        LeaveDraft?
   projectsAsked     Project[]
   checklist         OnboardingChecklist?
@@ -1818,4 +1820,51 @@ model WfhRequest {
   @@index([orgId, status, fromDate])
   @@index([employeeId, fromDate])
   @@map("wfh_requests")
+}
+
+// Who works on which service line and region, and since when. An allocation without an end date is
+// the current one; a new one ends the one before on the day before it starts, so they never overlap.
+model Allocation {
+  id            String    @id @default(cuid())
+  orgId         String
+  employeeId    String
+  status        String // "full_time" | "part_time" | "bench"
+  serviceRegion String
+  serviceLine   String
+  location      String?
+  startDate     DateTime  @db.Date
+  endDate       DateTime? @db.Date
+  draft         Boolean   @default(false) // saved to finish later; not counted yet
+  createdById   String // user id
+  changedById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  employee      Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, startDate])
+  @@index([employeeId, startDate])
+  @@map("allocations")
+}
+
+// What a person who leaves says about it. Submitting it starts their clearance.
+model ExitInterview {
+  id             String   @id @default(cuid())
+  orgId          String
+  employeeId     String
+  separationDate DateTime @db.Date
+  reason         String // a key of REASONS
+  wouldRejoin    String? // "yes" | "no" | "maybe"
+  likedMost      String?
+  toShare        String?
+  draft          Boolean  @default(false) // only the one who wrote it and HR see a draft
+  clearanceId    String? // the clearance it started
+  createdById    String // user id
+  changedById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  employee       Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, separationDate])
+  @@index([employeeId])
+  @@map("exit_interviews")
 }
