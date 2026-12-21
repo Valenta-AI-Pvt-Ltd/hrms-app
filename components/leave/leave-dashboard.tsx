@@ -19,6 +19,7 @@ type LeaveType = {
   madeByApp: boolean
   daysAllowed: number
   isPaid: boolean
+  lopWhenShort?: boolean
   isActive?: boolean
 }
 
@@ -39,6 +40,7 @@ type LeaveRequest = {
   fromDate: Date
   toDate: Date
   days: number
+  lopDays?: number
   reason: string | null
   status: string
   leaveType: { name: string; code: string }
@@ -378,7 +380,10 @@ export function LeaveDashboard({
                           {show.range(req.fromDate, req.toDate)}
                           {req.note && <span className="block text-xs text-muted">{req.note}</span>}
                         </td>
-                        <td className="px-4 py-3 font-semibold text-ink tabular-nums">{req.days}</td>
+                        <td className="px-4 py-3 font-semibold text-ink tabular-nums">
+                          {req.days}
+                          {!!req.lopDays && <span className="block whitespace-nowrap text-xs font-medium text-amber-800">{req.lopDays} loss of pay</span>}
+                        </td>
                         <td className="px-4 py-3">
                           <span className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium", status.color)}>
                             {status.icon} {status.label}

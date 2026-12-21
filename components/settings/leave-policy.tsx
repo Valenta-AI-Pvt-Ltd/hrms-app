@@ -20,6 +20,7 @@ export type LeaveTypeRow = {
   description: string | null
   daysAllowed: number
   isPaid: boolean
+  lopWhenShort: boolean
   carryForward: boolean
   maxCarry: number | null
   color: string | null
@@ -36,13 +37,14 @@ type Form = {
   description: string
   daysAllowed: string
   isPaid: boolean
+  lopWhenShort: boolean
   carryForward: boolean
   maxCarry: string
   color: string
 }
 
 const EMPTY: Form = {
-  name: "", code: "", description: "", daysAllowed: "12", isPaid: true, carryForward: false, maxCarry: "", color: "",
+  name: "", code: "", description: "", daysAllowed: "12", isPaid: true, lopWhenShort: false, carryForward: false, maxCarry: "", color: "",
 }
 
 function toForm(t: LeaveTypeRow): Form {
@@ -52,6 +54,7 @@ function toForm(t: LeaveTypeRow): Form {
     description: t.description ?? "",
     daysAllowed: String(t.daysAllowed),
     isPaid: t.isPaid,
+    lopWhenShort: t.lopWhenShort,
     carryForward: t.carryForward,
     maxCarry: t.maxCarry == null ? "" : String(t.maxCarry),
     color: t.color ?? "",
@@ -65,6 +68,7 @@ function toInput(f: Form): LeaveTypeInput {
     description: f.description,
     daysAllowed: Number(f.daysAllowed),
     isPaid: f.isPaid,
+    lopWhenShort: f.isPaid && f.lopWhenShort,
     carryForward: f.carryForward,
     maxCarry: f.carryForward && f.maxCarry.trim() !== "" ? Number(f.maxCarry) : null,
     color: f.color.trim() || null,
@@ -133,13 +137,24 @@ function TypeForm({
           <input maxLength={200} value={f.description} onChange={(e) => set("description", e.target.value)} className={input} placeholder="When people use this leave" />
         </label>
 
-        <label className={cn("flex cursor-pointer items-start gap-3 rounded-lg border p-3.5", f.isPaid ? "border-brand bg-brand-tint/50" : "border-line")}>
-          <input type="checkbox" checked={f.isPaid} onChange={(e) => set("isPaid", e.target.checked)} className="mt-0.5" />
-          <span>
-            <span className="block text-sm font-semibold text-ink">Paid leave</span>
-            <span className="block text-xs text-muted">Salary is not cut for these days.</span>
-          </span>
-        </label>
+        <div className={cn("rounded-lg border p-3.5", f.isPaid ? "border-brand bg-brand-tint/50" : "border-line")}>
+          <label className="flex cursor-pointer items-start gap-3">
+            <input type="checkbox" checked={f.isPaid} onChange={(e) => set("isPaid", e.target.checked)} className="mt-0.5" />
+            <span>
+              <span className="block text-sm font-semibold text-ink">Paid leave</span>
+              <span className="block text-xs text-muted">{f.isPaid ? "Salary is not cut for these days." : "Loss of pay: no limit, and every day is cut from salary."}</span>
+            </span>
+          </label>
+          {f.isPaid && (
+            <label className="mt-3 flex cursor-pointer items-start gap-3 border-t border-line pt-3">
+              <input type="checkbox" checked={f.lopWhenShort} onChange={(e) => set("lopWhenShort", e.target.checked)} className="mt-0.5" />
+              <span>
+                <span className="block text-sm font-semibold text-ink">Allow loss of pay when it runs out</span>
+                <span className="block text-xs text-muted">Days beyond the balance are allowed and cut from salary, instead of refused.</span>
+              </span>
+            </label>
+          )}
+        </div>
         <div className={cn("rounded-lg border p-3.5", f.carryForward ? "border-brand bg-brand-tint/50" : "border-line")}>
           <label className="flex cursor-pointer items-start gap-3">
             <input type="checkbox" checked={f.carryForward} onChange={(e) => set("carryForward", e.target.checked)} className="mt-0.5" />
@@ -315,8 +330,11 @@ export function LeavePolicy({ orgSlug, year, types }: Props) {
               </div>
               <div className="flex flex-wrap gap-2 px-6 pb-4">
                 <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium", t.isPaid ? "bg-emerald-50 text-emerald-700" : "bg-page text-muted")}>
-                  <Wallet className="h-3.5 w-3.5" aria-hidden /> {t.isPaid ? "Paid" : "Unpaid"}
+                  <Wallet className="h-3.5 w-3.5" aria-hidden /> {t.isPaid ? "Paid" : "Unpaid, no limit"}
                 </span>
+                {t.isPaid && t.lopWhenShort && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800">Loss of pay after the balance</span>
+                )}
                 <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium", t.carryForward ? "bg-brand-tint text-brand-dark" : "bg-page text-muted")}>
                   <Repeat className="h-3.5 w-3.5" aria-hidden />
                   {t.carryForward ? (t.maxCarry == null ? "Carries, no limit" : `Carries up to ${t.maxCarry}`) : "No carry forward"}

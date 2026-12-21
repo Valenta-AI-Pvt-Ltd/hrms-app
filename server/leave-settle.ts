@@ -2,6 +2,7 @@ import "server-only"
 import type { Prisma } from "@prisma/client"
 import { UserError } from "@/lib/employee-edit"
 import { syncCredits } from "@/lib/leave-balances"
+import { fromBalance } from "@/lib/loss-of-pay"
 
 type Tx = Prisma.TransactionClient
 
@@ -21,7 +22,9 @@ export async function notAtHome(tx: Tx, l: { orgId: string; employeeId: string; 
  * the arithmetic itself, so two requests at the same moment cannot overwrite each other's numbers.
  * Call it after the request has its new status: the extra days are worked out from that.
  */
-export async function settleBalance(tx: Tx, req: { orgId: string; employeeId: string; leaveTypeId: string; fromDate: Date; days: number }, addToUsed: boolean) {
+export async function settleBalance(tx: Tx, req: { orgId: string; employeeId: string; leaveTypeId: string; fromDate: Date; days: number; lopDays: number }, addToUsed: boolean) {
+  // Days of loss of pay were never taken from the balance
+  const days = fromBalance(req)
   const balance = await tx.leaveBalance.findFirst({
     where: { employeeId: req.employeeId, leaveTypeId: req.leaveTypeId, year: req.fromDate.getUTCFullYear() },
     select: { id: true },
@@ -29,7 +32,7 @@ export async function settleBalance(tx: Tx, req: { orgId: string; employeeId: st
   if (balance) {
     await tx.leaveBalance.update({
       where: { id: balance.id },
-      data: { pending: { decrement: req.days }, ...(addToUsed ? { used: { increment: req.days } } : {}) },
+      data: { pending: { decrement: days }, ...(addToUsed ? { used: { increment: days } } : {}) },
     })
     // Never leave a negative pending number behind
     await tx.leaveBalance.updateMany({ where: { id: balance.id, pending: { lt: 0 } }, data: { pending: 0 } })

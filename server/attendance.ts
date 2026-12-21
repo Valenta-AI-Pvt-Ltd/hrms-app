@@ -3,7 +3,7 @@ import type { Actor } from "@/lib/access"
 import { attendanceDay, readPeriod, type AttendanceRow, type Period } from "@/lib/attendance"
 import { DAY_MS, isoDay, orgToday } from "@/lib/dates"
 import { dayOff, employeeContext } from "@/lib/holidays"
-import { partOn } from "@/lib/leave-fields"
+import { leaveOnDay } from "@/lib/loss-of-pay"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
 import { parseShift, type Shift } from "@/lib/shift"
@@ -27,19 +27,24 @@ export async function myAttendance(actor: Actor, asked: { from?: string; to?: st
     unscopedPrisma.attendanceRecord.findMany({ where: { ...own, date: { gte: from, lte: to } } }),
     unscopedPrisma.leaveRequest.findMany({
       where: { ...own, status: { in: ["APPROVED", "AUTO_APPROVED"] }, fromDate: { lte: to }, toDate: { gte: from } },
-      select: { fromDate: true, toDate: true, isHalfDay: true, fromHalf: true, toHalf: true, leaveType: { select: { name: true, isPaid: true } } },
+      select: { fromDate: true, toDate: true, isHalfDay: true, fromHalf: true, toHalf: true, lopDays: true, leaveType: { select: { name: true, isPaid: true } } },
       orderBy: { createdAt: "asc" },
     }),
     employeeContext(orgId, employeeId, from, to),
     unscopedPrisma.employee.findFirst({ where: { id: employeeId, orgId }, select: { firstName: true, lastName: true, displayName: true, shiftTimings: true, joinDate: true, exitDate: true } }),
   ])
   if (!me) return null // the session can still name an employee record that was removed
+  // Loss of pay is the last working days of a leave, so it needs the holidays of the whole leave
+  const outside = leaves.filter((l) => l.lopDays && (l.fromDate < from || l.toDate > to))
+  const wide = outside.length
+    ? await employeeContext(orgId, employeeId, new Date(Math.min(from.getTime(), ...outside.map((l) => l.fromDate.getTime()))), new Date(Math.max(to.getTime(), ...outside.map((l) => l.toDate.getTime()))))
+    : calendar
   const byDate = new Map(records.map((r) => [r.date.getTime(), r]))
   const dayAt = (date: Date) => {
     const covering = leaves.filter((x) => x.fromDate <= date && x.toDate >= date)
     return attendanceDay({
       date, today, off: dayOff(calendar, date), optional: calendar.optional.get(isoDay(date)), record: byDate.get(date.getTime()),
-      leaves: covering.map((l) => ({ name: l.leaveType.name, isPaid: l.leaveType.isPaid, half: partOn(l, date) !== "full" })), joined: me.joinDate, left: me.exitDate,
+      leaves: covering.flatMap((l) => leaveOnDay(wide, l, date)), joined: me.joinDate, left: me.exitDate,
     })
   }
   const length = Math.round((last.getTime() - first.getTime()) / DAY_MS) + 1
