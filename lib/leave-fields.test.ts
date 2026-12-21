@@ -15,8 +15,9 @@ describe("leave kinds", () => {
       ["Sick Leave", "SL"], ["Casual Leave", "CL"], ["Earned Leave", "EL"], ["Annual leave", "AL"], ["Maternity leave", "ML"], ["Paternity leave", "PTL"],
       ["Bereavement leave", "BRV"], ["Marriage leave", "MRG"], ["Leave without pay", "LWP"], ["Comp off", "COMPOFF"], ["Study leave", "STD"],
     ].map(([name, code]) => leaveKind({ name, code }))
-    // Casual and Earned leave are not kinds any more: they get the plain form
-    expect(kinds).toEqual(["sick", "other", "other", "annual", "maternity", "paternity", "bereavement", "marriage", "unpaid", "compoff", "other"])
+    // New companies no longer get Casual or Earned leave, but companies that still have them keep
+    // their forms: Casual stays its own kind, and Earned keeps the Annual form (with the phone field).
+    expect(kinds).toEqual(["sick", "casual", "annual", "annual", "maternity", "paternity", "bereavement", "marriage", "unpaid", "compoff", "other"])
     expect(leaveKind({ name: "Anything", code: "X", madeByApp: true })).toBe("compoff")
   })
 
@@ -39,6 +40,19 @@ describe("leave kinds", () => {
     // Fields of another kind are dropped
     expect(readDetails("sick", { handover: "e1", relation: "Parent" }, people)).toEqual({ details: {} })
     expect(detailLines("marriage", { eventDate: "2027-01-15", handover: "Ravi Kumar" })).toEqual(["Wedding date: 15 Jan 2027", "Covers the work: Ravi Kumar"])
+  })
+
+  it("reads and shows the phone on Earned Leave that older companies still have", () => {
+    const earned = leaveKind({ name: "Earned Leave", code: "EL" })
+    expect(earned).toBe("annual")
+    const people = new Map([["e1", "Ravi Kumar"]])
+    expect(readDetails(earned, { handover: "e1", contact: "+91 98765 43210" }, people)).toEqual({ details: { handover: "Ravi Kumar", contact: "+91 98765 43210" } })
+    expect(detailLines(earned, { handover: "Ravi Kumar", contact: "+91 98765 43210" })).toEqual(["Covers the work: Ravi Kumar", "Phone while you are away: +91 98765 43210"])
+  })
+
+  it("still shows a stored detail even when the type's current form has dropped that field", () => {
+    // A request saved on a type that now reads as the plain "other" form must not hide its phone
+    expect(detailLines("other", { handover: "Ravi Kumar", contact: "+91 98765 43210" })).toEqual(["Covers the work: Ravi Kumar", "Phone while you are away: +91 98765 43210"])
   })
 })
 

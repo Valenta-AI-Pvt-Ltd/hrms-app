@@ -105,7 +105,7 @@ function TypeForm({
         </label>
         <label className="text-xs font-medium text-muted">
           Code (short, unique) <span className="text-red-500">*</span>
-          <input required maxLength={10} value={f.code} onChange={(e) => set("code", e.target.value.toUpperCase())} className={input} placeholder="CL" />
+          <input required maxLength={10} value={f.code} onChange={(e) => set("code", e.target.value.toUpperCase())} className={input} placeholder="AL" />
         </label>
         <label className="text-xs font-medium text-muted">
           Days per year <span className="text-red-500">*</span>
