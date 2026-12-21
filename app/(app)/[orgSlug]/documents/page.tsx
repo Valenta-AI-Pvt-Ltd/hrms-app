@@ -1,20 +1,22 @@
-import { requirePageRole } from "@/lib/access"
-import Link from "next/link"
+import { notFound } from "next/navigation"
+import { Library } from "@/components/files/library"
+import { requireActor } from "@/lib/access"
+import { FILE_SCOPES, type FileScope } from "@/lib/files"
+import { library } from "@/server/files"
 
-export default async function Page({ params }: { params: Promise<{ orgSlug: string }> }) {
+export const metadata = { title: "Documents" }
+
+export default async function DocumentsPage({ params, searchParams }: { params: Promise<{ orgSlug: string }>; searchParams: Promise<{ scope?: string }> }) {
   const { orgSlug } = await params
-  await requirePageRole(orgSlug, ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"])
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <Link href={"/" + orgSlug} className="text-sm text-gray-500 hover:text-ink">← Dashboard</Link>
-        <span className="text-gray-300">/</span>
-        <span className="text-sm font-medium capitalize">documents</span>
-      </div>
-      <div className="bg-white rounded-xl border p-12 text-center">
-        <h1 className="text-2xl font-bold capitalize mb-2">documents</h1>
-        <p className="text-gray-500">This module is being built. Check back soon.</p>
-      </div>
-    </div>
-  )
+  const { scope: rawScope } = await searchParams
+  let actor
+  try {
+    actor = await requireActor(orgSlug)
+  } catch {
+    notFound()
+  }
+  const scope: FileScope = (FILE_SCOPES as readonly string[]).includes(rawScope ?? "") ? (rawScope as FileScope) : "ORG"
+  const data = await library(actor, scope)
+
+  return <Library orgSlug={orgSlug} scope={scope} data={data} role={actor.role} />
 }

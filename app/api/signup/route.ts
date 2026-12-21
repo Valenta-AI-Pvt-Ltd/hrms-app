@@ -124,6 +124,16 @@ export async function POST(req: Request) {
             data: DEFAULT_FAQS.map((f, i) => ({ orgId: organization.id, question: f.question, answer: f.answer, categoryId: categoryByName.get(f.category) ?? null, order: i, createdById: user.id })),
           })
 
+          // Starter document folders, so the Files area has a shape on day one
+          await tx.fileFolder.createMany({
+            data: [
+              { orgId: organization.id, name: "HR Policies", description: "Handbook, conduct and benefits", section: "Policies", tone: "slate", pinned: true, order: 0, createdById: user.id },
+              { orgId: organization.id, name: "Leave Policies", description: "Leave types and rules", section: "Policies", tone: "teal", pinned: true, order: 1, createdById: user.id },
+              { orgId: organization.id, name: "Public Holidays", description: "Holiday list for this year", section: "Holidays", tone: "amber", badge: "Current", pinned: true, order: 2, createdById: user.id },
+              { orgId: organization.id, name: "Brand & logos", description: "Logos and backgrounds", section: "Brand & backgrounds", tone: "violet", order: 3, createdById: user.id },
+            ],
+          })
+
           return organization
         })
 
