@@ -47,7 +47,7 @@ export async function runAttendanceAlerts(orgId: string, now: Date = new Date())
     },
     select: { id: true, firstName: true, lastName: true, displayName: true, employeeCode: true, managerId: true, shiftTimings: true, joinDate: true, exitDate: true, locationId: true },
   })
-  if (!people.length) return { alerts: 0, emails: 0 }
+  if (!people.length) return { alerts: 0, emails: await emailDue(orgId, org.slug, tz, today) }
   const ids = people.map((p) => p.id)
   const span = { gte: yesterday, lte: today }
   const [records, leaves, calendar, told] = await Promise.all([
@@ -81,7 +81,7 @@ export async function runAttendanceAlerts(orgId: string, now: Date = new Date())
       })
     }
   }
-  if (!found.length) return { alerts: 0, emails: 0 }
+  if (!found.length) return { alerts: 0, emails: await emailDue(orgId, org.slug, tz, today) }
 
   // Only a reporting manager who is at work and can sign in is told
   const managers = await unscopedPrisma.employee.findMany({
@@ -99,7 +99,6 @@ export async function runAttendanceAlerts(orgId: string, now: Date = new Date())
   })
   const mine = new Set(claimed.map((c) => `${c.employeeId}|${c.date.getTime()}|${c.kind}`))
   const fresh = found.filter((f) => mine.has(`${f.employeeId}|${f.date.getTime()}|${f.kind}`))
-  const idOf = new Map(claimed.map((c) => [`${c.employeeId}|${c.date.getTime()}|${c.kind}`, c.id]))
 
   const link = `/${org.slug}/attendance`
   for (const f of fresh) {
@@ -111,11 +110,9 @@ export async function runAttendanceAlerts(orgId: string, now: Date = new Date())
     })
   }
 
-  let emails = 0
   const byManager = new Map<string, Found[]>()
   for (const f of fresh) if (f.managerId) byManager.set(f.managerId, [...(byManager.get(f.managerId) ?? []), f])
   for (const [managerId, list] of byManager) {
-    const m = manager.get(managerId)!
     const people = new Set(list.map((f) => f.employeeId)).size
     const lines = list.map((f) => `${f.name} ${f.text}${f.date.getTime() === today.getTime() ? "" : ` on ${dayLabel(f.date)}`}`)
     await notifyEmployee({
@@ -123,17 +120,74 @@ export async function runAttendanceAlerts(orgId: string, now: Date = new Date())
       title: list.length === 1 ? `${list[0].name}: ${list[0].kind === "no_check_in" ? "no check-in" : "no check-out"}` : people === 1 ? `Attendance: ${list[0].name}` : `Attendance: ${people} people on your team`,
       body: lines.join(". ") + ".",
     })
-    if (!m.user.email) continue
+  }
+  return { alerts: fresh.length, emails: await emailDue(orgId, org.slug, tz, today) }
+}
+
+/**
+ * Emails each manager about the alerts whose email has not gone out: the new ones, and ones that a
+ * failed email (Microsoft 365 busy, a time-out) left behind, so a later run sends them. Each row is
+ * claimed before sending and freed again when sending fails, so two runs at the same moment cannot
+ * both send it. Only today and yesterday: an older alert is not worth an email any more.
+ */
+async function emailDue(orgId: string, slug: string, tz: string, today: Date): Promise<number> {
+  const due = await unscopedPrisma.attendanceAlert.findMany({
+    where: { orgId, emailedAt: null, managerId: { not: null }, date: { gte: new Date(today.getTime() - DAY_MS), lte: today } },
+    select: {
+      id: true, employeeId: true, date: true, kind: true, managerId: true,
+      employee: { select: { firstName: true, lastName: true, displayName: true, employeeCode: true, shiftTimings: true } },
+    },
+    orderBy: [{ date: "asc" }, { kind: "asc" }],
+  })
+  if (!due.length) return 0
+  const [managers, records] = await Promise.all([
+    unscopedPrisma.employee.findMany({
+      where: { orgId, id: { in: [...new Set(due.map((d) => d.managerId!))] }, status: { in: [...AT_WORK] }, user: { isActive: true } },
+      select: { id: true, firstName: true, user: { select: { email: true } } },
+    }),
+    unscopedPrisma.attendanceRecord.findMany({
+      where: { orgId, OR: due.map((d) => ({ employeeId: d.employeeId, date: d.date })) },
+      select: { employeeId: true, date: true, checkIn: true },
+    }),
+  ])
+  const manager = new Map(managers.map((m) => [m.id, m]))
+  const checkIn = new Map(records.map((r) => [`${r.employeeId}|${r.date.getTime()}`, r.checkIn]))
+  const byManager = new Map<string, typeof due>()
+  for (const d of due) byManager.set(d.managerId!, [...(byManager.get(d.managerId!) ?? []), d])
+
+  let emails = 0
+  const free = (ids: string[]) => unscopedPrisma.attendanceAlert.updateMany({ where: { id: { in: ids } }, data: { emailedAt: null } })
+  for (const [managerId, rows] of byManager) {
+    const m = manager.get(managerId)
+    if (!m?.user.email) continue
+    const claimed = await unscopedPrisma.attendanceAlert.updateManyAndReturn({
+      where: { id: { in: rows.map((r) => r.id) }, emailedAt: null },
+      data: { emailedAt: new Date() },
+      select: { id: true },
+    })
+    const ids = claimed.map((c) => c.id)
+    const list: Found[] = rows.filter((r) => ids.includes(r.id)).map((r) => {
+      const inAt = checkIn.get(`${r.employeeId}|${r.date.getTime()}`)
+      return {
+        employeeId: r.employeeId, date: r.date, kind: r.kind as AlertKind, managerId,
+        text: alertText(r.kind as AlertKind, parseShift(r.employee.shiftTimings), inAt ? formatTime(inAt, tz) : null),
+        name: r.employee.displayName ?? `${r.employee.firstName} ${r.employee.lastName}`.trim(), code: r.employee.employeeCode,
+      }
+    })
+    if (!list.length) continue
     try {
-      const sent = await sendMail({ to: m.user.email, subject: subjectFor(list), html: emailFor(m.firstName, list, today, org.slug) })
-      if (sent === "off") continue
-      await unscopedPrisma.attendanceAlert.updateMany({ where: { id: { in: list.map((f) => idOf.get(`${f.employeeId}|${f.date.getTime()}|${f.kind}`)!) } }, data: { emailedAt: new Date() } })
+      const sent = await sendMail({ to: m.user.email, subject: subjectFor(list), html: emailFor(m.firstName, list, today, slug) })
+      if (sent === "off") {
+        await free(ids) // email is not set up: nothing was sent
+        continue
+      }
       emails++
     } catch (e) {
+      await free(ids) // the next run tries again
       console.error("[attendance] the email to the manager was not sent", e)
     }
   }
-  return { alerts: fresh.length, emails }
+  return emails
 }
 
 function peopleIn(list: Found[]) {

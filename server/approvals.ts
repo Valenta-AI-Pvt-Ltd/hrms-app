@@ -80,6 +80,19 @@ export function needsNoApproval(r: Routing, requesterId: string): boolean {
   return approvedAtOnce(r.graph, requesterId)
 }
 
+/**
+ * The same answer as needsNoApproval, from two rows: the requester and their manager. For use
+ * inside a Serializable transaction, where reading every employee would clash with other
+ * requests sent at the same moment.
+ */
+export async function approvedOnSend(db: Db, orgId: string, requesterId: string): Promise<boolean> {
+  const me = await db.employee.findFirst({ where: { id: requesterId, orgId }, select: { managerId: true, user: { select: { role: true } } } })
+  if (me?.user.role !== "SUPER_ADMIN") return false
+  if (!me.managerId || me.managerId === requesterId) return true
+  const manager = await db.employee.findFirst({ where: { id: me.managerId, orgId }, select: { status: true, user: { select: { isActive: true } } } })
+  return !(manager && CAN_ACT_STATUSES.includes(manager.status) && manager.user.isActive)
+}
+
 /** Whether the Approvals page is for this person: HR roles, and anyone with direct reports. */
 export function canSeeApprovals(r: Routing, who: Who): boolean {
   if (isHrApprover(who.role)) return true
@@ -172,7 +185,7 @@ export async function remindOverdue(
     const count = (kind: ApprovalKind, ids: { id: string }[]) => {
       const claimed = new Set(ids.map((x) => x.id))
       for (const p of pending[kind]) {
-        if (!claimed.has(p.id) || needsNoApproval(routing, p.employeeId)) continue
+        if (!claimed.has(p.id)) continue
         const to = approverFor(routing, kind, p.employeeId) ?? "hr"
         perApprover.set(to, (perApprover.get(to) ?? 0) + 1)
       }

@@ -116,6 +116,17 @@ describe.skipIf(!enabled)("Applying for leave", () => {
     expect(await db.auditLog.count({ where: { orgId: org.id, action: "leave.file_opened" } })).toBe(4)
   })
 
+  it("lets several people apply at the same moment", async () => {
+    const { applyLeave } = await import("@/server/actions/leave")
+    const send = (k: string) => {
+      as(k) // read by applyLeave before its first wait
+      return applyLeave({ orgSlug: org.slug, leaveTypeId: types.earned, fromDate: day(14), toDate: day(14) })
+    }
+    const sent = await Promise.all(["emp", "mate", "mgr", "far", "hr"].map(send))
+    expect(sent.map((r) => r.message ?? "ok")).toEqual(["ok", "ok", "ok", "ok", "ok"])
+    expect(await db.leaveRequest.count(inOrg())).toBe(5)
+  })
+
   it("keeps one draft per person and drops it when the request is sent", async () => {
     as("emp")
     const a = await import("@/server/actions/leave")

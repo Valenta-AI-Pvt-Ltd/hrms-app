@@ -68,12 +68,14 @@ export type Approver = { role: string; employeeId: string | null }
  * May this person approve or reject the request? Nobody acts on their own request. HR roles can
  * always act, so HR is the backup in "manager" mode and the approver in "hr" mode. Anyone else
  * only when the request is routed to them, whatever their role: a team lead with the Employee
- * role approves their reports. `onlyRouted` (a Super Admin's request) leaves out the HR backup.
+ * role approves their reports. `onlyRouted` (a Super Admin's request) leaves out the HR backup
+ * while their reporting manager can act. When that manager has left or cannot sign in any more,
+ * the request is with HR, so it never waits for nobody.
  */
 export function canActOn(approver: Approver, requesterId: string, routedTo: string | null, onlyRouted = false): boolean {
   if (approver.employeeId && approver.employeeId === requesterId) return false
-  // A Super Admin's request: only their reporting manager, HR roles included
-  if (onlyRouted) return !!approver.employeeId && routedTo === approver.employeeId
+  // A Super Admin's request: only their reporting manager, HR roles included, while there is one
+  if (onlyRouted && routedTo) return !!approver.employeeId && routedTo === approver.employeeId
   if (isHrApprover(approver.role)) return true
   return !!approver.employeeId && routedTo === approver.employeeId
 }
