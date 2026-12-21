@@ -97,8 +97,14 @@ describe.skipIf(!enabled)("Loss of pay", () => {
     expect(await balance("emp", "annual")).toMatchObject({ pending: 0, used: 0 })
   })
 
-  it("has no limit for unpaid leave", async () => {
+  it("has no limit for unpaid leave, and the approver is not warned about the balance", async () => {
     expect(await apply("emp", "lop", 7, 9)).toMatchObject({ ok: true, days: 3, lopDays: 0 })
+    expect(await apply("emp", "annual", 0, 3)).toMatchObject({ ok: true, lopDays: 2 })
+    const { waitingRequests } = await import("@/server/leave-team")
+    const rows = await waitingRequests(people.mgr, new Date())
+    expect(rows).toHaveLength(2)
+    for (const r of rows) expect(r.note ?? "").not.toMatch(/Not enough balance/)
+    expect(rows.map((r) => r.days).sort()).toEqual(["3 days", "4 days, 2 days loss of pay"])
   })
 
   it("adds up the month for payroll, and shows each person only what they may see", async () => {
