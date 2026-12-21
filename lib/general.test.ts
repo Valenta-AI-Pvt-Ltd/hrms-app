@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { dayFrom, durationText, isCurrent, readAllocationFilters, reasonFrom, rejoinFrom, rejoinShare, statusFrom } from "./general"
+import { dayFrom, durationText, isCurrent, readAllocationFilters, reasonFrom, reasonFromCell, rejoinFrom, rejoinShare, statusFrom } from "./general"
 
 describe("General rules", () => {
   it("writes how long an allocation runs", () => {
@@ -20,7 +20,10 @@ describe("General rules", () => {
 
   it("reads what people write in an import file", () => {
     expect(["Allocated - Full Time", "allocated – part time", "On Bench", "NA", "Unallocated", "Contract"].map(statusFrom)).toEqual(["full_time", "part_time", "bench", "bench", "bench", null])
-    expect(["Better opportunity", "compensation", "Personal / family", "Personal", "Higher Studies", "Other", "Boredom"].map(reasonFrom)).toEqual(["better_opportunity", "compensation", "personal", "personal", "higher_studies", "other", null])
+    expect(["Better opportunity", "compensation", "Personal / family", "Personal", "Higher Studies", "Other", "Boredom", "Family", "Higher salary", "Otherwise happy, moved for family", "Comp", "Better"].map(reasonFrom)).toEqual(["better_opportunity", "compensation", "personal", "personal", "higher_studies", "other", null, "personal", null, null, null, null])
+    expect(reasonFromCell("Higher salary")).toEqual({ reason: "other", other: "Higher salary" })
+    expect(reasonFromCell("Otherwise happy, moved for family")).toEqual({ reason: "other", other: "Otherwise happy, moved for family" })
+    expect(reasonFromCell("Relocation")).toEqual({ reason: "relocation", other: null })
     expect(["Yes", "no", " Maybe ", "Perhaps"].map(rejoinFrom)).toEqual(["yes", "no", "maybe", null])
     expect(["15-Jan-2027", "2027-01-15", "15/01/2027", "15 January 2027", "31-Feb-2027", "Jan 15", ""].map(dayFrom)).toEqual(["2027-01-15", "2027-01-15", "2027-01-15", "2027-01-15", null, null, null])
   })

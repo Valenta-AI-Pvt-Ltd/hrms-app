@@ -1835,6 +1835,12 @@ model Allocation {
   startDate     DateTime  @db.Date
   endDate       DateTime? @db.Date
   draft         Boolean   @default(false) // saved to finish later; not counted yet
+  // When a later allocation ended this one early: that allocation, and this one's end date before (empty: it had none).
+  // Removing or moving that allocation gives this one its end date back.
+  cutById       String?
+  endBeforeCut  DateTime? @db.Date
+  // This is the rest of an allocation that the allocation splitById was put inside.
+  splitById     String?
   createdById   String // user id
   changedById   String?
   createdAt     DateTime  @default(now())

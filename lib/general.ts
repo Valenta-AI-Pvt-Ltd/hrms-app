@@ -161,11 +161,16 @@ export function reasonFromCell(text: string): { reason: Reason; other: string | 
   return { reason: "other", other: t.slice(0, MAX_REASON_OTHER) }
 }
 
-/** "Better opportunity", "better-opportunity" or "Personal" from an import file. */
+const letters = (text: string) => text.toLowerCase().replace(/[^a-z]/g, "")
+
+/**
+ * "Better opportunity", "better-opportunity" or "Personal" from an import file. Only a whole reason
+ * matches (or one part of "Personal / family"), so "Higher salary" is not taken for "Higher studies".
+ */
 export function reasonFrom(text: string): Reason | null {
-  const t = text.toLowerCase().replace(/[^a-z]/g, "")
+  const t = letters(text)
   if (!t) return null
-  return REASON_KEYS.find((k) => k.replace(/_/g, "") === t || REASONS[k].toLowerCase().replace(/[^a-z]/g, "").startsWith(t) || t.startsWith(k.split("_")[0])) ?? null
+  return REASON_KEYS.find((k) => letters(k) === t || letters(REASONS[k]) === t || REASONS[k].split("/").some((part) => letters(part) === t)) ?? null
 }
 export function rejoinFrom(text: string): Rejoin | null {
   const t = text.trim().toLowerCase()
