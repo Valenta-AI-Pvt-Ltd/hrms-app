@@ -145,6 +145,21 @@ export const REJOIN = { yes: "Yes", no: "No", maybe: "Maybe" } as const
 export type Rejoin = keyof typeof REJOIN
 export const REJOIN_KEYS = Object.keys(REJOIN) as Rejoin[]
 export const MAX_ANSWER = 2000
+export const MAX_REASON_OTHER = 200
+
+/** "Relocation", or "Other: Starting my own business" when Other was chosen and explained. */
+export const reasonText = (reason: Reason, other: string | null | undefined) => (reason === "other" && other ? `Other: ${other}` : REASONS[reason])
+
+/** An import cell: a reason from the list, "Other: …", or any other words, which become Other with those words. */
+export function reasonFromCell(text: string): { reason: Reason; other: string | null } | null {
+  const t = text.trim()
+  if (!t) return null
+  const said = /^other\s*[:\-]\s*(.+)$/i.exec(t)
+  if (said) return { reason: "other", other: said[1].trim().slice(0, MAX_REASON_OTHER) }
+  const known = reasonFrom(t)
+  if (known) return { reason: known, other: null }
+  return { reason: "other", other: t.slice(0, MAX_REASON_OTHER) }
+}
 
 /** "Better opportunity", "better-opportunity" or "Personal" from an import file. */
 export function reasonFrom(text: string): Reason | null {
@@ -222,12 +237,12 @@ export function exitFiltersInUse(f: ExitFilters): number {
 }
 
 export type ExitLine = {
-  name: string; code: string; email: string; separation: string; reason: Reason; rejoin: Rejoin | null; liked: string; shared: string
+  name: string; code: string; email: string; separation: string; reason: Reason; reasonOther: string; rejoin: Rejoin | null; liked: string; shared: string
   clearance: ClearanceState; by: { name: string; code: string | null }; addedDay: string; changedBy: { name: string; code: string | null } | null; changedDay: string | null
 }
 
 export const fitsExit = (e: ExitLine, f: ExitFilters) =>
-  matches(f.q, e.name, e.code, e.email) &&
+  matches(f.q, e.name, e.code, e.email, e.reasonOther) &&
   within(e.separation, f.sepFrom, f.sepTo) &&
   (!f.reason.length || f.reason.includes(e.reason)) &&
   (!f.rejoin || e.rejoin === f.rejoin) &&

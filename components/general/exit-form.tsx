@@ -6,22 +6,22 @@ import { Field, fieldCls, mainBtn, Panel, plainBtn } from "@/components/it-asset
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { useDisplay } from "@/components/display-provider"
-import { MAX_ANSWER, REASON_KEYS, REASONS, REJOIN, REJOIN_KEYS, type Reason, type Rejoin } from "@/lib/general"
+import { MAX_ANSWER, MAX_REASON_OTHER, REASON_KEYS, REASONS, REJOIN, REJOIN_KEYS, type Reason, type Rejoin } from "@/lib/general"
 import { cn } from "@/lib/utils"
 import { saveExitInterview } from "@/server/actions/allocations-exits"
 import type { ExitPerson, ExitRow } from "@/server/exit-interviews"
 import { PersonCard } from "./person-card"
 
-type Form = { employeeId: string; separation: string; reason: Reason | ""; rejoin: Rejoin | null; liked: string; shared: string }
+type Form = { employeeId: string; separation: string; reason: Reason | ""; reasonOther: string; rejoin: Rejoin | null; liked: string; shared: string }
 
 /** A new exit interview, or a change to one. Submitting a new one starts the clearance. */
 export function ExitForm({ orgSlug, choices, isHr, editing, onClose }: { orgSlug: string; choices: ExitPerson[]; isHr: boolean; editing: ExitRow | null; onClose: () => void }) {
   const show = useDisplay()
   const { pending, message, run } = useRun()
-  const empty = (id: string): Form => ({ employeeId: id, separation: "", reason: "", rejoin: null, liked: "", shared: "" })
+  const empty = (id: string): Form => ({ employeeId: id, separation: "", reason: "", reasonOther: "", rejoin: null, liked: "", shared: "" })
   const [f, setF] = useState<Form>(
     editing
-      ? { employeeId: editing.person.id, separation: editing.separation, reason: editing.reason, rejoin: editing.rejoin, liked: editing.liked, shared: editing.shared }
+      ? { employeeId: editing.person.id, separation: editing.separation, reason: editing.reason, reasonOther: editing.reasonOther, rejoin: editing.rejoin, liked: editing.liked, shared: editing.shared }
       : empty(choices[0]?.id ?? "")
   )
   const put = (c: Partial<Form>) => setF((old) => ({ ...old, ...c }))
@@ -72,6 +72,13 @@ export function ExitForm({ orgSlug, choices, isHr, editing, onClose }: { orgSlug
                 {REASON_KEYS.map((k) => <option key={k} value={k}>{REASONS[k]}</option>)}
               </select>
             </Field>
+            {f.reason === "other" && (
+              <div className="sm:col-span-2">
+                <Field label={<>What is the other reason? <span className="text-red-600">*</span></>}>
+                  <input required autoFocus maxLength={MAX_REASON_OTHER} value={f.reasonOther} onChange={(e) => put({ reasonOther: e.target.value })} placeholder="e.g. Starting my own business" className={fieldCls} />
+                </Field>
+              </div>
+            )}
           </div>
         </section>
 

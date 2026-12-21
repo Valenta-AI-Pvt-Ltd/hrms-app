@@ -137,6 +137,26 @@ describe.skipIf(!enabled)("General: allocation logs and exit interviews", () => 
   })
 
   describe("exit interviews", () => {
+    it("asks what Other means, shows it, and reads free words in an import as Other", async () => {
+      expect((await interview("hr", "ravi", { reason: "other", reasonOther: "  " })).ok).toBe(false)
+      expect(await interview("hr", "ravi", { reason: "other", reasonOther: "Starting my own business", draft: true })).toMatchObject({ ok: true })
+      expect((await exits("hr")).rows[0]).toMatchObject({ reason: "other", reasonOther: "Starting my own business" })
+      // Another reason drops the words
+      const id = (await db.exitInterview.findFirstOrThrow({ where: { employeeId: people.ravi.employeeId } })).id
+      const version = (await exits("hr")).rows[0].version
+      expect(await interview("hr", "ravi", { reason: "relocation", reasonOther: "left over", draft: true, version }, id)).toMatchObject({ ok: true })
+      expect((await db.exitInterview.findUniqueOrThrow({ where: { id } })).reasonOther).toBeNull()
+      await db.exitInterview.deleteMany({ where: { employeeId: people.ravi.employeeId } })
+      const r = await (await act()).importGeneral(people.hr.orgSlug, "exits", [
+        { employeeid: `ravi-${stamp}`, separationdate: "2025-03-31", reasonforleaving: "Family business" },
+        { employeeid: `ravi-${stamp}`, separationdate: "2024-03-31", reasonforleaving: "Other: Moving abroad" },
+        { employeeid: `ravi-${stamp}`, separationdate: "2023-03-31", reasonforleaving: "Relocation" },
+      ])
+      expect(r.ok).toBe(true)
+      const saved = await db.exitInterview.findMany({ where: { employeeId: people.ravi.employeeId }, orderBy: { separationDate: "desc" } })
+      expect(saved.map((x) => [x.reason, x.reasonOther])).toEqual([["other", "Family business"], ["other", "Moving abroad"], ["relocation", null]])
+    })
+
     it("starts the clearance when it is submitted, and not for a draft", async () => {
       expect((await interview("asha", "asha", { draft: true })).message).toMatch(/Draft saved/)
       expect(await db.clearance.count({ where: { employeeId: people.asha.employeeId } })).toBe(0)
@@ -177,9 +197,12 @@ describe.skipIf(!enabled)("General: allocation logs and exit interviews", () => 
       const r = await (await act()).importGeneral(as("hr").orgSlug, "exits", [
         { employeeid: `ravi-${stamp}`, separationdate: "15-Jan-2025", reasonforleaving: "Higher studies", wouldrejoin: "Maybe", likedmost: "Mentors" },
         { employeeid: `ravi-${stamp}`, separationdate: "15-Jan-2025", reasonforleaving: "Higher studies" },
-        { employeeid: `boss-${stamp}`, separationdate: "15-Jan-2025", reasonforleaving: "Boredom" },
+        { employeeid: `boss-${stamp}`, separationdate: "15-Jan-2025", reasonforleaving: "" },
+        { employeeid: `boss-${stamp}`, separationdate: "16-Jan-2025", reasonforleaving: "Boredom" },
       ])
-      expect(r).toMatchObject({ ok: true, message: "1 exit interview imported, 2 rows skipped" })
+      // An empty reason is skipped; words not in the list become Other
+      expect(r).toMatchObject({ ok: true, message: "2 exit interviews imported, 2 rows skipped" })
+      expect(await db.exitInterview.findFirst({ where: { employeeId: people.boss.employeeId }, select: { reason: true, reasonOther: true } })).toEqual({ reason: "other", reasonOther: "Boredom" })
       expect(await db.clearance.count({ where: { employeeId: people.ravi.employeeId } })).toBe(0)
       const f = await exits("hr", { reason: "higher_studies", rejoin: "maybe" })
       expect(f.rows.map((x) => [x.person.name, x.liked])).toEqual([["ravi Test", "Mentors"]])

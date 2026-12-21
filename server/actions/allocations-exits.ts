@@ -1,7 +1,7 @@
 "use server"
 
 import { z } from "zod"
-import { ALLOCATION_STATUSES, MAX_ANSWER, MAX_REGION, REASON_KEYS, REJOIN_KEYS } from "@/lib/general"
+import { ALLOCATION_STATUSES, MAX_ANSWER, MAX_REASON_OTHER, MAX_REGION, REASON_KEYS, REJOIN_KEYS } from "@/lib/general"
 import { isDay } from "@/lib/hr-desk"
 import { importAllocations, removeAllocation, saveAllocation, type ImportResult } from "@/server/allocations"
 import { importExits, removeExit, saveExit } from "@/server/exit-interviews"
@@ -37,6 +37,7 @@ const exit = z.object({
   employeeId: z.string().min(1, "Choose the employee").max(100),
   separation: day("separation date"),
   reason: z.enum(REASON_KEYS, "Choose a reason for leaving"),
+  reasonOther: z.string().max(MAX_REASON_OTHER, `Write the other reason in up to ${MAX_REASON_OTHER} characters`).optional().default(""),
   rejoin: z.enum(REJOIN_KEYS).nullable(),
   liked: z.string().max(MAX_ANSWER, `Use up to ${MAX_ANSWER} characters`),
   shared: z.string().max(MAX_ANSWER, `Use up to ${MAX_ANSWER} characters`),

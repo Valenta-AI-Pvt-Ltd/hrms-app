@@ -7,7 +7,7 @@ import { Person, Tag } from "@/components/it-assets/parts"
 import { Pager } from "@/components/hr-desk/desk-bar"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
-import { CLEARANCE_STATE, REASONS, REJOIN, type ClearanceState } from "@/lib/general"
+import { CLEARANCE_STATE, reasonText, REJOIN, type ClearanceState } from "@/lib/general"
 import { PAGE_SIZES } from "@/lib/hr-desk"
 import { cn } from "@/lib/utils"
 import { removeExitInterview } from "@/server/actions/allocations-exits"
@@ -48,7 +48,7 @@ export function ExitList({ orgSlug, rows, total, page, pages, size, choices, isH
               <tr key={r.id} className={cn("align-top", r.draft && "bg-page/60")}>
                 <td className="px-4 py-3"><Person orgSlug={orgSlug} person={r.person} line={`#${r.person.code}`} />{r.draft && <span className="mt-1 inline-block"><Tag tone="grey">Draft</Tag></span>}</td>
                 <td className="whitespace-nowrap px-4 py-3">{r.separationText}</td>
-                <td className="px-4 py-3">{REASONS[r.reason]}</td>
+                <td className="px-4 py-3">{reasonText(r.reason, r.reasonOther)}</td>
                 <td className="px-4 py-3">{r.rejoin ? REJOIN[r.rejoin] : "—"}</td>
                 <td className="max-w-60 px-4 py-3"><p className="line-clamp-3 break-words" title={r.liked}>{r.liked || "—"}</p></td>
                 <td className="max-w-60 px-4 py-3"><p className="line-clamp-3 break-words" title={r.shared}>{r.shared || "—"}</p></td>

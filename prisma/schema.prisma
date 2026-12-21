@@ -1853,6 +1853,7 @@ model ExitInterview {
   employeeId     String
   separationDate DateTime @db.Date
   reason         String // a key of REASONS
+  reasonOther    String? // what "other" means, in their own words
   wouldRejoin    String? // "yes" | "no" | "maybe"
   likedMost      String?
   toShare        String?

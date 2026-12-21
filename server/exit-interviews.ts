@@ -4,7 +4,7 @@ import { audit, AUDIT_ACTIONS } from "@/lib/audit"
 import { isoDay } from "@/lib/dates"
 import { UserError } from "@/lib/employee-edit"
 import {
-  CLEARANCE_STATE, dayFrom, fitsExit, MAX_ANSWER, REASONS, reasonFrom, REJOIN, rejoinFrom, rejoinShare,
+  CLEARANCE_STATE, dayFrom, fitsExit, MAX_ANSWER, MAX_REASON_OTHER, reasonFromCell, reasonText, REJOIN, rejoinFrom, rejoinShare,
   type ClearanceState, type ExitFilters, type Reason, type Rejoin,
 } from "@/lib/general"
 import { dayIn } from "@/lib/hr-desk"
@@ -31,6 +31,7 @@ export type ExitRow = {
   separation: string
   separationText: string
   reason: Reason
+  reasonOther: string // what "other" means; empty for the other reasons
   rejoin: Rejoin | null
   liked: string
   shared: string
@@ -82,6 +83,7 @@ async function findExits(actor: Actor, f: ExitFilters) {
       separation,
       separationText: show.day(separation),
       reason: s.reason as Reason,
+      reasonOther: s.reasonOther ?? "",
       rejoin: (s.wouldRejoin as Rejoin | null) ?? null,
       liked: s.likedMost ?? "",
       shared: s.toShare ?? "",
@@ -146,7 +148,7 @@ export const EXIT_HEAD = ["Employee", "Employee ID", "Separation date", "Reason 
 export async function exitsExport(actor: Actor, f: ExitFilters) {
   const { rows } = await findExits(actor, f)
   return rows.map((r) => [
-    r.person.name, r.person.code, r.separation, REASONS[r.reason], r.rejoin ? REJOIN[r.rejoin] : "", r.liked, r.shared, CLEARANCE_STATE[r.clearance], r.draft ? "Yes" : "No",
+    r.person.name, r.person.code, r.separation, reasonText(r.reason, r.reasonOther), r.rejoin ? REJOIN[r.rejoin] : "", r.liked, r.shared, CLEARANCE_STATE[r.clearance], r.draft ? "Yes" : "No",
     r.by.name, r.added, r.changedBy?.name ?? "", r.changed ?? "",
   ])
 }
@@ -161,7 +163,7 @@ export async function exitCount(actor: Actor): Promise<number> {
 
 /* ---------------- Changes ---------------- */
 
-export type ExitInput = { employeeId: string; separation: string; reason: Reason; rejoin: Rejoin | null; liked: string; shared: string; draft: boolean; version: string }
+export type ExitInput = { employeeId: string; separation: string; reason: Reason; reasonOther: string; rejoin: Rejoin | null; liked: string; shared: string; draft: boolean; version: string }
 
 /**
  * Saves an interview. Submitted (not a draft), it starts the clearance of the person; one that is
@@ -176,7 +178,9 @@ export async function saveExit(actor: Actor, v: ExitInput, id?: string): Promise
     const person = await tx.employee.findFirst({ where: { id: v.employeeId, orgId }, select: { firstName: true, lastName: true, joinDate: true, managerId: true, status: true } })
     if (!person || (!hr && v.employeeId !== actor.employeeId)) throw new UserError(hr ? "Choose the employee from the list" : "You can fill in only your own exit interview")
     if (person.joinDate && v.separation < isoDay(person.joinDate)) throw new UserError("The separation date is before the joining date")
-    const data = { separationDate: new Date(v.separation), reason: v.reason, wouldRejoin: v.rejoin, likedMost: text(v.liked), toShare: text(v.shared), draft: v.draft }
+    const other = v.reason === "other" ? v.reasonOther.trim().slice(0, MAX_REASON_OTHER) : ""
+    if (v.reason === "other" && !other && !v.draft) throw new UserError("Write the reason for leaving under Other")
+    const data = { separationDate: new Date(v.separation), reason: v.reason, reasonOther: other || null, wouldRejoin: v.rejoin, likedMost: text(v.liked), toShare: text(v.shared), draft: v.draft }
     let saved
     if (id) {
       const old = await tx.exitInterview.findFirst({ where: { id, orgId } })
@@ -214,7 +218,7 @@ export async function saveExit(actor: Actor, v: ExitInput, id?: string): Promise
   const clearanceId = running?.id ?? null
   if (clearanceId) await unscopedPrisma.exitInterview.update({ where: { id: saved.id }, data: { clearanceId } })
   // HR hears about an interview the person filled in; the manager about anyone on their team
-  const notice = { orgId, type: "general", link: `/${orgSlug}/general/exit-interviews`, title: `Exit interview: ${name}`, body: `${REASONS[v.reason]}. Separation date ${(await getDisplay()).day(v.separation)}.` }
+  const notice = { orgId, type: "general", link: `/${orgSlug}/general/exit-interviews`, title: `Exit interview: ${name}`, body: `${reasonText(v.reason, v.reasonOther.trim())}. Separation date ${(await getDisplay()).day(v.separation)}.` }
   try {
     if (!hr) await notifyHr({ ...notice, exceptUserId: actor.userId })
     if (person.managerId && person.managerId !== actor.employeeId) await notifyEmployee({ ...notice, employeeId: person.managerId })
@@ -251,10 +255,10 @@ export async function importExits(actor: Actor, rows: ImportRow[]): Promise<Impo
     const ref = cell(r, "employeeid", "employee", "employeecode", "email")
     const p = byRef.get(ref.toLowerCase()) ?? byRef.get(ref.split(/\s+-\s+/)[0]?.toLowerCase() ?? "")
     const separation = dayFrom(cell(r, "separationdate", "dateofleaving", "relievingdate", "lastworkingday"))
-    const reason = reasonFrom(cell(r, "reasonforleaving", "reason"))
+    const reason = reasonFromCell(cell(r, "reasonforleaving", "reason"))
     const rejoinText = cell(r, "wouldyouworkforthisorganisationagain", "wouldyouworkforthisorganizationagain", "wouldrejoin", "rejoin", "wouldworkhereagain")
     const rejoin = rejoinText ? rejoinFrom(rejoinText) : null
-    const problem = !p ? `Employee "${ref}" not found` : !separation ? "Separation date is missing or not a date" : !reason ? "Reason for leaving is not one of the list" : rejoinText && !rejoin ? "Would work here again must be Yes, No or Maybe" : null
+    const problem = !p ? `Employee "${ref}" not found` : !separation ? "Separation date is missing or not a date" : !reason ? "Reason for leaving is empty" : rejoinText && !rejoin ? "Would work here again must be Yes, No or Maybe" : null
     if (problem) {
       errors.push({ row, message: problem })
       continue
@@ -266,7 +270,7 @@ export async function importExits(actor: Actor, rows: ImportRow[]): Promise<Impo
     }
     await unscopedPrisma.exitInterview.create({
       data: {
-        orgId, employeeId: p!.id, separationDate: new Date(separation!), reason: reason!, wouldRejoin: rejoin,
+        orgId, employeeId: p!.id, separationDate: new Date(separation!), reason: reason!.reason, reasonOther: reason!.other, wouldRejoin: rejoin,
         likedMost: cell(r, "whatdidyoulikemostabouttheorganisation", "whatdidyoulikemostabouttheorganization", "likedmost").slice(0, MAX_ANSWER) || null,
         toShare: cell(r, "anythingelseyouwouldliketosharewithus", "anythingtoshare", "anythingelse").slice(0, MAX_ANSWER) || null,
         createdById: actor.userId,

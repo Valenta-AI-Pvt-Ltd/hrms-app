@@ -37,7 +37,7 @@ export function ExitControls({ orgSlug, filters, options, lists, mayExport, isHr
           list="exits"
           title="Import exit interviews"
           template={TEMPLATE}
-          about={<>Columns: <b>Employee ID</b> (or email), <b>Separation Date</b>, <b>Reason For Leaving</b> ({Object.values(REASONS).join(", ")}), and the answers. Imported interviews are history: no clearance is started for them.</>}
+          about={<>Columns: <b>Employee ID</b> (or email), <b>Separation Date</b>, <b>Reason For Leaving</b> ({Object.values(REASONS).join(", ")}; any other words are kept as Other), and the answers. Imported interviews are history: no clearance is started for them.</>}
         />
       )}
       {choices.length > 0 && (
