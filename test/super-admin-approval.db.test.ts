@@ -93,6 +93,29 @@ describe.skipIf(!enabled)("A Super Admin's requests", () => {
     expect((await approveLeave({ requestId: r.id, orgSlug: org.slug })).ok).toBe(true)
   })
 
+  it("goes to HR when the reporting manager leaves while the request waits, and HR is reminded", async () => {
+    expect(await apply("under", 2)).toMatchObject({ ok: true, approved: false })
+    const r = await mine("under")
+    await db.user.update({ where: { id: people.boss.userId }, data: { isActive: false } })
+    try {
+      // Waiting longer than the reminder days: HR is reminded, as nobody else can act
+      await db.leaveRequest.update({ where: { id: r.id }, data: { createdAt: new Date(Date.now() - 30 * DAY) } })
+      const { approvalsFor, remindOverdue } = await import("@/server/approvals")
+      const a = await approvalsFor(people.hr)
+      expect(a.mine.leave.map((p) => p.id)).toEqual([r.id])
+      expect(await remindOverdue(org.id, org.slug, a.routing, a.pending)).toBe(1)
+      const reminded = await db.notification.findMany({ where: { orgId: org.id, title: "Requests waiting for you" } })
+      expect(reminded.map((n) => n.userId).sort()).toEqual([people.hr.userId, people.top.userId, people.under.userId].sort())
+      const { approveLeave } = await import("@/server/actions/leave")
+      as("under")
+      expect((await approveLeave({ requestId: r.id, orgSlug: org.slug })).message).toMatch(/own request/)
+      as("hr")
+      expect((await approveLeave({ requestId: r.id, orgSlug: org.slug })).ok).toBe(true)
+    } finally {
+      await db.user.update({ where: { id: people.boss.userId }, data: { isActive: true } })
+    }
+  })
+
   it("changes nothing for other people: HR can still decide an employee's leave", async () => {
     expect(await apply("emp", 1)).toMatchObject({ ok: true, approved: false })
     const { approveLeave } = await import("@/server/actions/leave")

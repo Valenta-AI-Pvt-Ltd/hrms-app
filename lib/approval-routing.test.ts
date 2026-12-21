@@ -81,10 +81,15 @@ describe("a Super Admin's requests", () => {
     expect(approvedAtOnce(supers(), "ceo")).toBe(true)
     expect(approvedAtOnce(supers({ ceo: { role: "SUPER_ADMIN", employed: false } }), "head")).toBe(true)
   })
-  it("can be decided by that manager only, not by HR", () => {
+  it("can be decided by that manager only, not by HR, while there is one", () => {
     expect(canActOn({ role: "HR_ADMIN", employeeId: "hr1" }, "head", "ceo", true)).toBe(false)
     expect(canActOn({ role: "SUPER_ADMIN", employeeId: "ceo" }, "head", "ceo", true)).toBe(true)
-    expect(canActOn({ role: "HR_ADMIN", employeeId: "hr1" }, "ceo", null, true)).toBe(false)
+  })
+  it("go to HR when nobody else can act, so a waiting request is never stuck", () => {
+    // The manager left after the request was sent, or it was sent before this rule
+    expect(canActOn({ role: "HR_ADMIN", employeeId: "hr1" }, "ceo", null, true)).toBe(true)
+    expect(canActOn({ role: "MANAGER", employeeId: "lead" }, "ceo", null, true)).toBe(false)
+    expect(canActOn({ role: "SUPER_ADMIN", employeeId: "ceo" }, "ceo", null, true)).toBe(false)
   })
   it("change nothing for everyone else", () => {
     expect(routeApprover(supers(), "dev", "manager")).toBe("lead")

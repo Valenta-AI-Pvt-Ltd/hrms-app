@@ -2,7 +2,7 @@
 
 import { unscopedPrisma } from "@/lib/prisma"
 import { requireActor } from "@/lib/access"
-import { canAct, loadRouting, needsNoApproval } from "@/server/approvals"
+import { canAct, loadRouting, approvedOnSend } from "@/server/approvals"
 import { notifyEmployee, SENT_BACK } from "@/lib/notify"
 import { UserError } from "@/lib/employee-edit"
 import { daysFor } from "@/lib/load-credits"
@@ -141,7 +141,7 @@ export async function applyLeave(data: LeaveAsk): Promise<LeaveResult & { id?: s
           where: { orgId: actor.orgId, employeeId, status: { in: ["PENDING", "APPROVED", "AUTO_APPROVED"] }, fromDate: { lte: to }, toDate: { gte: from } },
         })
         if (home) throw new UserError("You asked to work from home on some of these days. Cancel that request first.")
-        const atOnce = needsNoApproval(await loadRouting(tx, actor.orgId), employeeId)
+        const atOnce = await approvedOnSend(tx, actor.orgId, employeeId)
 
         const created = await tx.leaveRequest.create({
           data: {

@@ -10,7 +10,7 @@ import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
 import { BREAK, clockMinutes, clockOf, DAY_MINUTES, duration, momentAt, overlaps, WEEKS_BACK } from "@/lib/time-log"
-import { approvalsFor, approverFor, canAct, loadRouting, needsNoApproval } from "@/server/approvals"
+import { approvalsFor, approverFor, canAct, loadRouting, needsNoApproval, approvedOnSend } from "@/server/approvals"
 import { me } from "@/server/run"
 import { canAddProjects, projectChoices, projectNotes, type ProjectNote } from "@/server/projects"
 import { withJob } from "@/server/time-logs"
@@ -271,7 +271,7 @@ export async function submitDay(actor: Actor, iso: string, text: string) {
     if (!total) throw new UserError("Add your time before you submit")
     const number = sheet.number ?? (await nextNumber(tx, orgId))
     // A Super Admin with no reporting manager has no approver: the day is approved as it is sent
-    const atOnce = needsNoApproval(await loadRouting(tx, orgId), employeeId)
+    const atOnce = await approvedOnSend(tx, orgId, employeeId)
     // A day sent back and submitted again waits afresh, so it can remind again
     await tx.timesheet.update({ where: { id: sheet.id }, data: { status: atOnce ? "approved" : "submitted", totalHours: total / 60, note, number, remindedAt: null } })
     await tx.timesheetEvent.create({ data: { orgId, timesheetId: sheet.id, action: "submitted", byId: userId, note } })

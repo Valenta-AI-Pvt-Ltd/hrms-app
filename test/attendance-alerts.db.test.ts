@@ -1,5 +1,5 @@
 // Runs only when TEST_DATABASE_URL is set and DATABASE_URL points at the same disposable database.
-import { mkdtemp, readdir, readFile, rm } from "fs/promises"
+import { mkdtemp, readdir, readFile, rm, writeFile } from "fs/promises"
 import { tmpdir } from "os"
 import path from "path"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -100,6 +100,32 @@ describe.skipIf(!enabled)("Attendance alerts to the reporting manager", () => {
     expect((await noticesOf("early")).at(-1)!.title).toBe("You did not check out on Wed 1 Jul")
     const html = await readFile(path.join(mailDir, (await mails()).at(-1)!), "utf8")
     expect(html).toContain("Subject: Attendance: 2 people on your team did not check in or out")
+  })
+
+  it("sends an email that failed again on the next run, without telling anyone twice in the app", async () => {
+    // A folder that cannot be made: saving the email fails, as when Microsoft 365 is busy
+    const blocked = await mkdtemp(path.join(tmpdir(), "hrms-blocked-"))
+    await writeFile(path.join(blocked, "file"), "x")
+    process.env.MAIL_DIR = path.join(blocked, "file", "inside")
+    try {
+      expect(await run(at(WED, 10, 30))).toEqual({ alerts: 2, emails: 0 })
+      expect((await alerts()).find((a) => a.employeeId === ids.late.employeeId)!.emailedAt).toBeNull()
+    } finally {
+      process.env.MAIL_DIR = mailDir
+      await rm(blocked, { recursive: true, force: true })
+    }
+    expect(await run(at(WED, 10, 45))).toEqual({ alerts: 0, emails: 1 })
+    expect((await alerts()).find((a) => a.employeeId === ids.late.employeeId)!.emailedAt).not.toBeNull()
+    expect(await mails()).toHaveLength(1)
+    expect(await noticesOf("mgr")).toHaveLength(1)
+    // Sent now: the next run sends nothing
+    expect(await run(at(WED, 11, 0))).toEqual({ alerts: 0, emails: 0 })
+    // An alert older than yesterday is not emailed any more
+    await db.attendanceAlert.updateMany({ where: { orgId: org.id }, data: { emailedAt: null } })
+    await run(at(WED + 2 * DAY, 8, 0))
+    const old = (await alerts()).filter((x) => x.date.getTime() === WED)
+    expect(old.length).toBeGreaterThan(0)
+    for (const x of old) expect(x.emailedAt).toBeNull()
   })
 
   it("never alerts on a weekend, on leave, or for people who do not use attendance", async () => {
