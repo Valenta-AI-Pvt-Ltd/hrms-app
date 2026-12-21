@@ -14,7 +14,7 @@ import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
 import type { ImportResult, ImportRow } from "@/server/allocations"
-import { startClearance } from "@/server/clearance"
+import { changeRelieving, startClearance } from "@/server/clearance"
 import { isHr, loadPeople, todayOf, type PersonLine } from "@/server/it-assets"
 
 /*
@@ -73,8 +73,17 @@ async function findExits(actor: Actor, f: ExitFilters) {
     orderBy: { createdAt: "desc" },
   })
   const by = await names(orgId, saved.flatMap((s) => [s.createdById, s.changedById]))
+  // A rehired person's interview from an earlier stay is history: it is not this stay's interview and links no clearance of this stay
+  const joined = new Map((await unscopedPrisma.employee.findMany({ where: { orgId, id: { in: saved.map((s) => s.employeeId) } }, select: { id: true, joinDate: true } })).map((p) => [p.id, p.joinDate]))
+  const thisStay = (s: { employeeId: string; separationDate: Date }) => {
+    const j = joined.get(s.employeeId)
+    return !j || s.separationDate >= j
+  }
+  const currentIds = new Set(saved.filter(thisStay).map((s) => s.id))
   const all = saved.map((s): ExitRow => {
-    const c = clearances.find((x) => x.id === s.clearanceId) ?? (s.draft ? undefined : clearances.find((x) => x.employeeId === s.employeeId && x.createdAt >= s.createdAt))
+    const j = joined.get(s.employeeId)
+    const c = clearances.find((x) => x.id === s.clearanceId) ??
+      (s.draft || !thisStay(s) ? undefined : clearances.find((x) => x.employeeId === s.employeeId && x.createdAt >= s.createdAt && (!j || x.createdAt >= j)))
     const separation = isoDay(s.separationDate)
     const own = s.employeeId === actor.employeeId
     return {
@@ -103,19 +112,19 @@ async function findExits(actor: Actor, f: ExitFilters) {
   const rows = all.filter((r) =>
     fitsExit({ ...r.person, ...r, addedDay: dayIn(timezone, saved.find((s) => s.id === r.id)!.createdAt), changedDay: r.changedBy ? dayIn(timezone, saved.find((s) => s.id === r.id)!.updatedAt) : null }, f)
   )
-  return { all, rows, people, lists }
+  return { all, rows, people, lists, currentIds }
 }
 
 export async function exitsPage(actor: Actor, f: ExitFilters) {
   const { orgId } = actor
   const hr = isHr(actor)
-  const [{ all, rows, people, lists }, today, show] = await Promise.all([findExits(actor, f), todayOf(orgId), getDisplay()])
+  const [{ all, rows, people, lists, currentIds }, today, show] = await Promise.all([findExits(actor, f), todayOf(orgId), getDisplay()])
   const pages = Math.max(1, Math.ceil(rows.length / f.size))
   const page = Math.min(f.page, pages)
   const sent = rows.filter((r) => !r.draft)
   const month = today.slice(0, 7)
   // People in view who are serving notice and have no interview yet
-  const done = new Set(all.filter((r) => !r.draft).map((r) => r.person.id))
+  const done = new Set(all.filter((r) => !r.draft && currentIds.has(r.id)).map((r) => r.person.id))
   const resigned = await unscopedPrisma.employee.findMany({ where: { orgId, id: { in: [...people.keys()] }, status: "NOTICE_PERIOD" }, select: { id: true } })
   const choices = await unscopedPrisma.employee.findMany({
     where: { orgId, status: { not: "SEPARATED" }, ...(hr ? {} : { id: actor.employeeId ?? "" }) },
@@ -173,36 +182,62 @@ export async function saveExit(actor: Actor, v: ExitInput, id?: string): Promise
   const { orgId, orgSlug } = actor
   const hr = isHr(actor)
   const text = (t: string) => t.trim().slice(0, MAX_ANSWER) || null
-  const { saved, person } = await unscopedPrisma.$transaction(async (tx) => {
+  const { saved, person, submittedNow, moved } = await unscopedPrisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "employees" WHERE "id" = ${v.employeeId} AND "orgId" = ${orgId} FOR UPDATE`
     const person = await tx.employee.findFirst({ where: { id: v.employeeId, orgId }, select: { firstName: true, lastName: true, joinDate: true, managerId: true, status: true } })
     if (!person || (!hr && v.employeeId !== actor.employeeId)) throw new UserError(hr ? "Choose the employee from the list" : "You can fill in only your own exit interview")
     if (person.joinDate && v.separation < isoDay(person.joinDate)) throw new UserError("The separation date is before the joining date")
     const other = v.reason === "other" ? v.reasonOther.trim().slice(0, MAX_REASON_OTHER) : ""
     if (v.reason === "other" && !other && !v.draft) throw new UserError("Write the reason for leaving under Other")
+    // Submitting starts the clearance, so a person submits their own only while serving notice; HR starts it for anyone
+    if (!hr && !v.draft && person.status !== "NOTICE_PERIOD")
+      throw new UserError("You can submit your exit interview once you are serving your notice period. Save it as a draft for now, or ask HR.")
     const data = { separationDate: new Date(v.separation), reason: v.reason, reasonOther: other || null, wouldRejoin: v.rejoin, likedMost: text(v.liked), toShare: text(v.shared), draft: v.draft }
     let saved
+    let wasDraft = true
+    let moved: { clearanceId: string; from: string } | null = null
     if (id) {
       const old = await tx.exitInterview.findFirst({ where: { id, orgId } })
       if (!old || old.employeeId !== v.employeeId) throw new UserError("This exit interview was not found. Reload the page.")
       if (!hr && !(old.draft && (old.employeeId === actor.employeeId || old.createdById === actor.userId))) throw new UserError("Only HR can change an exit interview after it was submitted")
       if (old.updatedAt.toISOString() !== v.version) throw new UserError("Someone changed this exit interview a moment ago. Close the form, reload the page and open it again.")
+      if (!old.draft && v.draft) throw new UserError("A submitted exit interview cannot go back to being a draft")
+      wasDraft = old.draft
+      if (!old.draft && old.clearanceId && isoDay(old.separationDate) !== v.separation) moved = { clearanceId: old.clearanceId, from: isoDay(old.separationDate) }
       saved = await tx.exitInterview.update({ where: { id }, data: { ...data, changedById: actor.userId } })
     } else {
       // One interview per stay: a new one only after the last one's separation date is behind a new joining date
       const last = await tx.exitInterview.findFirst({ where: { orgId, employeeId: v.employeeId }, orderBy: { createdAt: "desc" } })
-      if (last && !(person.joinDate && last.separationDate < person.joinDate))
+      const sameStay = last && !(person.joinDate && last.separationDate < person.joinDate)
+      if (sameStay && last.draft && !hr && last.createdById !== actor.userId) {
+        // A draft HR started is not shown to the person: their own interview takes its place
+        saved = await tx.exitInterview.update({ where: { id: last.id }, data: { ...data, createdById: actor.userId, changedById: null } })
+      } else if (sameStay) {
         throw new UserError(`${nameOf(person)} already has ${last.draft ? "a draft" : "an"} exit interview. Open it from the list to change it.`)
-      saved = await tx.exitInterview.create({ data: { ...data, orgId, employeeId: v.employeeId, createdById: actor.userId } })
+      } else {
+        saved = await tx.exitInterview.create({ data: { ...data, orgId, employeeId: v.employeeId, createdById: actor.userId } })
+      }
     }
     await audit(tx, actor, { action: AUDIT_ACTIONS.exitInterviewSaved, entity: "exit_interview", entityId: saved.id, after: { employee: v.employeeId, separation: v.separation, reason: v.reason, draft: v.draft } })
-    return { saved, person }
+    return { saved, person, submittedNow: !v.draft && wasDraft, moved }
   })
   const name = nameOf(person)
   if (v.draft) return "Draft saved. Nothing starts until you submit it."
 
-  // Start the clearance once; a change later keeps the one that runs
-  if (saved.clearanceId) return "Exit interview saved"
+  // The clearance starts only when an interview is submitted. Changing one that was submitted (or imported) starts nothing,
+  // but a new separation date moves the relieving date of its clearance while that is still running.
+  if (!submittedNow) {
+    if (!moved) return "Exit interview saved"
+    const c = await unscopedPrisma.clearance.findFirst({ where: { id: moved.clearanceId, orgId }, select: { clearedAt: true } })
+    if (!c || c.clearedAt) return "Exit interview saved. Its clearance is already done, so the relieving date there was not changed."
+    try {
+      await changeRelieving(actor, moved.clearanceId, v.separation)
+      return `Exit interview saved. The relieving date in the clearance is now ${(await getDisplay()).day(v.separation)}.`
+    } catch (e) {
+      if (!(e instanceof UserError)) throw e
+      return `Exit interview saved, but the relieving date in the clearance was not changed: ${e.message}. HR can change it in HR Desk › Clearance.`
+    }
+  }
   let said: string
 
   try {

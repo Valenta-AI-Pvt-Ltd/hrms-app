@@ -193,12 +193,45 @@ export type AllocationInput = {
   draft: boolean
 }
 
+type Saved = Prisma.AllocationGetPayload<object>
+
 /**
- * Puts one allocation in place. The one before it that is still running is ended on the day before;
- * one that starts on or after it (and before its end) is refused, so nothing is lost by mistake.
- * Returns what changed, for the message.
+ * Gives back what allocation `id` changed in the person's other allocations, before it is removed, moved or made a draft:
+ * the one it ended early gets its old end date again, and the rest of one it was put inside joins it again
+ * (unless that rest was changed since). The end never runs into an allocation that starts later.
  */
-async function place(tx: Tx, actor: Actor, v: AllocationInput, id: string | null): Promise<{ id: string; ended: { name: string; on: string } | null }> {
+async function undoCuts(tx: Tx, actor: Actor, id: string) {
+  const { orgId } = actor
+  const [cut, rests] = await Promise.all([
+    tx.allocation.findMany({ where: { orgId, cutById: id } }),
+    tx.allocation.findMany({ where: { orgId, splitById: id } }),
+  ])
+  const day = (d: Date | null) => (d ? isoDay(d) : null)
+  const gone = new Set<string>()
+  for (const o of cut) {
+    for (const r of rests) {
+      const same = r.employeeId === o.employeeId && r.status === o.status && r.serviceRegion === o.serviceRegion && r.serviceLine === o.serviceLine &&
+        r.location === o.location && day(r.endDate) === day(o.endBeforeCut) && !r.cutById && !r.draft
+      if (same) { await tx.allocation.delete({ where: { id: r.id } }); gone.add(r.id) }
+    }
+    let end = day(o.endBeforeCut)
+    const next = await tx.allocation.findFirst({
+      where: { orgId, employeeId: o.employeeId, draft: false, id: { notIn: [o.id, id, ...gone] }, startDate: { gt: o.startDate } },
+      orderBy: { startDate: "asc" }, select: { startDate: true },
+    })
+    if (next && (!end || end >= isoDay(next.startDate))) end = plusDays(isoDay(next.startDate), -1)
+    await tx.allocation.update({ where: { id: o.id }, data: { endDate: end ? new Date(end) : null, cutById: null, endBeforeCut: null, changedById: actor.userId } })
+  }
+  // A rest that was changed since stays as it is
+  await tx.allocation.updateMany({ where: { orgId, splitById: id }, data: { splitById: null } })
+}
+
+/**
+ * Puts one allocation in place. The one before it that is still running is ended on the day before; when the new
+ * one lies inside it, the rest of it goes on again the day after the new one ends. One that starts on or after the new
+ * one (and before its end) is refused, so nothing is lost by mistake. Returns what changed, for the message.
+ */
+async function place(tx: Tx, actor: Actor, v: AllocationInput, id: string | null): Promise<{ id: string; ended: { name: string; on: string; again: string | null } | null }> {
   const { orgId } = actor
   if (!v.region.trim() || v.region.length > MAX_REGION || v.region.includes(",")) throw new UserError("Choose the service region")
   if (v.end && v.end < v.start) throw new UserError("The end date cannot be before the start date")
@@ -207,18 +240,16 @@ async function place(tx: Tx, actor: Actor, v: AllocationInput, id: string | null
   const person = await tx.employee.findFirst({ where: { id: v.employeeId, orgId }, select: { firstName: true, lastName: true, joinDate: true } })
   if (!person) throw new UserError("Choose the employee from the list")
   if (person.joinDate && v.start < isoDay(person.joinDate)) throw new UserError(`${nameOf(person)} joined on ${(await getDisplay()).day(isoDay(person.joinDate))}. The start date cannot be before that.`)
-  let ended: { name: string; on: string } | null = null
+  // A change starts from how things were before this allocation: what it cut is given back, then cut again below
+  if (id) await undoCuts(tx, actor, id)
+  let ended: { name: string; on: string; again: string | null } | null = null
+  let before: Saved[] = []
+  const show = await getDisplay()
   if (!v.draft) {
     const others = await tx.allocation.findMany({ where: { orgId, employeeId: v.employeeId, draft: false, ...(id ? { id: { not: id } } : {}) }, orderBy: { startDate: "asc" } })
-    const show = await getDisplay()
     const later = others.find((o) => isoDay(o.startDate) >= v.start && (!v.end || isoDay(o.startDate) <= v.end))
     if (later) throw new UserError(`${nameOf(person)} already has an allocation from ${show.day(isoDay(later.startDate))}. Change that one, or start this one after it.`)
-    const before = others.filter((o) => isoDay(o.startDate) < v.start && (!o.endDate || isoDay(o.endDate) >= v.start))
-    for (const o of before) {
-      const on = plusDays(v.start, -1)
-      await tx.allocation.update({ where: { id: o.id }, data: { endDate: new Date(on), changedById: actor.userId } })
-      ended = { name: nameOf(person), on: show.day(on) }
-    }
+    before = others.filter((o) => isoDay(o.startDate) < v.start && (!o.endDate || isoDay(o.endDate) >= v.start))
   }
   const data = {
     status: v.status, serviceRegion: v.region, serviceLine: v.line, location: v.place || null,
@@ -227,6 +258,23 @@ async function place(tx: Tx, actor: Actor, v: AllocationInput, id: string | null
   const saved = id
     ? await tx.allocation.update({ where: { id }, data: { ...data, changedById: actor.userId } })
     : await tx.allocation.create({ data: { ...data, orgId, employeeId: v.employeeId, createdById: actor.userId } })
+  for (const o of before) {
+    const on = plusDays(v.start, -1)
+    const oldEnd = o.endDate ? isoDay(o.endDate) : null
+    await tx.allocation.update({ where: { id: o.id }, data: { endDate: new Date(on), cutById: saved.id, endBeforeCut: o.endDate, changedById: actor.userId } })
+    // The new one lies inside it: the rest of it goes on after the new one ends
+    let again: string | null = null
+    if (v.end && (!oldEnd || oldEnd > v.end)) {
+      again = plusDays(v.end, 1)
+      await tx.allocation.create({
+        data: {
+          orgId, employeeId: o.employeeId, status: o.status, serviceRegion: o.serviceRegion, serviceLine: o.serviceLine, location: o.location,
+          startDate: new Date(again), endDate: o.endDate, splitById: saved.id, createdById: actor.userId,
+        },
+      })
+    }
+    ended = { name: nameOf(person), on: show.day(on), again: again && show.day(again) }
+  }
   await audit(tx, actor, { action: AUDIT_ACTIONS.allocationSaved, entity: "allocation", entityId: saved.id, after: { employee: v.employeeId, ...v } })
   return { id: saved.id, ended }
 }
@@ -248,6 +296,7 @@ export async function saveAllocation(actor: Actor, v: AllocationInput, id?: stri
     }).catch((e) => console.error("[allocations] the person was not told", e))
   }
   if (v.draft) return "Draft saved. It is not counted until you save it as an allocation."
+  if (ended?.again) return `Allocation saved. The one before now ends on ${ended.on} and goes on again from ${ended.again}, so they do not overlap.`
   return ended ? `Allocation saved. The one before now ends on ${ended.on}, so they do not overlap.` : "Allocation saved"
 }
 
@@ -256,6 +305,9 @@ export async function removeAllocation(actor: Actor, id: string) {
   await unscopedPrisma.$transaction(async (tx) => {
     const a = await tx.allocation.findFirst({ where: { id, orgId: actor.orgId } })
     if (!a || !mayEdit(may, a.employeeId)) throw new UserError("This allocation was already removed")
+    // One change at a time per person, then give back what this allocation cut short
+    await tx.$queryRaw`SELECT "id" FROM "employees" WHERE "id" = ${a.employeeId} AND "orgId" = ${actor.orgId} FOR UPDATE`
+    await undoCuts(tx, actor, id)
     await tx.allocation.delete({ where: { id } })
     await audit(tx, actor, { action: AUDIT_ACTIONS.allocationRemoved, entity: "allocation", entityId: id, before: { employee: a.employeeId, line: a.serviceLine, start: isoDay(a.startDate) } })
   })

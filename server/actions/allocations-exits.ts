@@ -57,7 +57,8 @@ export async function removeExitInterview(orgSlug: string, interviewId: string):
   })
 }
 
-const rows = z.array(z.record(z.string().max(40), z.string().max(MAX_ANSWER))).min(1, "The file has no rows").max(1000, "Import up to 1000 rows at a time")
+// Long column headers (Zoho exports have whole questions as headers) are allowed; columns the import does not use are ignored.
+const rows = z.array(z.record(z.string().max(500), z.string().max(MAX_ANSWER))).min(1, "The file has no rows").max(1000, "Import up to 1000 rows at a time")
 const said = (r: ImportResult, what: string) =>
   `${r.added} ${what}${r.added === 1 ? "" : "s"} imported${r.errors.length ? `, ${r.errors.length} row${r.errors.length === 1 ? "" : "s"} skipped` : ""}`
 

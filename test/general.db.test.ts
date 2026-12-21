@@ -69,6 +69,7 @@ describe.skipIf(!enabled)("General: allocation logs and exit interviews", () => 
   beforeEach(async () => {
     const orgId = { in: [people.hr.orgId, people.stranger.orgId] }
     for (const t of [db.notification, db.allocation, db.exitInterview, db.clearanceStep, db.clearance] as unknown as { deleteMany: (a: unknown) => Promise<unknown> }[]) await t.deleteMany({ where: { orgId } })
+    await db.employee.updateMany({ where: { orgId }, data: { status: "ACTIVE", joinDate: null } })
   })
   afterAll(async () => {
     for (const orgId of new Set(Object.values(people).map((p) => p.orgId))) await db.organization.delete({ where: { id: orgId } }).catch(() => {})
@@ -121,6 +122,42 @@ describe.skipIf(!enabled)("General: allocation logs and exit interviews", () => 
       expect((await (await act()).removeAllocationLog(as("boss").orgSlug, id)).ok).toBe(true)
     })
 
+    it("splits a longer allocation around a short one inside it, and puts it back when that one is removed", async () => {
+      await allocate("hr", "asha", "2026-01-01", { line: "Operations", end: "2026-06-30" })
+      expect((await allocate("hr", "asha", "2026-02-01", { status: "part_time", line: "Support", end: "2026-02-14" })).message).toMatch(/goes on again from/)
+      expect(await spans("asha")).toEqual([["2026-01-01", "2026-01-31", "Operations"], ["2026-02-01", "2026-02-14", "Support"], ["2026-02-15", "2026-06-30", "Operations"]])
+      const short = (await db.allocation.findFirstOrThrow({ where: { employeeId: people.asha.employeeId, serviceLine: "Support" } })).id
+      // Moved: the old split is undone and made again around the new dates
+      expect((await allocate("hr", "asha", "2026-03-01", { status: "part_time", line: "Support", end: "2026-03-10" }, short)).ok).toBe(true)
+      expect(await spans("asha")).toEqual([["2026-01-01", "2026-02-28", "Operations"], ["2026-03-01", "2026-03-10", "Support"], ["2026-03-11", "2026-06-30", "Operations"]])
+      expect((await (await act()).removeAllocationLog(as("hr").orgSlug, short)).ok).toBe(true)
+      expect(await spans("asha")).toEqual([["2026-01-01", "2026-06-30", "Operations"]])
+    })
+
+    it("gives the allocation before its end date back when the one that ended it is removed", async () => {
+      await allocate("hr", "asha", "2026-01-01")
+      await allocate("hr", "asha", "2026-04-01", { line: "Operations" })
+      const later = (await db.allocation.findFirstOrThrow({ where: { employeeId: people.asha.employeeId, serviceLine: "Operations" } })).id
+      expect((await (await act()).removeAllocationLog(as("hr").orgSlug, later)).ok).toBe(true)
+      expect(await spans("asha")).toEqual([["2026-01-01", null, "Digital Transformation"]])
+      // Never into an allocation that starts later
+      await allocate("hr", "ravi", "2026-01-01", { end: "2026-12-31" })
+      await allocate("hr", "ravi", "2026-03-01", { line: "Support", end: "2026-03-31" })
+      const rest = await db.allocation.findFirstOrThrow({ where: { employeeId: people.ravi.employeeId, startDate: new Date("2026-04-01") } })
+      await allocate("hr", "ravi", "2026-04-01", { line: "Changed", end: "2026-12-31" }, rest.id) // the rest was changed since
+      const support = (await db.allocation.findFirstOrThrow({ where: { employeeId: people.ravi.employeeId, serviceLine: "Support" } })).id
+      expect((await (await act()).removeAllocationLog(as("hr").orgSlug, support)).ok).toBe(true)
+      expect(await spans("ravi")).toEqual([["2026-01-01", "2026-03-31", "Digital Transformation"], ["2026-04-01", "2026-12-31", "Changed"]])
+    })
+
+    it("imports a file with long column headers", async () => {
+      const long = "pleasetellusanythingelseaboutthisallocationthatwedidnotaskabove"
+      const r = await (await act()).importGeneral(as("hr").orgSlug, "allocations", [
+        { employeeid: `ravi-${stamp}`, status: "Bench", serviceregion: "UK", serviceline: "Operations", startdate: "2026-01-01", [long]: "Anything" },
+      ])
+      expect(r).toMatchObject({ ok: true, message: "1 allocation imported" })
+    })
+
     it("imports a file in order of start date and reports the wrong rows", async () => {
       const code = (k: string) => `${k}-${stamp}`
       const r = await (await act()).importGeneral(as("hr").orgSlug, "allocations", [
@@ -158,6 +195,7 @@ describe.skipIf(!enabled)("General: allocation logs and exit interviews", () => 
     })
 
     it("starts the clearance when it is submitted, and not for a draft", async () => {
+      await db.employee.update({ where: { id: people.asha.employeeId }, data: { status: "NOTICE_PERIOD" } })
       expect((await interview("asha", "asha", { draft: true })).message).toMatch(/Draft saved/)
       expect(await db.clearance.count({ where: { employeeId: people.asha.employeeId } })).toBe(0)
       expect((await exits("boss")).total).toBe(0) // a draft is not shown to the manager
@@ -187,6 +225,56 @@ describe.skipIf(!enabled)("General: allocation logs and exit interviews", () => 
       expect((await exits("hr")).rows[0].clearance).toBe("none")
       expect((await interview("hr", "ravi")).message).toMatch(/already has an exit interview/)
       expect((await exits("asha")).choices.map((c) => c.name)).toEqual(["asha Test"])
+    })
+
+    it("lets a person submit their own only while serving notice, and never back to a draft", async () => {
+      expect((await interview("asha", "asha")).message).toMatch(/once you are serving your notice period/)
+      expect(await db.exitInterview.count({ where: { employeeId: people.asha.employeeId } })).toBe(0)
+      expect((await interview("asha", "asha", { draft: true })).ok).toBe(true)
+      expect(await db.clearance.count({ where: { employeeId: people.asha.employeeId } })).toBe(0)
+      // HR submits it for anyone; then it cannot become a draft again
+      expect((await interview("hr", "ravi")).message).toMatch(/has started/)
+      const saved = await db.exitInterview.findFirstOrThrow({ where: { employeeId: people.ravi.employeeId } })
+      expect((await interview("hr", "ravi", { draft: true, version: saved.updatedAt.toISOString() }, saved.id)).message).toMatch(/cannot go back to being a draft/)
+      expect((await db.exitInterview.findUniqueOrThrow({ where: { id: saved.id } })).draft).toBe(false)
+    })
+
+    it("lets the person write their own when HR only saved a draft", async () => {
+      await db.employee.update({ where: { id: people.asha.employeeId }, data: { status: "NOTICE_PERIOD" } })
+      expect((await interview("hr", "asha", { liked: "HR notes", draft: true })).ok).toBe(true)
+      expect((await exits("asha")).total).toBe(0) // HR's draft is not shown to her
+      expect((await interview("asha", "asha", { liked: "My own words" })).message).toMatch(/has started/)
+      const all = await db.exitInterview.findMany({ where: { employeeId: people.asha.employeeId } })
+      expect(all.map((x) => [x.likedMost, x.draft, x.createdById])).toEqual([["My own words", false, people.asha.userId]])
+    })
+
+    it("starts nothing when a submitted or imported interview is changed, and moves the relieving date with the separation date", async () => {
+      const r = await (await act()).importGeneral(as("hr").orgSlug, "exits", [{ employeeid: `ravi-${stamp}`, separationdate: soon, reasonforleaving: "Relocation" }])
+      expect(r.ok).toBe(true)
+      const imported = await db.exitInterview.findFirstOrThrow({ where: { employeeId: people.ravi.employeeId } })
+      expect((await interview("hr", "ravi", { liked: "Mentors", version: imported.updatedAt.toISOString() }, imported.id)).message).toBe("Exit interview saved")
+      expect(await db.clearance.count({ where: { employeeId: people.ravi.employeeId } })).toBe(0)
+      expect(await db.notification.count({ where: { title: "Exit interview: ravi Test" } })).toBe(0)
+
+      expect((await interview("hr", "asha")).message).toMatch(/has started/)
+      const saved = await db.exitInterview.findFirstOrThrow({ where: { employeeId: people.asha.employeeId } })
+      const later = iso(Date.now() + 40 * DAY)
+      expect((await interview("hr", "asha", { separation: later, version: saved.updatedAt.toISOString() }, saved.id)).message).toMatch(/relieving date in the clearance is now/)
+      expect((await db.clearance.findFirstOrThrow({ where: { employeeId: people.asha.employeeId } })).relievingDate.toISOString().slice(0, 10)).toBe(later)
+      expect(await db.clearance.count({ where: { employeeId: people.asha.employeeId } })).toBe(1)
+    })
+
+    it("does not count or link an interview from an earlier stay of a rehired person", async () => {
+      await (await act()).importGeneral(as("hr").orgSlug, "exits", [{ employeeid: `ravi-${stamp}`, separationdate: "2023-03-31", reasonforleaving: "Relocation" }])
+      // Ravi came back in 2024 and is serving notice again; his clearance of this stay is running
+      await db.employee.update({ where: { id: people.ravi.employeeId }, data: { joinDate: new Date("2024-06-01"), status: "NOTICE_PERIOD" } })
+      as("hr")
+      expect((await (await import("@/server/actions/clearance")).startExit(people.hr.orgSlug, people.ravi.employeeId, soon)).ok).toBe(true)
+      const page = await exits("hr")
+      expect(page.rows.map((x) => [x.person.name, x.clearance])).toEqual([["ravi Test", "none"]])
+      expect(page.figures.pending).toBe(1) // the old interview is not this stay's
+      expect((await interview("hr", "ravi")).message).toMatch(/was already running, so it was linked/)
+      expect((await exits("hr")).figures.pending).toBe(0)
     })
 
     it("links a clearance that was already running, and imports past interviews without starting one", async () => {

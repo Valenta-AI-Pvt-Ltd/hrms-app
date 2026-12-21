@@ -12,7 +12,7 @@ import { loadCredits } from "@/lib/load-credits"
 import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
-import { canAct, loadRouting, needsNoApproval } from "@/server/approvals"
+import { canAct, loadRouting, approvedOnSend } from "@/server/approvals"
 import { covered, leaveApprovals, person, toPerson, type Person } from "@/server/leave-team"
 import { me } from "@/server/run"
 
@@ -181,7 +181,7 @@ export async function askCompOff(actor: Actor, c: { workedOn: Date; days: number
     if (await tx.leaveCredit.count({ where: { orgId, employeeId, kind: "COMP_OFF", startsOn: c.workedOn, status: { in: ["PENDING", "APPROVED"] } } })) throw new UserError("You already asked for comp off for this day")
     const validUntil = new Date(c.workedOn.getTime() + COMP_OFF_VALID_DAYS * DAY_MS)
     // A Super Admin with no reporting manager has no approver: approved as it is sent, like decideCompOff
-    const atOnce = needsNoApproval(await loadRouting(tx, orgId), employeeId) && validUntil >= today
+    const atOnce = (await approvedOnSend(tx, orgId, employeeId)) && validUntil >= today
     const created = await tx.leaveCredit.create({
       data: {
         orgId, employeeId, kind: "COMP_OFF", days: c.days, startsOn: c.workedOn, validUntil, reason: c.reason,
