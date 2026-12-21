@@ -1,21 +1,20 @@
 import { NextResponse } from "next/server"
 import { toCsv } from "@/lib/csv"
-import { csvResponse, MAX_EXPORT_ROWS, recordExport, startExport } from "@/lib/export"
-import { readOnboardingFilters } from "@/lib/onboarding"
-import { isHr } from "@/server/it-assets"
-import { ONBOARDING_HEAD, onboardingExport } from "@/server/onboarding"
+import { csvResponse, recordExport, startExport } from "@/lib/export"
+import { isHr, joinersExport } from "@/server/joiners"
 
 export const runtime = "nodejs"
 
-/** The onboarding checklists as a CSV file: the same people, filters and order as the page. */
+/** The onboarding candidates as a CSV file: the same rows as the page. */
 export async function GET(req: Request) {
   const started = await startExport(req)
   if ("response" in started) return started.response
-  const { actor, url } = started
+  const { actor } = started
+  if (!isHr(actor)) return new NextResponse("Not found", { status: 404 })
   try {
-    const rows = (await onboardingExport(actor, readOnboardingFilters(Object.fromEntries(url.searchParams), isHr(actor)))).slice(0, MAX_EXPORT_ROWS)
-    await recordExport(actor, "onboarding", rows.length)
-    return csvResponse(toCsv(ONBOARDING_HEAD, rows), "onboarding")
+    const { head, rows } = await joinersExport(actor)
+    await recordExport(actor, "onboarding-candidates", rows.length)
+    return csvResponse(toCsv(head, rows), "onboarding-candidates")
   } catch (e) {
     console.error("[export] onboarding", e)
     return new NextResponse("Could not create the export. Try again.", { status: 500 })
