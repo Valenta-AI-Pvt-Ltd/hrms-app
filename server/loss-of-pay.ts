@@ -98,8 +98,9 @@ async function compute(actor: Actor, month: string | undefined, only?: string) {
     const days = Array.from({ length }, (_, i) => {
       const date = new Date(m.from.getTime() + i * DAY_MS)
       const bits = mine.filter((l) => l.fromDate <= date && l.toDate >= date).flatMap((l) => leaveOnDay(ctx, l, date, shares.get(l.id)))
-      const row = attendanceDay({ date, today, off: dayOff(ctx, date), optional: ctx.optional.get(isoDay(date)), record: record.get(`${p.id}|${date.getTime()}`), leaves: bits, joined: p.joinDate, left: p.exitDate })
-      return { row, lop: lopOfDay(row, bits, tracked.has(p.id)) }
+      const off = dayOff(ctx, date)
+      const row = attendanceDay({ date, today, off, optional: ctx.optional.get(isoDay(date)), record: record.get(`${p.id}|${date.getTime()}`), leaves: bits, joined: p.joinDate, left: p.exitDate })
+      return { row, lop: lopOfDay(row, bits, tracked.has(p.id), !!off, date.getTime() < today.getTime()) }
     })
     const adjusted = adjustments.filter((a) => a.employeeId === p.id).reduce((a, x) => a + x.days, 0)
     const line: LopLine = {
@@ -161,7 +162,20 @@ export async function addLopAdjustment(actor: Actor, v: { employeeId: string; mo
 
 export async function removeLopAdjustment(actor: Actor, id: string): Promise<string> {
   if (!isHr(actor)) throw new UserError("Only HR can change loss of pay")
-  const gone = await unscopedPrisma.lopAdjustment.deleteMany({ where: { id, orgId: actor.orgId } })
-  if (!gone.count) throw new UserError("This change was already removed")
+  const adj = await unscopedPrisma.lopAdjustment.findFirst({
+    where: { id, orgId: actor.orgId },
+    select: { id: true, employeeId: true, month: true, days: true },
+  })
+  if (!adj) throw new UserError("This change was already removed")
+  await unscopedPrisma.lopAdjustment.delete({ where: { id: adj.id } })
+  const monthText = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(adj.month)
+  const monthIso = `${adj.month.getUTCFullYear()}-${String(adj.month.getUTCMonth() + 1).padStart(2, "0")}`
+  // The employee was told when the change was made, so tell them it was taken back too
+  await notifyEmployee({
+    orgId: actor.orgId, employeeId: adj.employeeId, type: "leave",
+    link: `/${actor.orgSlug}/leave/loss-of-pay?month=${monthIso}`,
+    title: `A loss of pay change was removed for ${monthText}`,
+    body: adj.days > 0 ? `${dayCount(adj.days)} that had been added was removed.` : `${dayCount(-adj.days)} that had been given back was removed.`,
+  })
   return "Change removed"
 }

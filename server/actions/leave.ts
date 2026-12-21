@@ -8,7 +8,7 @@ import { UserError } from "@/lib/employee-edit"
 import { daysFor } from "@/lib/load-credits"
 import { dayCount, lopFor } from "@/lib/loss-of-pay"
 import { withRetry } from "@/lib/retry"
-import { lockPerson, notAtHome, settleBalance } from "@/server/leave-settle"
+import { lockPerson, notAtHome, rebalanceLop, settleBalance } from "@/server/leave-settle"
 import { tellApprover } from "@/server/tell-approver"
 import { ensureBalances, syncCredits } from "@/lib/leave-balances"
 import { employeeContext } from "@/lib/holidays"
@@ -165,10 +165,12 @@ export async function applyLeave(data: LeaveAsk): Promise<LeaveResult & { id?: s
             ...(atOnce ? { status: "AUTO_APPROVED" as const, approvedAt: new Date() } : { status: "PENDING" as const }),
           },
         })
-        await tx.leaveBalance.update({
-          where: { id: balance.id },
-          data: atOnce ? { used: { increment: days - lopDays } } : { pending: { increment: days - lopDays } },
-        })
+        // Unpaid leave has no balance to run down, so only paid leave touches it
+        if (leaveType.isPaid)
+          await tx.leaveBalance.update({
+            where: { id: balance.id },
+            data: atOnce ? { used: { increment: days - lopDays } } : { pending: { increment: days - lopDays } },
+          })
         await syncCredits(tx, actor.orgId, [employeeId])
         // The draft was for this request
         await tx.leaveDraft.deleteMany({ where: { employeeId } })
@@ -211,6 +213,7 @@ export async function approveLeave(data: { requestId: string; orgId?: string; or
       if (res.count === 0) throw new UserError("Request not found or already handled")
 
       await settleBalance(tx, req, true)
+      await rebalanceLop(tx, req)
       out.employeeId = req.employeeId
       out.days = req.days
       out.from = req.fromDate
@@ -262,6 +265,7 @@ export async function rejectLeave(data: { requestId: string; reason: string; org
       if (res.count === 0) throw new UserError("Request not found or already handled")
 
       await settleBalance(tx, req, false)
+      await rebalanceLop(tx, req)
       out.employeeId = req.employeeId
       out.days = req.days
       out.from = req.fromDate
@@ -305,6 +309,7 @@ export async function cancelLeave(data: { requestId: string; orgId?: string; org
       if (res.count === 0) throw new UserError("Only pending requests can be cancelled")
 
       await settleBalance(tx, req, false)
+      await rebalanceLop(tx, req)
     }))
 
     revalidatePath("/" + actor.orgSlug + "/leave", "layout") // the counts in the menu too

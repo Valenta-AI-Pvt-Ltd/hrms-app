@@ -14,7 +14,11 @@ export async function GET(req: Request) {
   try {
     const r = await lopReport(actor, { month: url.searchParams.get("month") ?? undefined })
     const dept = url.searchParams.get("department")
-    const rows = r.lines.filter((l) => !dept || l.department === dept).slice(0, MAX_EXPORT_ROWS).map(lopCsvRow)
+    const find = (url.searchParams.get("q") ?? "").trim().toLowerCase()
+    const rows = r.lines
+      .filter((l) => (!dept || l.department === dept) && (!find || [l.name, l.code ?? "", l.manager ?? ""].some((v) => v.toLowerCase().includes(find))))
+      .slice(0, MAX_EXPORT_ROWS)
+      .map(lopCsvRow)
     await recordExport(actor, "loss-of-pay", rows.length)
     return csvResponse(toCsv(LOP_HEAD, rows), `loss-of-pay-${r.month}`)
   } catch (e) {

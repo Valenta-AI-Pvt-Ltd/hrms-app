@@ -99,12 +99,35 @@ describe.skipIf(!enabled)("Loss of pay", () => {
 
   it("has no limit for unpaid leave, and the approver is not warned about the balance", async () => {
     expect(await apply("emp", "lop", 7, 9)).toMatchObject({ ok: true, days: 3, lopDays: 0 })
+    // Unpaid leave takes nothing from its balance, even though it has one
+    expect(await balance("emp", "lop")).toMatchObject({ pending: 0, used: 0 })
     expect(await apply("emp", "annual", 0, 3)).toMatchObject({ ok: true, lopDays: 2 })
     const { waitingRequests } = await import("@/server/leave-team")
     const rows = await waitingRequests(people.mgr, new Date())
     expect(rows).toHaveLength(2)
     for (const r of rows) expect(r.note ?? "").not.toMatch(/Not enough balance/)
     expect(rows.map((r) => r.days).sort()).toEqual(["3 days", "4 days, 2 days loss of pay"])
+  })
+
+  it("recomputes loss of pay on the other requests when one is rejected, then approved", async () => {
+    const { approveLeave, rejectLeave } = await import("@/server/actions/leave")
+    // The annual balance is 2 days and it allows loss of pay
+    const a = await apply("emp", "annual", 0, 1) // 2 days, uses the whole balance
+    expect(a).toMatchObject({ ok: true, days: 2, lopDays: 0 })
+    const b = await apply("emp", "annual", 7, 8) // 2 more days, all beyond the balance
+    expect(b).toMatchObject({ ok: true, days: 2, lopDays: 2 })
+    expect(await balance("emp", "annual")).toMatchObject({ pending: 2, used: 0 })
+
+    // Rejecting A frees the balance it held, so B is no longer loss of pay
+    as("mgr")
+    expect(await rejectLeave({ orgSlug: org.slug, requestId: a.id!, reason: "Not now" })).toMatchObject({ ok: true })
+    expect((await db.leaveRequest.findFirstOrThrow({ where: { id: b.id! } })).lopDays).toBe(0)
+    expect(await balance("emp", "annual")).toMatchObject({ pending: 2, used: 0 })
+
+    // Approving B now takes the 2 days from the balance, with nothing lost
+    expect(await approveLeave({ orgSlug: org.slug, requestId: b.id! })).toMatchObject({ ok: true })
+    expect(await balance("emp", "annual")).toMatchObject({ pending: 0, used: 2 })
+    expect((await db.leaveRequest.findFirstOrThrow({ where: { id: b.id! } })).lopDays).toBe(0)
   })
 
   it("adds up the month for payroll, and shows each person only what they may see", async () => {

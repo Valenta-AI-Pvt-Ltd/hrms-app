@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils"
 import { adjustLop, lopDetail, undoLopAdjustment } from "@/server/actions/loss-of-pay"
 import type { LopDayRow, LopReport } from "@/server/loss-of-pay"
 
-type Props = { orgSlug: string; report: LopReport; department: string; q: string }
+type Props = { orgSlug: string; report: LopReport; department: string; q: string; canExport: boolean }
 
 const th = "border-b border-line bg-page/60 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted"
 const td = "border-b border-line px-4 py-3 align-top"
@@ -28,7 +28,7 @@ const WHO = {
  * Loss of pay for one month, for payroll: unpaid leave, leave beyond the balance, absence and days
  * without a check-out. HR can add days or give days back. Export gives the same figures as a CSV file.
  */
-export function LossOfPay({ orgSlug, report, department, q }: Props) {
+export function LossOfPay({ orgSlug, report, department, q, canExport }: Props) {
   const [dept, setDept] = useState(department)
   const [text, setText] = useState(q)
   const [open, setOpen] = useState<LopLine | null>(null)
@@ -39,7 +39,7 @@ export function LossOfPay({ orgSlug, report, department, q }: Props) {
   )
   const total = lines.reduce((a, l) => a + l.lop, 0)
   const withLop = lines.filter((l) => l.lop > 0).length
-  const exportHref = `/api/export/loss-of-pay?${new URLSearchParams({ month: report.month, ...(dept ? { department: dept } : {}) })}`
+  const exportHref = `/api/export/loss-of-pay?${new URLSearchParams({ orgSlug, month: report.month, ...(dept ? { department: dept } : {}), ...(find ? { q: text.trim() } : {}) })}`
   const current = report.todayIso.slice(0, 7) === report.month
 
   return (
@@ -76,9 +76,11 @@ export function LossOfPay({ orgSlug, report, department, q }: Props) {
               )}
             </>
           )}
-          <a href={exportHref} className="inline-flex h-9 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-ink hover:bg-page">
-            <Download className="h-4 w-4" aria-hidden /> Export
-          </a>
+          {canExport && (
+            <a href={exportHref} className="inline-flex h-9 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-ink hover:bg-page">
+              <Download className="h-4 w-4" aria-hidden /> Export
+            </a>
+          )}
         </div>
       </div>
 
@@ -119,7 +121,9 @@ export function LossOfPay({ orgSlug, report, department, q }: Props) {
                   <tr key={l.employeeId} className="hover:bg-page/40">
                     <td className={td}>
                       <p className="font-semibold">{l.name}</p>
-                      <p className="text-xs text-muted">#{l.code}{l.manager ? ` · reports to ${l.manager}` : ""}</p>
+                      {(l.code || l.manager) && (
+                        <p className="text-xs text-muted">{[l.code ? `#${l.code}` : null, l.manager ? `reports to ${l.manager}` : null].filter(Boolean).join(" · ")}</p>
+                      )}
                       {!l.tracked && <p className="mt-0.5 text-xs text-muted">Does not check in, so absence is not counted</p>}
                     </td>
                     <td className={td}>{l.department ?? "–"}</td>

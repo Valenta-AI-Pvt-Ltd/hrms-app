@@ -49,7 +49,11 @@ export function leaveOnDay(
   return [{ name, isPaid: true, half: true }, { ...lop, half: true }]
 }
 
-/** How many of the asked days the balance cannot pay for. Unpaid leave types have no balance to run out of. */
+/**
+ * How many of the asked days the balance cannot pay for. Only paid types that allow it have any.
+ * Unpaid leave is every day loss of pay, but it is read from the type being unpaid, not from this
+ * number, and it takes nothing from a balance, so it stays 0 here.
+ */
 export function lopFor(t: { isPaid: boolean; lopWhenShort: boolean }, days: number, left: number): number {
   if (!t.isPaid || !t.lopWhenShort || days <= left) return 0
   return Math.min(days, days - Math.max(0, left))
@@ -65,9 +69,11 @@ export type LopDay = { unpaidLeave: number; overBalance: number; absent: number;
  * count only for leave that is already approved; absence counts only for days that have passed.
  * `tracked` is false for people who do not check in at all: their absence is not loss of pay.
  */
-export function lopOfDay(row: AttendanceRow, bits: LeaveBit[], tracked: boolean): LopDay {
+export function lopOfDay(row: AttendanceRow, bits: LeaveBit[], tracked: boolean, off: boolean, passed: boolean): LopDay {
   const out: LopDay = { unpaidLeave: 0, overBalance: 0, absent: 0, noCheckout: 0 }
-  if (["holiday", "weekend", "outside"].includes(row.state)) return out
+  // A day off is never loss of pay, even if someone checked in on it: a stray check-in makes the day
+  // read as "no check-out", so the state alone cannot tell a day off from a working day.
+  if (off || row.state === "outside") return out
   const full = bits.find((b) => !b.half)
   for (const b of full ? [full] : bits.slice(0, 2)) {
     if (b.isPaid) continue
@@ -76,10 +82,14 @@ export function lopOfDay(row: AttendanceRow, bits: LeaveBit[], tracked: boolean)
     else out.unpaidLeave += size
   }
   if (!tracked) return out
-  const leave = full ? 1 : Math.min(1, bits.slice(0, 2).length * 0.5)
-  if (row.state === "absent") out.absent = 1
-  else if (row.state === "half_leave" && row.payable !== null) out.absent = Math.max(0, 1 - leave)
-  else if (row.state === "no_checkout") out.noCheckout = row.half ? 0.5 : 1
+  // A full day of leave already accounts for the whole day, so a missing check-out or the "other
+  // half" of the day is not charged on top of it. Absence counts only for days that have passed.
+  if (!full) {
+    const leave = Math.min(1, bits.slice(0, 2).length * 0.5)
+    if (row.state === "absent") out.absent = 1
+    else if (row.state === "half_leave" && passed) out.absent = Math.max(0, 1 - leave)
+    else if (row.state === "no_checkout") out.noCheckout = row.half ? 0.5 : 1
+  }
   return out
 }
 
