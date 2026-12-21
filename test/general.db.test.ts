@@ -76,9 +76,11 @@ describe.skipIf(!enabled)("General: allocation logs and exit interviews", () => 
   })
 
   describe("allocation logs", () => {
-    it("takes a new service region and offers it afterwards, but no comma", async () => {
-      expect(await allocate("hr", "ravi", "2025-01-01", { region: "Singapore" })).toMatchObject({ ok: true })
-      expect((await allocations("hr")).lists.regions).toContain("Singapore")
+    it("takes a new service region and location and offers them afterwards, but no comma in a region", async () => {
+      expect(await allocate("hr", "ravi", "2025-01-01", { region: "Singapore", place: "Client site" })).toMatchObject({ ok: true })
+      const lists = (await allocations("hr")).lists
+      expect(lists.regions).toContain("Singapore")
+      expect(lists.places).toContain("Client site")
       expect((await allocate("hr", "ravi", "2025-06-01", { region: "A, B" })).ok).toBe(false)
       const r = await (await act()).importGeneral(people.hr.orgSlug, "allocations", [
         { employeeid: `ravi-${stamp}`, status: "Bench", serviceregion: "singapore", serviceline: "Operations", startdate: "2025-09-01" },

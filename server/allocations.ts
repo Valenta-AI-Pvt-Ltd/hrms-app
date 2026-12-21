@@ -114,7 +114,7 @@ export async function allocationsPage(actor: Actor, f: AllocationFilters) {
   // Without column filters, the people in view who have no allocation now are on the bench too
   const free = looking ? 0 : [...people.values()].filter((p) => p.active && !current.has(p.id)).length
 
-  const [team, profileLines, savedLines, regions] = await Promise.all([
+  const [team, profileLines, savedLines, regions, savedPlaces] = await Promise.all([
     unscopedPrisma.employee.findMany({
       where: { orgId, status: { not: "SEPARATED" }, ...(may.all ? {} : { id: { in: [...may.ids] } }) },
       select: {
@@ -128,11 +128,13 @@ export async function allocationsPage(actor: Actor, f: AllocationFilters) {
     unscopedPrisma.employee.findMany({ where: { orgId, serviceLine: { not: null } }, select: { serviceLine: true }, distinct: ["serviceLine"] }),
     unscopedPrisma.allocation.findMany({ where: { orgId }, select: { serviceLine: true }, distinct: ["serviceLine"] }),
     knownRegions(orgId),
+    unscopedPrisma.allocation.findMany({ where: { orgId, location: { not: null } }, select: { location: true }, distinct: ["location"] }),
   ])
   const show = await getDisplay()
   const lines = [...new Set([...SERVICE_LINES, ...profileLines.map((e) => e.serviceLine!.trim()), ...savedLines.map((a) => a.serviceLine)].filter(Boolean))].sort((a, b) => a.localeCompare(b))
   return {
-    lists: { ...lists, lines, regions },
+    // Offices from the profiles, and any location typed on an allocation
+    lists: { ...lists, lines, regions, places: [...new Set([...lists.locations, ...savedPlaces.map((a) => a.location!.trim())].filter(Boolean))].sort((a, b) => a.localeCompare(b)) },
     rows: rows.slice((page - 1) * f.size, page * f.size),
     total: rows.length,
     page,

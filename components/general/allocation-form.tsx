@@ -43,7 +43,7 @@ export function AllocationForm({ orgSlug, choices, lines, regions, places, editi
   // After "Submit & add another" the region and line boxes go back to their lists
   const [round, setRound] = useState(0)
   const send = (draft: boolean, again: boolean) =>
-    run(() => saveAllocationLog(orgSlug, { ...f, region: inList(regions, f.region), line: inList(lines, f.line), draft }, editing?.id), () => {
+    run(() => saveAllocationLog(orgSlug, { ...f, region: inList(regions, f.region), line: inList(lines, f.line), place: inList(places, f.place), draft }, editing?.id), () => {
       if (again) {
         setF(empty(choices.find((c) => c.id !== f.employeeId)))
         setRound((n) => n + 1)
@@ -89,7 +89,7 @@ export function AllocationForm({ orgSlug, choices, lines, regions, places, editi
           </fieldset>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={<>Service region <span className="text-red-600">*</span></>}>
-              <PickOrType key={`r${round}`} what="service region" choices={regions} max={MAX_REGION} value={f.region} onChange={(region) => put({ region })} />
+              <PickOrType key={`r${round}`} what="service region" noComma choices={regions} max={MAX_REGION} value={f.region} onChange={(region) => put({ region })} />
             </Field>
             <Field label={<>Service line <span className="text-red-600">*</span></>}>
               <PickOrType key={`l${round}`} what="service line" choices={lines} max={80} value={f.line} onChange={(line) => put({ line })} />
@@ -101,10 +101,7 @@ export function AllocationForm({ orgSlug, choices, lines, regions, places, editi
               <input type="date" min={f.start || undefined} value={f.end} onChange={(e) => put({ end: e.target.value })} className={fieldCls} />
             </Field>
             <Field label="Location">
-              <select value={f.place} onChange={(e) => put({ place: e.target.value })} className={fieldCls}>
-                <option value="">Select location</option>
-                {(f.place && !places.includes(f.place) ? [f.place, ...places] : places).map((l) => <option key={l} value={l}>{l}</option>)}
-              </select>
+              <PickOrType key={`p${round}`} what="location" optional choices={places} max={80} value={f.place} onChange={(place) => put({ place })} />
             </Field>
           </div>
           {person && !editing && (
@@ -137,18 +134,26 @@ const inList = (list: string[], v: string) => list.find((x) => x.toLowerCase() =
  * A list with "Other (type a new one)" at the end. Other turns it into a text box; once saved, the new
  * value is in the list for everyone. A value of an old allocation stays choosable when it left the list.
  */
-function PickOrType({ what, choices, max, value, onChange }: { what: string; choices: string[]; max: number; value: string; onChange: (v: string) => void }) {
+function PickOrType({ what, choices, max, value, onChange, optional = false, noComma = false }: {
+  what: string
+  choices: string[]
+  max: number
+  value: string
+  onChange: (v: string) => void
+  optional?: boolean // may stay empty
+  noComma?: boolean // the filter keeps several of these as a comma list
+}) {
   const [typing, setTyping] = useState(false)
   const shown = value && !choices.includes(value) ? [value, ...choices] : choices
   if (typing)
     return (
       <div className="flex gap-2">
-        <input required autoFocus maxLength={max} value={value} onChange={(e) => onChange(e.target.value.replace(/,/g, ""))} placeholder={`Type the new ${what}`} aria-label={`New ${what}`} className={fieldCls} />
+        <input required={!optional} autoFocus maxLength={max} value={value} onChange={(e) => onChange(noComma ? e.target.value.replace(/,/g, "") : e.target.value)} placeholder={`Type the new ${what}`} aria-label={`New ${what}`} className={fieldCls} />
         <button type="button" onClick={() => { setTyping(false); onChange("") }} className={cn(plainBtn, "shrink-0")}>Back to list</button>
       </div>
     )
   return (
-    <select required value={value} onChange={(e) => { if (e.target.value === OTHER) { setTyping(true); onChange("") } else onChange(e.target.value) }} className={fieldCls}>
+    <select required={!optional} value={value} onChange={(e) => { if (e.target.value === OTHER) { setTyping(true); onChange("") } else onChange(e.target.value) }} className={fieldCls}>
       <option value="">Select {what}</option>
       {shown.map((c) => <option key={c} value={c}>{c}</option>)}
       <option value={OTHER}>Other (type a new one)</option>

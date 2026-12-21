@@ -12,7 +12,7 @@ import type { AllocationPerson } from "@/server/allocations"
 import { AllocationForm } from "./allocation-form"
 import { ImportButton } from "./import-button"
 
-type Lists = PeopleLists & { lines: string[]; regions: string[] }
+type Lists = PeopleLists & { lines: string[]; regions: string[]; places: string[] }
 type Props = { orgSlug: string; filters: AllocationFilters; options: Showing[]; lists: Lists; mayExport: boolean; canAdd: boolean; canImport: boolean; choices: AllocationPerson[] }
 
 const TEMPLATE = "Employee ID,Status,Service Region,Service Line,Start Date,End Date,Location\n2004,Allocated - Full Time,AU,Digital Transformation,01-Jan-2027,,Bangalore\n"
@@ -42,7 +42,7 @@ export function AllocationControls({ orgSlug, filters, options, lists, mayExport
       {canAdd && (
         <>
           <button type="button" onClick={() => setAdding(true)} className={`${mainBtn} flex-1 whitespace-nowrap sm:flex-none`}>+ Add allocation</button>
-          {adding && <AllocationForm orgSlug={orgSlug} choices={choices} lines={lists.lines} regions={lists.regions} places={lists.locations} editing={null} onClose={() => setAdding(false)} />}
+          {adding && <AllocationForm orgSlug={orgSlug} choices={choices} lines={lists.lines} regions={lists.regions} places={lists.places} editing={null} onClose={() => setAdding(false)} />}
         </>
       )}
     </DeskBar>
@@ -81,7 +81,7 @@ function AllocationFilter({ filters, lists, onClose, onApply }: { filters: Alloc
       </div>
       <Chips label="Service region" options={same(lists.regions)} value={f.region} onChange={(v) => put({ region: v as AllocationFilters["region"] })} />
       <Choice label="Service line" every="All service lines" options={same(lists.lines)} value={f.line} onChange={(line) => put({ line })} />
-      <Choice label="Location of the allocation" every="All locations" options={same(lists.locations)} value={f.place} onChange={(place) => put({ place })} />
+      <Choice label="Location of the allocation" every="All locations" options={same(lists.places)} value={f.place} onChange={(place) => put({ place })} />
     </FilterForm>
   )
 }
