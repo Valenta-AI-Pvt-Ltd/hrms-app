@@ -10,6 +10,8 @@ import { saveAllocationLog } from "@/server/actions/allocations-exits"
 import type { AllocationPerson, AllocationRow } from "@/server/allocations"
 import { PersonCard } from "./person-card"
 
+const OTHER = "\u0000other"
+
 type Form = { employeeId: string; status: AllocationStatus; region: string; line: string; place: string; start: string; end: string }
 
 /** Adds an allocation, or changes one. The person of an allocation stays the same when it is changed. */
@@ -41,11 +43,16 @@ export function AllocationForm({ orgSlug, choices, lines, places, editing, onClo
   const person = choices.find((c) => c.id === f.employeeId)
   // A line on an old allocation stays choosable even when it is not in the list any more
   const lineChoices = f.line && !lines.includes(f.line) ? [f.line, ...lines] : lines
+  // "Other": type a service line that is not in the list. Once saved, it is in the list for everyone.
+  const [typing, setTyping] = useState(false)
 
+  // A typed line that is already in the list, in other capitals, uses the one in the list
+  const sameLine = (l: string) => lines.find((x) => x.toLowerCase() === l.trim().toLowerCase()) ?? l.trim()
   const send = (draft: boolean, again: boolean) =>
-    run(() => saveAllocationLog(orgSlug, { ...f, draft }, editing?.id), () => {
+    run(() => saveAllocationLog(orgSlug, { ...f, line: sameLine(f.line), draft }, editing?.id), () => {
       if (again) {
         setF(empty(choices.find((c) => c.id !== f.employeeId)))
+        setTyping(false)
       } else onClose()
     })
 
@@ -94,10 +101,18 @@ export function AllocationForm({ orgSlug, choices, lines, places, editing, onClo
               </select>
             </Field>
             <Field label={<>Service line <span className="text-red-600">*</span></>}>
-              <select required value={f.line} onChange={(e) => put({ line: e.target.value })} className={fieldCls}>
-                <option value="">Select service line</option>
-                {lineChoices.map((l) => <option key={l} value={l}>{l}</option>)}
-              </select>
+              {typing ? (
+                <div className="flex gap-2">
+                  <input required autoFocus maxLength={80} value={f.line} onChange={(e) => put({ line: e.target.value })} placeholder="Type the new service line" aria-label="New service line" className={fieldCls} />
+                  <button type="button" onClick={() => { setTyping(false); put({ line: "" }) }} className={cn(plainBtn, "shrink-0")}>Back to list</button>
+                </div>
+              ) : (
+                <select required value={f.line} onChange={(e) => { if (e.target.value === OTHER) { setTyping(true); put({ line: "" }) } else put({ line: e.target.value }) }} className={fieldCls}>
+                  <option value="">Select service line</option>
+                  {lineChoices.map((l) => <option key={l} value={l}>{l}</option>)}
+                  <option value={OTHER}>Other (type a new one)</option>
+                </select>
+              )}
             </Field>
             <Field label={<>Start date <span className="text-red-600">*</span></>}>
               <input type="date" required min={person?.joinDay ?? undefined} value={f.start} onChange={(e) => put({ start: e.target.value })} className={fieldCls} />
