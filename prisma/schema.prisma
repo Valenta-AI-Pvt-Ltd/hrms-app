@@ -1461,6 +1461,7 @@ model HelpDeskTicket {
   title        String
   description  String
   category     String
+  categoryId   String? // the Ask Us category it was raised under, when raised from a card
   status       TicketStatus   @default(OPEN)
   priority     TicketPriority @default(MEDIUM)
   createdById  String
@@ -1469,11 +1470,50 @@ model HelpDeskTicket {
   csat         Int?
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
-  assignedTo   User?          @relation("AssignedTickets", fields: [assignedToId], references: [id])
-  createdBy    User           @relation("CreatedTickets", fields: [createdById], references: [id])
+  assignedTo   User?             @relation("AssignedTickets", fields: [assignedToId], references: [id])
+  createdBy    User              @relation("CreatedTickets", fields: [createdById], references: [id])
+  categoryRef  HelpDeskCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   replies      TicketReply[]
 
+  @@index([orgId, categoryId])
   @@map("helpdesk_tickets")
+}
+
+model HelpDeskCategory {
+  id          String           @id @default(cuid())
+  orgId       String
+  name        String
+  description String           @default("") // the line under the card on Ask Us
+  icon        String? // a lucide icon key, chosen by HR
+  active      Boolean          @default(true) // shown on Ask Us when true
+  order       Int              @default(0)
+  createdById String
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  tickets     HelpDeskTicket[]
+  faqs        HelpDeskFaq[]
+
+  @@unique([orgId, name])
+  @@index([orgId, active])
+  @@map("helpdesk_categories")
+}
+
+model HelpDeskFaq {
+  id          String            @id @default(cuid())
+  orgId       String
+  question    String
+  answer      String
+  categoryId  String? // the category tag shown on the FAQ card
+  published   Boolean           @default(true) // shown on the FAQ tab when true
+  order       Int               @default(0)
+  createdById String
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  category    HelpDeskCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, published])
+  @@index([orgId, categoryId])
+  @@map("helpdesk_faqs")
 }
 
 model TicketReply {
