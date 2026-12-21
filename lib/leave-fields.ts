@@ -2,7 +2,7 @@
 // server, so both say the same thing. No database access here.
 import { isWorkingDay, workingDays, type DayContext } from "@/lib/calendar"
 
-export type LeaveKind = "sick" | "casual" | "earned" | "maternity" | "paternity" | "bereavement" | "marriage" | "compoff" | "unpaid" | "other"
+export type LeaveKind = "sick" | "annual" | "maternity" | "paternity" | "bereavement" | "marriage" | "compoff" | "unpaid" | "other"
 
 /** The kind is read from the type's name and code, so HR does not have to set anything up. */
 export function leaveKind(t: { name: string; code: string; madeByApp?: boolean }): LeaveKind {
@@ -16,8 +16,7 @@ export function leaveKind(t: { name: string; code: string; madeByApp?: boolean }
   if (has(/marri|wedding/)) return "marriage"
   if (has(/unpaid|without pay|\blwp\b|\blop\b/)) return "unpaid"
   if (has(/sick|medical|\bsl\b/)) return "sick"
-  if (has(/casual|\bcl\b/)) return "casual"
-  if (has(/earned|annual|privilege|vacation|\bel\b|\bpl\b|\bal\b/)) return "earned"
+  if (has(/annual|privilege|vacation|\bpl\b|\bal\b/)) return "annual"
   return "other"
 }
 
@@ -46,13 +45,9 @@ export const LEAVE_FORMS: Record<LeaveKind, LeaveForm> = {
     reason: "optional", reasonHint: "A short note for your manager", fields: [], halfDays: true, certificate: "when-long",
     goodToKnow: "Sick leave of more than one day needs a medical certificate. You can also add it later from My requests within 3 working days.",
   },
-  casual: {
-    reason: "required", reasonHint: "What it is for, in a few words", fields: [handover], halfDays: true, certificate: "none",
-    goodToKnow: "Casual leave is for short personal needs. Ask for it before the day when you can.",
-  },
-  earned: {
+  annual: {
     reason: "optional", reasonHint: "A short note for your manager", fields: [handover, contact], halfDays: true, certificate: "none",
-    goodToKnow: "Plan earned leave early, so your work can be covered. Say who covers it, so your manager knows.",
+    goodToKnow: "Plan annual leave early, so your work can be covered. Say who covers it, so your manager knows.",
   },
   maternity: {
     reason: "optional", reasonHint: "Anything your manager should know", halfDays: false, certificate: "required",

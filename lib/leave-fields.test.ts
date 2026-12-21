@@ -15,12 +15,13 @@ describe("leave kinds", () => {
       ["Sick Leave", "SL"], ["Casual Leave", "CL"], ["Earned Leave", "EL"], ["Annual leave", "AL"], ["Maternity leave", "ML"], ["Paternity leave", "PTL"],
       ["Bereavement leave", "BRV"], ["Marriage leave", "MRG"], ["Leave without pay", "LWP"], ["Comp off", "COMPOFF"], ["Study leave", "STD"],
     ].map(([name, code]) => leaveKind({ name, code }))
-    expect(kinds).toEqual(["sick", "casual", "earned", "earned", "maternity", "paternity", "bereavement", "marriage", "unpaid", "compoff", "other"])
+    // Casual and Earned leave are not kinds any more: they get the plain form
+    expect(kinds).toEqual(["sick", "other", "other", "annual", "maternity", "paternity", "bereavement", "marriage", "unpaid", "compoff", "other"])
     expect(leaveKind({ name: "Anything", code: "X", madeByApp: true })).toBe("compoff")
   })
 
   it("asks for a certificate for sick leave of more than one day", () => {
-    expect([certificateNeed("sick", 1), certificateNeed("sick", 1.5), certificateNeed("maternity", 1), certificateNeed("casual", 5)]).toEqual(["optional", "required", "required", "none"])
+    expect([certificateNeed("sick", 1), certificateNeed("sick", 1.5), certificateNeed("maternity", 1), certificateNeed("annual", 5)]).toEqual(["optional", "required", "required", "none"])
   })
 
   it("gives three working days to add a missing certificate", () => {
@@ -29,9 +30,9 @@ describe("leave kinds", () => {
 
   it("checks the extra fields and keeps names, not ids", () => {
     const people = new Map([["e1", "Ravi Kumar"]])
-    expect(readDetails("earned", { handover: "e1", contact: "+91 98765 43210" }, people)).toEqual({ details: { handover: "Ravi Kumar", contact: "+91 98765 43210" } })
-    expect(readDetails("earned", { handover: "someone" }, people)).toEqual({ problem: "Choose who covers your work from the list" })
-    expect(readDetails("earned", { contact: "call me" }, people)).toMatchObject({ problem: expect.stringMatching(/phone number/) })
+    expect(readDetails("annual", { handover: "e1", contact: "+91 98765 43210" }, people)).toEqual({ details: { handover: "Ravi Kumar", contact: "+91 98765 43210" } })
+    expect(readDetails("annual", { handover: "someone" }, people)).toEqual({ problem: "Choose who covers your work from the list" })
+    expect(readDetails("annual", { contact: "call me" }, people)).toMatchObject({ problem: expect.stringMatching(/phone number/) })
     expect(readDetails("bereavement", {}, people)).toEqual({ problem: "Enter the relation to you" })
     expect(readDetails("bereavement", { relation: "Neighbour" }, people)).toEqual({ problem: "Choose the relation from the list" })
     expect(readDetails("marriage", { eventDate: "2026-02-30" }, people)).toEqual({ problem: "Enter a valid wedding date" })
