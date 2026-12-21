@@ -33,7 +33,7 @@ export default async function AllocationLogsPage({ params, searchParams }: { par
           { label: `Ending in ${ENDING_SOON_DAYS} days`, value: r.figures.ending, note: "plan the next project", alert: r.figures.ending > 0 },
         ]}
       />
-      <AllocationList orgSlug={orgSlug} rows={r.rows} total={r.total} page={r.page} pages={r.pages} size={filters.size} choices={r.choices} lines={r.lists.lines} places={r.lists.locations} canAdd={r.canAdd} />
+      <AllocationList orgSlug={orgSlug} rows={r.rows} total={r.total} page={r.page} pages={r.pages} size={filters.size} choices={r.choices} lines={r.lists.lines} regions={r.lists.regions} places={r.lists.locations} canAdd={r.canAdd} />
     </div>
   )
 }

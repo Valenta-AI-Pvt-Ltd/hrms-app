@@ -15,9 +15,9 @@ import { AllocationForm } from "./allocation-form"
 const TONE: Record<AllocationStatus, "green" | "blue" | "amber"> = { full_time: "green", part_time: "blue", bench: "amber" }
 const HEADS = ["Employee", "Status", "Start date", "End date", "Duration", "Service region", "Service line", "Location"]
 
-type Props = { orgSlug: string; rows: AllocationRow[]; total: number; page: number; pages: number; size: number; choices: AllocationPerson[]; lines: string[]; places: string[]; canAdd: boolean }
+type Props = { orgSlug: string; rows: AllocationRow[]; total: number; page: number; pages: number; size: number; choices: AllocationPerson[]; lines: string[]; regions: string[]; places: string[]; canAdd: boolean }
 
-export function AllocationList({ orgSlug, rows, total, page, pages, size, choices, lines, places, canAdd }: Props) {
+export function AllocationList({ orgSlug, rows, total, page, pages, size, choices, lines, regions, places, canAdd }: Props) {
   const [editing, setEditing] = useState<AllocationRow | null>(null)
   const { pending, message, run } = useRun()
   const anyMay = rows.some((r) => r.may)
@@ -72,7 +72,7 @@ export function AllocationList({ orgSlug, rows, total, page, pages, size, choice
         </table>
       </div>
       <Pager page={page} pages={pages} size={size} sizes={PAGE_SIZES} shown={rows.length} total={total} one="allocation" many="allocations" hint="An allocation with no end date is current" />
-      {editing && <AllocationForm orgSlug={orgSlug} choices={choices} lines={lines} places={places} editing={editing} onClose={() => setEditing(null)} />}
+      {editing && <AllocationForm orgSlug={orgSlug} choices={choices} lines={lines} regions={regions} places={places} editing={editing} onClose={() => setEditing(null)} />}
     </div>
   )
 }

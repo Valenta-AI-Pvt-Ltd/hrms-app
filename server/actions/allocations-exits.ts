@@ -1,7 +1,7 @@
 "use server"
 
 import { z } from "zod"
-import { ALLOCATION_STATUSES, MAX_ANSWER, REASON_KEYS, REJOIN_KEYS, SERVICE_REGIONS } from "@/lib/general"
+import { ALLOCATION_STATUSES, MAX_ANSWER, MAX_REGION, REASON_KEYS, REJOIN_KEYS } from "@/lib/general"
 import { isDay } from "@/lib/hr-desk"
 import { importAllocations, removeAllocation, saveAllocation, type ImportResult } from "@/server/allocations"
 import { importExits, removeExit, saveExit } from "@/server/exit-interviews"
@@ -13,7 +13,7 @@ const day = (what: string) => z.string().refine(isDay, `Enter the ${what}`)
 const allocation = z.object({
   employeeId: z.string().min(1, "Choose the employee").max(100),
   status: z.enum(ALLOCATION_STATUSES, "Choose the status"),
-  region: z.enum(SERVICE_REGIONS, "Choose the service region"),
+  region: z.string().trim().min(1, "Choose the service region").max(MAX_REGION, `The service region can be up to ${MAX_REGION} characters`).refine((v) => !v.includes(","), "The service region cannot have a comma"),
   line: z.string().trim().min(1, "Choose the service line").max(80, "The service line can be up to 80 characters"),
   place: z.string().trim().max(80, "The location can be up to 80 characters"),
   start: day("start date"),

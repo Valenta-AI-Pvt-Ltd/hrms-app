@@ -4,21 +4,20 @@ import { useState } from "react"
 import { Field, fieldCls, mainBtn, Panel, plainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
-import { ALLOCATION_STATUS, ALLOCATION_STATUSES, SERVICE_REGIONS, type AllocationStatus } from "@/lib/general"
+import { ALLOCATION_STATUS, ALLOCATION_STATUSES, MAX_REGION, type AllocationStatus } from "@/lib/general"
 import { cn } from "@/lib/utils"
 import { saveAllocationLog } from "@/server/actions/allocations-exits"
 import type { AllocationPerson, AllocationRow } from "@/server/allocations"
 import { PersonCard } from "./person-card"
 
-const OTHER = "\u0000other"
-
 type Form = { employeeId: string; status: AllocationStatus; region: string; line: string; place: string; start: string; end: string }
 
 /** Adds an allocation, or changes one. The person of an allocation stays the same when it is changed. */
-export function AllocationForm({ orgSlug, choices, lines, places, editing, onClose }: {
+export function AllocationForm({ orgSlug, choices, lines, regions, places, editing, onClose }: {
   orgSlug: string
   choices: AllocationPerson[]
   lines: string[]
+  regions: string[]
   places: string[]
   editing: AllocationRow | null
   onClose: () => void
@@ -28,7 +27,7 @@ export function AllocationForm({ orgSlug, choices, lines, places, editing, onClo
   const empty = (p: AllocationPerson | null | undefined): Form => ({
     employeeId: p?.id ?? "",
     status: "full_time",
-    region: p?.region && (SERVICE_REGIONS as readonly string[]).includes(p.region) ? p.region : "",
+    region: p?.region && regions.includes(p.region) ? p.region : "",
     line: p?.line && lines.includes(p.line) ? p.line : "",
     place: "",
     start: "",
@@ -41,18 +40,13 @@ export function AllocationForm({ orgSlug, choices, lines, places, editing, onClo
   )
   const put = (c: Partial<Form>) => setF((old) => ({ ...old, ...c }))
   const person = choices.find((c) => c.id === f.employeeId)
-  // A line on an old allocation stays choosable even when it is not in the list any more
-  const lineChoices = f.line && !lines.includes(f.line) ? [f.line, ...lines] : lines
-  // "Other": type a service line that is not in the list. Once saved, it is in the list for everyone.
-  const [typing, setTyping] = useState(false)
-
-  // A typed line that is already in the list, in other capitals, uses the one in the list
-  const sameLine = (l: string) => lines.find((x) => x.toLowerCase() === l.trim().toLowerCase()) ?? l.trim()
+  // After "Submit & add another" the region and line boxes go back to their lists
+  const [round, setRound] = useState(0)
   const send = (draft: boolean, again: boolean) =>
-    run(() => saveAllocationLog(orgSlug, { ...f, line: sameLine(f.line), draft }, editing?.id), () => {
+    run(() => saveAllocationLog(orgSlug, { ...f, region: inList(regions, f.region), line: inList(lines, f.line), draft }, editing?.id), () => {
       if (again) {
         setF(empty(choices.find((c) => c.id !== f.employeeId)))
-        setTyping(false)
+        setRound((n) => n + 1)
       } else onClose()
     })
 
@@ -95,24 +89,10 @@ export function AllocationForm({ orgSlug, choices, lines, places, editing, onClo
           </fieldset>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={<>Service region <span className="text-red-600">*</span></>}>
-              <select required value={f.region} onChange={(e) => put({ region: e.target.value })} className={fieldCls}>
-                <option value="">Select region</option>
-                {SERVICE_REGIONS.map((r) => <option key={r} value={r}>{r}</option>)}
-              </select>
+              <PickOrType key={`r${round}`} what="service region" choices={regions} max={MAX_REGION} value={f.region} onChange={(region) => put({ region })} />
             </Field>
             <Field label={<>Service line <span className="text-red-600">*</span></>}>
-              {typing ? (
-                <div className="flex gap-2">
-                  <input required autoFocus maxLength={80} value={f.line} onChange={(e) => put({ line: e.target.value })} placeholder="Type the new service line" aria-label="New service line" className={fieldCls} />
-                  <button type="button" onClick={() => { setTyping(false); put({ line: "" }) }} className={cn(plainBtn, "shrink-0")}>Back to list</button>
-                </div>
-              ) : (
-                <select required value={f.line} onChange={(e) => { if (e.target.value === OTHER) { setTyping(true); put({ line: "" }) } else put({ line: e.target.value }) }} className={fieldCls}>
-                  <option value="">Select service line</option>
-                  {lineChoices.map((l) => <option key={l} value={l}>{l}</option>)}
-                  <option value={OTHER}>Other (type a new one)</option>
-                </select>
-              )}
+              <PickOrType key={`l${round}`} what="service line" choices={lines} max={80} value={f.line} onChange={(line) => put({ line })} />
             </Field>
             <Field label={<>Start date <span className="text-red-600">*</span></>}>
               <input type="date" required min={person?.joinDay ?? undefined} value={f.start} onChange={(e) => put({ start: e.target.value })} className={fieldCls} />
@@ -145,5 +125,33 @@ export function AllocationForm({ orgSlug, choices, lines, places, editing, onClo
         </div>
       </form>
     </Panel>
+  )
+}
+
+const OTHER = "\u0000other"
+
+/** A typed value that is already in the list, in other capitals, uses the one in the list. */
+const inList = (list: string[], v: string) => list.find((x) => x.toLowerCase() === v.trim().toLowerCase()) ?? v.trim()
+
+/**
+ * A list with "Other (type a new one)" at the end. Other turns it into a text box; once saved, the new
+ * value is in the list for everyone. A value of an old allocation stays choosable when it left the list.
+ */
+function PickOrType({ what, choices, max, value, onChange }: { what: string; choices: string[]; max: number; value: string; onChange: (v: string) => void }) {
+  const [typing, setTyping] = useState(false)
+  const shown = value && !choices.includes(value) ? [value, ...choices] : choices
+  if (typing)
+    return (
+      <div className="flex gap-2">
+        <input required autoFocus maxLength={max} value={value} onChange={(e) => onChange(e.target.value.replace(/,/g, ""))} placeholder={`Type the new ${what}`} aria-label={`New ${what}`} className={fieldCls} />
+        <button type="button" onClick={() => { setTyping(false); onChange("") }} className={cn(plainBtn, "shrink-0")}>Back to list</button>
+      </div>
+    )
+  return (
+    <select required value={value} onChange={(e) => { if (e.target.value === OTHER) { setTyping(true); onChange("") } else onChange(e.target.value) }} className={fieldCls}>
+      <option value="">Select {what}</option>
+      {shown.map((c) => <option key={c} value={c}>{c}</option>)}
+      <option value={OTHER}>Other (type a new one)</option>
+    </select>
   )
 }

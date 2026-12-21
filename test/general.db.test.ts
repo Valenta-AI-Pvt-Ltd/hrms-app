@@ -76,6 +76,17 @@ describe.skipIf(!enabled)("General: allocation logs and exit interviews", () => 
   })
 
   describe("allocation logs", () => {
+    it("takes a new service region and offers it afterwards, but no comma", async () => {
+      expect(await allocate("hr", "ravi", "2025-01-01", { region: "Singapore" })).toMatchObject({ ok: true })
+      expect((await allocations("hr")).lists.regions).toContain("Singapore")
+      expect((await allocate("hr", "ravi", "2025-06-01", { region: "A, B" })).ok).toBe(false)
+      const r = await (await act()).importGeneral(people.hr.orgSlug, "allocations", [
+        { employeeid: `ravi-${stamp}`, status: "Bench", serviceregion: "singapore", serviceline: "Operations", startdate: "2025-09-01" },
+      ])
+      expect(r.ok).toBe(true)
+      expect((await db.allocation.findMany({ where: { employeeId: people.ravi.employeeId }, orderBy: { startDate: "asc" } })).map((x) => x.serviceRegion)).toEqual(["Singapore", "Singapore"])
+    })
+
     it("ends the allocation before a new one, and refuses one that would hide a later one", async () => {
       expect(await allocate("hr", "asha", "2025-01-01")).toMatchObject({ ok: true, message: "Allocation saved" })
       expect((await allocate("hr", "asha", "2026-06-01", { line: "Operations" })).message).toMatch(/The one before now ends on/)

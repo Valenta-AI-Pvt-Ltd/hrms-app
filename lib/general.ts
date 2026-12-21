@@ -12,7 +12,9 @@ export const ALLOCATION_STATUS = { full_time: "Allocated – Full time", part_ti
 export type AllocationStatus = keyof typeof ALLOCATION_STATUS
 export const ALLOCATION_STATUSES = Object.keys(ALLOCATION_STATUS) as AllocationStatus[]
 
+/** The usual regions. "Other" in the form adds a new one, which is then offered to everyone. */
 export const SERVICE_REGIONS = ["AU", "NZ", "UK", "US", "India"] as const
+export const MAX_REGION = 40
 // The lines of the company; names people already have on their profile are offered too
 export const SERVICE_LINES = ["Staff Augmentation", "Digital Transformation", "Intelligent Automation", "Operations", "Management", "DM and BA"] as const
 export const ENDING_SOON_DAYS = 30
@@ -73,6 +75,7 @@ const reader = (sp: Search) => {
     text,
     day: (k: string) => (isDay(text(k)) ? text(k) : ""),
     list: <T extends string>(k: string, allowed: readonly T[]) => allowed.filter((a) => text(k, 400).split(",").includes(a)),
+    any: (k: string, max: number) => [...new Set(text(k, 400).split(",").map((v) => v.trim().slice(0, max)).filter(Boolean))].slice(0, 20),
     page: Math.min(10000, Math.max(1, Math.floor(Number(text("page"))) || 1)),
     size: PAGE_SIZES.find((n) => n === Number(text("size"))) ?? PAGE_SIZES[0],
   }
@@ -97,7 +100,7 @@ export function readAllocationFilters(sp: Search, seesAll: boolean): AllocationF
     endFrom: r.day("endFrom"),
     endTo: r.day("endTo"),
     current: current === "current" || current === "ended" ? current : "all",
-    region: r.list("region", SERVICE_REGIONS),
+    region: r.any("region", MAX_REGION),
     line: r.text("line"),
     place: r.text("place"),
     page: r.page,
@@ -121,7 +124,7 @@ export const fitsAllocation = (a: AllocationLine, f: AllocationFilters, today: s
   within(a.start, f.startFrom, f.startTo) &&
   ((!f.endFrom && !f.endTo) || (!!a.end && within(a.end, f.endFrom, f.endTo))) &&
   (f.current === "all" || isCurrent(a, today) === (f.current === "current")) &&
-  (!f.region.length || f.region.includes(a.region as (typeof SERVICE_REGIONS)[number])) &&
+  (!f.region.length || f.region.includes(a.region)) &&
   (!f.line || a.line === f.line) &&
   (!f.place || a.place === f.place)
 

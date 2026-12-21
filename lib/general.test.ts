@@ -33,7 +33,7 @@ describe("General rules", () => {
 
   it("keeps only allowed choices from the address", () => {
     const f = readAllocationFilters({ showing: "all", status: "bench,boss", region: "AU,Mars", current: "soon", page: "-3", size: "7" }, false)
-    expect([f.showing, f.status, f.region, f.current, f.page, f.size]).toEqual(["team_me", ["bench"], ["AU"], "all", 1, 25])
+    expect([f.showing, f.status, f.region, f.current, f.page, f.size]).toEqual(["team_me", ["bench"], ["AU", "Mars"], "all", 1, 25])
     expect(readAllocationFilters({ showing: "all" }, true).showing).toBe("all")
   })
 })

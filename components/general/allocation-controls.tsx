@@ -12,7 +12,7 @@ import type { AllocationPerson } from "@/server/allocations"
 import { AllocationForm } from "./allocation-form"
 import { ImportButton } from "./import-button"
 
-type Lists = PeopleLists & { lines: string[] }
+type Lists = PeopleLists & { lines: string[]; regions: string[] }
 type Props = { orgSlug: string; filters: AllocationFilters; options: Showing[]; lists: Lists; mayExport: boolean; canAdd: boolean; canImport: boolean; choices: AllocationPerson[] }
 
 const TEMPLATE = "Employee ID,Status,Service Region,Service Line,Start Date,End Date,Location\n2004,Allocated - Full Time,AU,Digital Transformation,01-Jan-2027,,Bangalore\n"
@@ -36,13 +36,13 @@ export function AllocationControls({ orgSlug, filters, options, lists, mayExport
           list="allocations"
           title="Import allocation logs"
           template={TEMPLATE}
-          about={<>Columns: <b>Employee ID</b> (or email), <b>Status</b> (Full time, Part time or Bench), <b>Service Region</b> ({SERVICE_REGIONS.join(", ")}), <b>Service Line</b>, <b>Start Date</b>, End Date and Location. Each person&apos;s rows are put in order of start date; a new one ends the one before, as in the form.</>}
+          about={<>Columns: <b>Employee ID</b> (or email), <b>Status</b> (Full time, Part time or Bench), <b>Service Region</b> (such as {SERVICE_REGIONS.join(", ")}; a new one is added), <b>Service Line</b>, <b>Start Date</b>, End Date and Location. Each person&apos;s rows are put in order of start date; a new one ends the one before, as in the form.</>}
         />
       )}
       {canAdd && (
         <>
           <button type="button" onClick={() => setAdding(true)} className={`${mainBtn} flex-1 whitespace-nowrap sm:flex-none`}>+ Add allocation</button>
-          {adding && <AllocationForm orgSlug={orgSlug} choices={choices} lines={lists.lines} places={lists.locations} editing={null} onClose={() => setAdding(false)} />}
+          {adding && <AllocationForm orgSlug={orgSlug} choices={choices} lines={lists.lines} regions={lists.regions} places={lists.locations} editing={null} onClose={() => setAdding(false)} />}
         </>
       )}
     </DeskBar>
@@ -79,7 +79,7 @@ function AllocationFilter({ filters, lists, onClose, onApply }: { filters: Alloc
           ))}
         </div>
       </div>
-      <Chips label="Service region" options={same(SERVICE_REGIONS)} value={f.region} onChange={(v) => put({ region: v as AllocationFilters["region"] })} />
+      <Chips label="Service region" options={same(lists.regions)} value={f.region} onChange={(v) => put({ region: v as AllocationFilters["region"] })} />
       <Choice label="Service line" every="All service lines" options={same(lists.lines)} value={f.line} onChange={(line) => put({ line })} />
       <Choice label="Location of the allocation" every="All locations" options={same(lists.locations)} value={f.place} onChange={(place) => put({ place })} />
     </FilterForm>

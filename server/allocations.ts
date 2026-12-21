@@ -5,7 +5,7 @@ import { audit, AUDIT_ACTIONS } from "@/lib/audit"
 import { DAY_MS, isoDay } from "@/lib/dates"
 import { UserError } from "@/lib/employee-edit"
 import {
-  ALLOCATION_STATUS, dayFrom, durationText, ENDING_SOON_DAYS, fitsAllocation, isCurrent, SERVICE_LINES, SERVICE_REGIONS, statusFrom,
+  ALLOCATION_STATUS, dayFrom, durationText, ENDING_SOON_DAYS, fitsAllocation, isCurrent, MAX_REGION, SERVICE_LINES, SERVICE_REGIONS, statusFrom,
   type AllocationFilters, type AllocationStatus,
 } from "@/lib/general"
 import { everyoneUnder } from "@/lib/it-assets"
@@ -114,7 +114,7 @@ export async function allocationsPage(actor: Actor, f: AllocationFilters) {
   // Without column filters, the people in view who have no allocation now are on the bench too
   const free = looking ? 0 : [...people.values()].filter((p) => p.active && !current.has(p.id)).length
 
-  const [team, profileLines, savedLines] = await Promise.all([
+  const [team, profileLines, savedLines, regions] = await Promise.all([
     unscopedPrisma.employee.findMany({
       where: { orgId, status: { not: "SEPARATED" }, ...(may.all ? {} : { id: { in: [...may.ids] } }) },
       select: {
@@ -127,11 +127,12 @@ export async function allocationsPage(actor: Actor, f: AllocationFilters) {
     }),
     unscopedPrisma.employee.findMany({ where: { orgId, serviceLine: { not: null } }, select: { serviceLine: true }, distinct: ["serviceLine"] }),
     unscopedPrisma.allocation.findMany({ where: { orgId }, select: { serviceLine: true }, distinct: ["serviceLine"] }),
+    knownRegions(orgId),
   ])
   const show = await getDisplay()
   const lines = [...new Set([...SERVICE_LINES, ...profileLines.map((e) => e.serviceLine!.trim()), ...savedLines.map((a) => a.serviceLine)].filter(Boolean))].sort((a, b) => a.localeCompare(b))
   return {
-    lists: { ...lists, lines },
+    lists: { ...lists, lines, regions },
     rows: rows.slice((page - 1) * f.size, page * f.size),
     total: rows.length,
     page,
@@ -197,7 +198,7 @@ export type AllocationInput = {
  */
 async function place(tx: Tx, actor: Actor, v: AllocationInput, id: string | null): Promise<{ id: string; ended: { name: string; on: string } | null }> {
   const { orgId } = actor
-  if (!(SERVICE_REGIONS as readonly string[]).includes(v.region)) throw new UserError("Choose the service region from the list")
+  if (!v.region.trim() || v.region.length > MAX_REGION || v.region.includes(",")) throw new UserError("Choose the service region")
   if (v.end && v.end < v.start) throw new UserError("The end date cannot be before the start date")
   // One change at a time per person
   await tx.$queryRaw`SELECT "id" FROM "employees" WHERE "id" = ${v.employeeId} AND "orgId" = ${orgId} FOR UPDATE`
@@ -265,6 +266,19 @@ export type ImportResult = { added: number; errors: { row: number; message: stri
 const cell = (r: ImportRow, ...names: string[]) => names.map((n) => r[n]).find((v) => v !== undefined && v.trim() !== "")?.trim() ?? ""
 
 /** Allocations from a file, HR only. Each person's rows are put in place oldest first; a wrong row is skipped and reported. */
+/** The usual regions, plus any region already used on a profile or an allocation of this company. */
+async function knownRegions(orgId: string): Promise<string[]> {
+  const [onProfiles, onAllocations] = await Promise.all([
+    unscopedPrisma.employee.findMany({ where: { orgId, serviceRegion: { not: null } }, select: { serviceRegion: true }, distinct: ["serviceRegion"] }),
+    unscopedPrisma.allocation.findMany({ where: { orgId }, select: { serviceRegion: true }, distinct: ["serviceRegion"] }),
+  ])
+  const all = [...SERVICE_REGIONS, ...onProfiles.map((e) => e.serviceRegion!.trim()), ...onAllocations.map((a) => a.serviceRegion.trim())]
+  // One spelling per region, the first one seen; no commas, as the filter is a comma list
+  const seen = new Map<string, string>()
+  for (const r of all) if (r && !r.includes(",") && r.length <= MAX_REGION && !seen.has(r.toLowerCase())) seen.set(r.toLowerCase(), r)
+  return [...seen.values()]
+}
+
 export async function importAllocations(actor: Actor, rows: ImportRow[]): Promise<ImportResult> {
   if (!isHr(actor)) throw new UserError("Only HR can import allocations")
   const people = await unscopedPrisma.employee.findMany({ where: { orgId: actor.orgId }, select: { id: true, employeeCode: true, user: { select: { email: true } } } })
@@ -273,6 +287,7 @@ export async function importAllocations(actor: Actor, rows: ImportRow[]): Promis
     byRef.set(p.employeeCode.toLowerCase(), p.id)
     byRef.set(p.user.email.toLowerCase(), p.id)
   }
+  const regions = await knownRegions(actor.orgId)
   const errors: ImportResult["errors"] = []
   const ready: { row: number; v: AllocationInput }[] = []
   rows.forEach((r, i) => {
@@ -281,12 +296,14 @@ export async function importAllocations(actor: Actor, rows: ImportRow[]): Promis
     // "2004 - Sonu Goyal" as Zoho writes it
     const employeeId = byRef.get(ref.toLowerCase()) ?? byRef.get(ref.split(/\s+-\s+/)[0]?.toLowerCase() ?? "")
     const status = statusFrom(cell(r, "status", "allocationstatus"))
-    const region = SERVICE_REGIONS.find((s) => s.toLowerCase() === cell(r, "serviceregion", "region").toLowerCase())
+    const regionText = cell(r, "serviceregion", "region")
+    // A region already in use keeps its spelling; a new one is taken as written
+    const region = regionText && regionText.length <= MAX_REGION && !regionText.includes(",") ? (regions.find((s) => s.toLowerCase() === regionText.toLowerCase()) ?? regionText) : null
     const line = cell(r, "serviceline", "line")
     const start = dayFrom(cell(r, "startdate", "start", "from"))
     const endText = cell(r, "enddate", "end", "to")
     const end = endText ? dayFrom(endText) : ""
-    const problem = !employeeId ? `Employee "${ref}" not found` : !status ? "Status must be Full time, Part time or Bench" : !region ? `Service region must be one of ${SERVICE_REGIONS.join(", ")}` : !line ? "Service line is empty" : line.length > 80 ? "Service line is longer than 80 characters" : !start ? "Start date is missing or not a date" : end === null ? "End date is not a date" : null
+    const problem = !employeeId ? `Employee "${ref}" not found` : !status ? "Status must be Full time, Part time or Bench" : !region ? (regionText ? `Service region "${regionText}" is too long or has a comma` : "Service region is empty") : !line ? "Service line is empty" : line.length > 80 ? "Service line is longer than 80 characters" : !start ? "Start date is missing or not a date" : end === null ? "End date is not a date" : null
     if (problem) errors.push({ row, message: problem })
     else ready.push({ row, v: { employeeId: employeeId!, status: status!, region: region!, line, place: cell(r, "location").slice(0, 80), start: start!, end: end ?? "", draft: false } })
   })
