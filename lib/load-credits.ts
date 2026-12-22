@@ -7,7 +7,7 @@ import { availableToKeep } from "@/lib/leave-math"
 import { getOrgSettings } from "@/lib/settings"
 
 type Db = PrismaClient | Prisma.TransactionClient
-type Ask = { employeeId: string; leaveTypeId: string; fromDate: Date; toDate: Date; days: number }
+type Ask = { employeeId: string; leaveTypeId: string; fromDate: Date; toDate: Date; days: number; fromHalf?: string | null; toHalf?: string | null; isHalfDay?: boolean }
 
 /** The approved extra days of these people, and a function that shares them out over their leave and a new request. */
 async function read(db: Db, orgId: string, employeeIds: string[]) {
@@ -28,7 +28,7 @@ async function read(db: Db, orgId: string, employeeIds: string[]) {
       // Leave that began before a grant can still use it for its later days
       toDate: { gte: new Date(Math.min(...given.map((c) => c.startsOn.getTime()))) },
     },
-    select: { employeeId: true, leaveTypeId: true, fromDate: true, toDate: true, days: true },
+    select: { employeeId: true, leaveTypeId: true, fromDate: true, toDate: true, days: true, fromHalf: true, toHalf: true, isHalfDay: true },
   })
   return {
     today,
@@ -41,7 +41,7 @@ async function read(db: Db, orgId: string, employeeIds: string[]) {
       ])
       const days = new Map(people.map((p) => [p.id, contextFor(calendar, p.locationId)]))
       const none = contextFor(calendar, null)
-      return shareCredits(given, all.map((l) => ({ ...l, days: leaveDays(days.get(l.employeeId) ?? none, l.fromDate, l.toDate, l.days) })), today)
+      return shareCredits(given, all.map((l) => ({ ...l, days: leaveDays(days.get(l.employeeId) ?? none, l.fromDate, l.toDate, l.days, l) })), today)
     },
   }
 }

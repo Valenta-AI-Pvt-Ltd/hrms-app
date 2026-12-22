@@ -7,6 +7,7 @@ const { auth } = NextAuth(authConfig)
 const PUBLIC_ROUTES = [
   "/", "/pricing", "/login", "/signup", "/forgot-password", "/reset-password", "/invite",
   "/api/auth", "/api/billing/webhook", "/api/signup",
+  "/api/cron", // checks CRON_SECRET itself
 ]
 
 export default auth((req) => {

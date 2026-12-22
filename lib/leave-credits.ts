@@ -1,5 +1,6 @@
 // Extra leave days: granted by a manager, or comp off for working on a day off. Pure rules, no database.
 import { isWorkingDay, type DayContext } from "@/lib/calendar"
+import { partOn, type Span } from "@/lib/leave-fields"
 
 export const COMP_OFF_CODE = "COMPOFF" // the leave type the app makes for comp off; letters and numbers only, as in Settings
 export const MAX_GRANT_DAYS = 10
@@ -20,7 +21,7 @@ export type CreditState<C extends Credit> = C & {
  * The single days of a leave, so that each one can be checked against the dates of a grant. When the
  * calendar changed after the request and has fewer working days now, every day of the range counts.
  */
-export function leaveDays(calendar: DayContext, from: Date, to: Date, days: number): LeaveDay[] {
+export function leaveDays(calendar: DayContext, from: Date, to: Date, days: number, halves: Omit<Span, "fromDate" | "toDate"> = {}): LeaveDay[] {
   const all: Date[] = []
   for (let t = from.getTime(); t <= to.getTime(); t += 86_400_000) all.push(new Date(t))
   const working = all.filter((d) => isWorkingDay(calendar, d))
@@ -28,8 +29,10 @@ export function leaveDays(calendar: DayContext, from: Date, to: Date, days: numb
   let need = days
   for (const day of working.length >= days ? working : all) {
     if (need <= 0) break
-    parts.push({ day, part: Math.min(1, need) })
-    need -= 1
+    // The first and last day can be half days
+    const size = partOn({ fromDate: from, toDate: to, ...halves }, day) === "full" ? 1 : 0.5
+    parts.push({ day, part: Math.min(size, need) })
+    need -= size
   }
   return parts
 }

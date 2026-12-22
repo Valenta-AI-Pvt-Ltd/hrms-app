@@ -203,19 +203,20 @@ describe.skipIf(!enabled)("IT and assets", () => {
     expect((await review("hr", "2026-07-13", [result("asha", { score: 20 }), result("ravi")])).message).toMatch(/2 added.*2 of them are not in your list/)
     expect((await review("hr", "2026-08-14", [result("asha", { issuesFound: 9, daysSinceLogin: 231 }), result("lead", { score: 61, daysSinceLogin: null })])).ok).toBe(true)
     const r = await security("boss")
-    expect(r.reviews.map((x) => [x.date, x.on])).toEqual([["2026-08-14", true], ["2026-07-13", false]])
-    expect(r.runBy).toBe("hr")
-    expect(names(r)).toEqual(["asha", "lead"])
+    // Every result, newest review first, each with its own date and who ran it
+    expect(r.rows.map((x) => [x.person.name.split(" ")[0], x.reviewDate, x.reviewBy])).toEqual([
+      ["asha", "2026-08-14", "hr"], ["lead", "2026-08-14", "hr"], ["asha", "2026-07-13", "hr"],
+    ])
+    // The figures count each person once, with the newest result
     expect(r.figures).toEqual({ people: 2, issues: 11, average: 51, inactive: 1 })
-    const old = await security("boss", { review: "2026-07-13" })
+    const old = await security("boss", { to: "2026-07-31" })
     expect(names(old)).toEqual(["asha"]) // ravi does not report to boss
     expect(old.figures.average).toBe(20)
-    expect((await security("boss", { to: "2026-07-31" })).reviews.length).toBe(1)
-    expect((await security("ravi")).reviews.map((x) => x.date)).toEqual(["2026-07-13"])
-    expect((await security("stranger")).reviews).toEqual([])
+    expect((await security("ravi")).rows.map((x) => x.reviewDate)).toEqual(["2026-07-13"])
+    expect((await security("stranger")).rows).toEqual([])
     // The same person and date again: the new results
     expect((await review("hr", "2026-08-14", [result("asha", { score: 90 })])).message).toMatch(/1 updated/)
-    expect((await security("asha")).rows).toMatchObject([{ score: 90 }])
+    expect((await security("asha")).rows).toMatchObject([{ score: 90 }, { score: 20 }])
     expect(await db!.securityCheck.count({ where: { orgId: people.hr.orgId } })).toBe(4)
   })
 

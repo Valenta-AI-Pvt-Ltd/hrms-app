@@ -3,7 +3,9 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Bell, Menu, ChevronRight, Home as HomeIcon } from "lucide-react"
+import { cn } from "@/lib/utils"
 import { QuickAdd } from "./quick-add"
+import { UserMenu } from "./user-menu"
 
 const ROUTE_LABELS: Record<string, string> = {
   "": "Home",
@@ -24,6 +26,7 @@ const ROUTE_LABELS: Record<string, string> = {
   engagement: "Engagement",
   helpdesk: "Help Desk",
   "it-assets": "IT & Assets",
+  "hr-desk": "HR Desk",
   analytics: "Analytics",
   documents: "Documents",
   account: "Account",
@@ -43,6 +46,8 @@ const SUB_LABELS: Record<string, string> = {
   "work-from-home": "Work from home",
   users: "Users and roles",
   holidays: "Holidays",
+  onboarding: "Onboarding checklist",
+  clearance: "Clearance",
   security: "Password and security",
   preferences: "Personal preferences",
   "take-home": "Take-home passes",
@@ -52,13 +57,15 @@ const SUB_LABELS: Record<string, string> = {
 type Props = {
   orgSlug: string
   orgName: string
+  userName: string
+  userImage: string | null
   role?: string
   unread?: number
   menuOpen?: boolean
   onMenu?: () => void
 }
 
-export function Topbar({ orgSlug, orgName, role = "EMPLOYEE", unread = 0, menuOpen = false, onMenu }: Props) {
+export function Topbar({ orgSlug, orgName, userName, userImage, role = "EMPLOYEE", unread = 0, menuOpen = false, onMenu }: Props) {
   const pathname = usePathname()
   const parts = pathname.replace(`/${orgSlug}`, "").split("/").filter(Boolean)
 
@@ -72,7 +79,12 @@ export function Topbar({ orgSlug, orgName, role = "EMPLOYEE", unread = 0, menuOp
   })
 
   return (
-    <header className="print:hidden fixed top-0 right-0 left-0 lg:left-60 h-14 border-b border-line bg-white flex items-center gap-2 sm:gap-4 px-3 sm:px-6 z-10">
+    <header
+      className={cn(
+        "print:hidden fixed top-0 right-0 left-0 h-14 border-b border-line bg-white flex items-center gap-2 sm:gap-4 px-3 sm:px-6 z-20",
+        "lg:left-60"
+      )}
+    >
       <button
         type="button"
         onClick={onMenu}
@@ -119,6 +131,7 @@ export function Topbar({ orgSlug, orgName, role = "EMPLOYEE", unread = 0, menuOp
             <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-brand ring-2 ring-white" />
           )}
         </Link>
+        <UserMenu orgSlug={orgSlug} userName={userName} userImage={userImage} role={role} />
       </div>
     </header>
   )
