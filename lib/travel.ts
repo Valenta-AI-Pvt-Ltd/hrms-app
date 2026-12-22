@@ -190,35 +190,3 @@ export function readTravelFilters(sp: Search): TravelFilters {
 /** How many filters are set, for the "Filters (n)" button. */
 export const travelFiltersInUse = (f: TravelFilters) => TRAVEL_PANEL.filter((k) => (Array.isArray(f[k]) ? (f[k] as string[]).length : !!f[k])).length
 
-/* ---------------- Permissions (who can do what) ---------------- */
-
-// The columns of the permissions table. We have no separate Finance role, so a "Finance admin" is an
-// HR admin or the super admin; the matrix is a reference HR can tune, stored per workspace.
-export const TRAVEL_ROLES = ["employee", "manager", "finance_admin", "hr_admin"] as const
-export type TravelRole = (typeof TRAVEL_ROLES)[number]
-export const TRAVEL_ROLE_LABEL: Record<TravelRole, { label: string; note: string }> = {
-  employee: { label: "Employee", note: "own records" },
-  manager: { label: "Manager", note: "own + reportees" },
-  finance_admin: { label: "Finance admin", note: "everyone" },
-  hr_admin: { label: "HR admin", note: "everyone" },
-}
-
-export type TravelAccessCell = { on: boolean; note?: string }
-export type TravelAccessRow = { action: string; note: string; cells: Record<TravelRole, TravelAccessCell> }
-const cell = (on: boolean, note?: string): TravelAccessCell => ({ on, note })
-export const TRAVEL_ACCESS: TravelAccessRow[] = [
-  { action: "Raise a travel request", note: "Add record in Travel requests", cells: { employee: cell(true), manager: cell(true), finance_admin: cell(true), hr_admin: cell(true) } },
-  { action: "Submit an expense claim", note: "Add record in Travel expenses", cells: { employee: cell(true), manager: cell(true), finance_admin: cell(true), hr_admin: cell(true) } },
-  { action: "Add a record for someone else", note: "e.g. for an employee without access", cells: { employee: cell(false), manager: cell(true, "reportees"), finance_admin: cell(true), hr_admin: cell(true) } },
-  { action: "Edit before approval", note: "Change a draft or a pending request", cells: { employee: cell(true, "own"), manager: cell(true, "reportees"), finance_admin: cell(true), hr_admin: cell(true) } },
-  { action: "Approve or reject", note: "Requests and claims", cells: { employee: cell(false), manager: cell(true, "reportees"), finance_admin: cell(true), hr_admin: cell(true) } },
-  { action: "Mark a claim as paid", note: "After payment is made", cells: { employee: cell(false), manager: cell(false), finance_admin: cell(true), hr_admin: cell(true) } },
-  { action: "See all records", note: "Every employee", cells: { employee: cell(false), manager: cell(false), finance_admin: cell(true), hr_admin: cell(true) } },
-  { action: "Export", note: "Download as CSV", cells: { employee: cell(false), manager: cell(true, "own team"), finance_admin: cell(true), hr_admin: cell(true) } },
-]
-
-export const APPROVAL_RULES = [
-  { title: "Travel requests", body: "Approved by the reporting manager. For overseas travel, tick the visa declaration on the form." },
-  { title: "Expense claims", body: "Approved by the reporting manager, then checked and paid by a Finance admin, who cannot pay their own claim." },
-  { title: "Receipts", body: `Keep your receipts; a Finance admin may ask for them before paying. Claims must be sent within ${CLAIM_WINDOW_DAYS} days of the trip ending.` },
-]

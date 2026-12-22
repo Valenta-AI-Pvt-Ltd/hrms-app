@@ -22,7 +22,7 @@ export default async function TravelExpensesPage({ params, searchParams }: { par
 
   return (
     <div className="space-y-4">
-      <TravelHeader orgSlug={orgSlug} page="expenses" counts={{ requests, expenses: r.total }} showPermissions={hr} />
+      <TravelHeader orgSlug={orgSlug} page="expenses" counts={{ requests, expenses: r.total }} />
       <TravelBar orgSlug={orgSlug} tab="expenses" filters={filters} mayExport={canExport(actor.role)} canAdd={r.canAdd} isHr={hr} choices={r.choices} selfId={actor.employeeId} links={links} currency={r.currency} />
       <Figures
         items={[
