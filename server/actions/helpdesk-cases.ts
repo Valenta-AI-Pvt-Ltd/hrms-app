@@ -1,7 +1,9 @@
 "use server"
 
 import { z } from "zod"
-import { CATEGORY_DESC_MAX, CATEGORY_ICONS, CATEGORY_NAME_MAX, FAQ_ANSWER_MAX, FAQ_QUESTION_MAX } from "@/lib/helpdesk-cases"
+import { UserError } from "@/lib/employee-edit"
+import { CATEGORY_DESC_MAX, CATEGORY_ICONS, CATEGORY_NAME_MAX, FAQ_ANSWER_MAX, FAQ_QUESTION_MAX, RAISE_PER_HOUR } from "@/lib/helpdesk-cases"
+import { allowCall } from "@/lib/rate-limit"
 import { run, valid, type RunResult } from "@/server/run"
 import {
   moveCategory, moveFaq, raiseCase, removeCategory, removeFaq, saveCategory, saveFaq,
@@ -45,7 +47,7 @@ export async function moveFaqAction(orgSlug: string, faqId: string, where: "up" 
 }
 
 const raise = z.object({
-  categoryId: z.string().min(1, "Choose a category").max(100),
+  categoryId: z.string().max(100), // empty: a general request, only while there are no categories
   title: z.string().trim().min(3, "Title must be 3 to 120 characters").max(120, "Title must be 3 to 120 characters"),
   description: z.string().trim().min(5, "Description must be 5 to 2000 characters").max(2000, "Description must be 5 to 2000 characters"),
 })
@@ -53,6 +55,8 @@ const raise = z.object({
 export async function raiseCaseAction(orgSlug: string, input: z.input<typeof raise>): Promise<RunResult & { id?: string }> {
   let newId: string | undefined
   const r = await run(orgSlug, "helpdesk-raise", async (actor) => {
+    // Shares the old ticket form's key, so the two together allow 10 an hour
+    if (!allowCall(`ticket:${actor.userId}`, RAISE_PER_HOUR, 60 * 60 * 1000)) throw new UserError("Too many requests in the last hour. Try again later.")
     const out = await raiseCase(actor, valid(raise, input))
     newId = out.id
     return "Your request has been raised"

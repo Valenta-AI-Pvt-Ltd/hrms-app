@@ -19,7 +19,7 @@ export default async function HelpdeskAskUsPage({ params }: { params: Promise<{ 
   return (
     <div className="space-y-5">
       <CasesTabs orgSlug={orgSlug} page="askus" isHr={isHrRole(actor.role)} />
-      <AskUs orgSlug={orgSlug} categories={categories} />
+      <AskUs orgSlug={orgSlug} categories={categories} isHr={isHrRole(actor.role)} />
     </div>
   )
 }

@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { asIcon, CATEGORY_NAME_MAX, DEFAULT_CATEGORIES, DEFAULT_FAQS, faqMatches, FAQ_ANSWER_MAX, validateCategory, validateFaq } from "./helpdesk-cases"
+import { asIcon, CATEGORY_NAME_MAX, categoryOptions, DEFAULT_CATEGORIES, DEFAULT_FAQS, faqMatches, FAQ_ANSWER_MAX, movedOrder, validateCategory, validateFaq } from "./helpdesk-cases"
 
 describe("validateCategory", () => {
   const ok = { name: "IT Support", description: "Hardware and access", icon: "Laptop", active: true }
@@ -61,5 +62,41 @@ describe("defaults", () => {
     // Every default FAQ names a category that exists in the default categories
     const names = new Set(DEFAULT_CATEGORIES.map((c) => c.name))
     for (const f of DEFAULT_FAQS) expect(names.has(f.category)).toBe(true)
+  })
+  it("match what the migration gave companies that existed before Ask Us", () => {
+    const sql = readFileSync("prisma/migrations/20261231100000_helpdesk_default_content/migration.sql", "utf8")
+    const q = (v: string) => `'${v.replace(/'/g, "''")}'`
+    DEFAULT_CATEGORIES.forEach((c, i) => expect(sql).toContain(`(${q(c.name)}, ${q(c.description)}, ${q(c.icon)}, ${i})`))
+    for (const f of DEFAULT_FAQS) {
+      expect(sql).toContain(q(f.question))
+      expect(sql).toContain(q(f.answer))
+    }
+  })
+})
+
+describe("movedOrder", () => {
+  const ids = ["a", "b", "c", "d"]
+  it("swaps an item with its neighbour", () => {
+    expect(movedOrder(ids, "c", "up")).toEqual(["a", "c", "b", "d"])
+    expect(movedOrder(ids, "a", "down")).toEqual(["b", "a", "c", "d"])
+  })
+  it("cannot move past either end, or an unknown item", () => {
+    expect(movedOrder(ids, "a", "up")).toBeNull()
+    expect(movedOrder(ids, "d", "down")).toBeNull()
+    expect(movedOrder(ids, "x", "up")).toBeNull()
+  })
+  it("does not change the list it was given", () => {
+    movedOrder(ids, "b", "up")
+    expect(ids).toEqual(["a", "b", "c", "d"])
+  })
+})
+
+describe("categoryOptions", () => {
+  it("lists the Ask Us categories first, in their order", () => {
+    expect(categoryOptions(["Letter Request", "IT Support"], [])).toEqual(["Letter Request", "IT Support"])
+  })
+  it("adds other categories the tickets carry, once each, sorted", () => {
+    const tickets = [{ category: "IT" }, { category: "General" }, { category: "IT Support" }, { category: "IT" }]
+    expect(categoryOptions(["IT Support"], tickets)).toEqual(["IT Support", "General", "IT"])
   })
 })

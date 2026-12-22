@@ -11,7 +11,10 @@ import { raiseCaseAction } from "@/server/actions/helpdesk-cases"
 import type { CategoryCard } from "@/server/helpdesk-cases"
 import { catIcon } from "./cat-icons"
 
-export function AskUs({ orgSlug, categories }: { orgSlug: string; categories: CategoryCard[] }) {
+// With no active categories, a request can still be raised; it is saved as a general one
+const GENERAL: CategoryCard = { id: "", name: "General request", description: "", icon: "HelpCircle", active: true, order: 0, tickets: 0 }
+
+export function AskUs({ orgSlug, categories, isHr }: { orgSlug: string; categories: CategoryCard[]; isHr: boolean }) {
   const router = useRouter()
   const [q, setQ] = useState("")
   const [raising, setRaising] = useState<CategoryCard | null>(null)
@@ -39,7 +42,12 @@ export function AskUs({ orgSlug, categories }: { orgSlug: string; categories: Ca
       {categories.length === 0 ? (
         <div className="rounded-2xl border border-line bg-white px-6 py-14 text-center">
           <p className="text-[15px] font-semibold text-ink">No categories yet</p>
-          <p className="mx-auto mt-1 max-w-md text-sm text-muted">HR can add Ask Us categories from the Manage tab. Each one becomes a card you can raise a request from.</p>
+          <p className="mx-auto mt-1 max-w-md text-sm text-muted">
+            {isHr
+              ? "Add Ask Us categories from the Manage tab. Each one becomes a card people raise a request from. Until then, people can raise a general request."
+              : "You can still raise a general request, and HR will get back to you."}
+          </p>
+          <button type="button" onClick={() => setRaising(GENERAL)} className={cn(mainBtn, "mt-5 h-9 px-4 text-[13px]")}>Raise a request</button>
         </div>
       ) : (
         <section aria-label="Ask us about" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

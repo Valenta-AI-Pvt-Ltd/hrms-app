@@ -22,7 +22,7 @@ export default async function HelpdeskTicketsPage({ params, searchParams }: { pa
   const showAll = sp.show === "all"
   const scope = { orgId: actor.orgId }
 
-  const [tickets, counts] = await Promise.all([
+  const [tickets, counts, categories] = await Promise.all([
     unscopedPrisma.helpDeskTicket.findMany({
       where: { ...scope, ...(showAll ? {} : { status: { notIn: ["RESOLVED", "CLOSED"] } }) },
       include: { createdBy: { select: { name: true, email: true } }, assignedTo: { select: { name: true, email: true } }, _count: { select: { replies: true } } },
@@ -30,6 +30,8 @@ export default async function HelpdeskTicketsPage({ params, searchParams }: { pa
       take: 100,
     }),
     unscopedPrisma.helpDeskTicket.groupBy({ by: ["status"], where: scope, _count: { _all: true } }),
+    // Every Ask Us category, hidden ones too: their tickets still need to be found
+    unscopedPrisma.helpDeskCategory.findMany({ where: scope, orderBy: [{ order: "asc" }, { createdAt: "asc" }], select: { name: true, icon: true } }),
   ])
 
   return (
@@ -39,6 +41,7 @@ export default async function HelpdeskTicketsPage({ params, searchParams }: { pa
         orgSlug={orgSlug}
         isHr={isHr}
         showAll={showAll}
+        categories={categories}
         tickets={tickets.map((t) => ({
           id: t.id, title: t.title, category: t.category, status: t.status, createdAt: t.createdAt.toISOString(),
           by: t.createdBy.name ?? t.createdBy.email, priority: t.priority, assignee: t.assignedTo ? t.assignedTo.name ?? t.assignedTo.email : null,

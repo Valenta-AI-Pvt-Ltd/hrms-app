@@ -5,6 +5,8 @@ export const CATEGORY_NAME_MAX = 60
 export const CATEGORY_DESC_MAX = 200
 export const FAQ_QUESTION_MAX = 200
 export const FAQ_ANSWER_MAX = 4000
+/** Requests a person may raise in an hour. Each one notifies every HR user. The same as the old ticket form. */
+export const RAISE_PER_HOUR = 10
 
 /** Icons HR can pick for an Ask Us card. The keys match lucide icon names used on the page. */
 export const CATEGORY_ICONS = ["HelpCircle", "Laptop", "Wallet", "FileText", "Receipt", "CalendarClock", "Users", "Plane", "Building2", "ShieldCheck"] as const
@@ -41,7 +43,34 @@ export const faqMatches = (q: string, faq: { question: string; answer: string; c
   return [faq.question, faq.answer, faq.category ?? ""].some((s) => s.toLowerCase().includes(needle))
 }
 
-/** The categories and FAQs a brand-new company starts with, so Ask Us is not empty on day one. */
+/**
+ * The ids in their new order after moving one item up or down, or null when it cannot move.
+ * The whole list is then saved as 0, 1, 2…, so gaps left by deleted items never misplace a move.
+ */
+export function movedOrder(ids: string[], id: string, dir: "up" | "down"): string[] | null {
+  const i = ids.indexOf(id)
+  const j = dir === "up" ? i - 1 : i + 1
+  if (i < 0 || j < 0 || j >= ids.length) return null
+  const next = [...ids]
+  ;[next[i], next[j]] = [next[j], next[i]]
+  return next
+}
+
+/**
+ * The categories to filter by: the company's Ask Us categories in their order, then any other
+ * category the tickets carry (from the old form, a general request, or a category renamed since).
+ */
+export function categoryOptions(askUs: string[], tickets: { category: string }[]): string[] {
+  const seen = new Set(askUs)
+  const others = [...new Set(tickets.map((t) => t.category))].filter((c) => c && !seen.has(c)).sort((a, b) => a.localeCompare(b))
+  return [...askUs, ...others]
+}
+
+/**
+ * The categories and FAQs a brand-new company starts with, so Ask Us is not empty on day one.
+ * Companies that existed before Ask Us got the same set from the migration
+ * 20261231100000_helpdesk_default_content: keep the two in step when this list changes.
+ */
 export const DEFAULT_CATEGORIES: { name: string; description: string; icon: CategoryIcon }[] = [
   { name: "General Queries", description: "Ask us anything about your workplace", icon: "HelpCircle" },
   { name: "Attendance Rectification", description: "Request manual rectification of attendance", icon: "CalendarClock" },

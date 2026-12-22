@@ -47,10 +47,13 @@ describe.skipIf(!enabled)("Help desk: Ask Us, FAQ and cases", () => {
     const [a, b] = [await org("cases-a"), await org("cases-b")]
     await add("hr", a.id, a.slug, "HR_ADMIN")
     await add("emp", a.id, a.slug, "EMPLOYEE")
+    await add("hr2", a.id, a.slug, "HR_MANAGER") // has help desk notices switched off
+    await db.userPreference.create({ data: { userId: people.hr2.userId, orgId: a.id, muted: ["helpdesk"] } })
     await add("stranger", b.id, b.slug, "HR_ADMIN")
   }, 60000)
   beforeEach(async () => {
     const orgId = { in: [people.hr.orgId, people.stranger.orgId] }
+    await db.notification.deleteMany({ where: { orgId } })
     await db.ticketReply.deleteMany({ where: { orgId } })
     await db.helpDeskTicket.deleteMany({ where: { orgId } })
     await db.helpDeskFaq.deleteMany({ where: { orgId } })
@@ -89,6 +92,42 @@ describe.skipIf(!enabled)("Help desk: Ask Us, FAQ and cases", () => {
     const second = (await cats("hr")).find((c) => c.name === "Second")!
     await (await act()).moveCategoryAction(as("hr").orgSlug, second.id, "up")
     expect((await cats("hr")).map((c) => c.name)).toEqual(["Second", "First"])
+  })
+
+  it("the first category starts at 0, like the starter ones", async () => {
+    await addCat("hr", { name: "Only" })
+    expect((await cats("hr"))[0].order).toBe(0)
+  })
+
+  it("moving after a delete moves one place, not to the top", async () => {
+    for (const name of ["General", "Attendance", "IT", "Finance", "Letters"]) await addCat("hr", { name })
+    const before = await cats("hr")
+    await (await act()).removeCategoryAction(as("hr").orgSlug, before.find((c) => c.name === "Attendance")!.id)
+    await (await act()).removeCategoryAction(as("hr").orgSlug, before.find((c) => c.name === "IT")!.id)
+    await (await act()).moveCategoryAction(as("hr").orgSlug, before.find((c) => c.name === "Letters")!.id, "up")
+    const after = await cats("hr")
+    expect(after.map((c) => c.name)).toEqual(["General", "Letters", "Finance"])
+    expect(after.map((c) => c.order)).toEqual([0, 1, 2])
+  })
+
+  it("with no categories, a general request can be raised; with categories it cannot", async () => {
+    const general = await (await act()).raiseCaseAction(as("emp").orgSlug, { categoryId: "", title: "Payslip question", description: "Where do I find my payslip?" })
+    expect(general.ok).toBe(true)
+    const ticket = await db.helpDeskTicket.findFirst({ where: { orgId: people.emp.orgId } })
+    expect(ticket?.category).toBe("General")
+    expect(ticket?.categoryId).toBeNull()
+
+    await addCat("hr", { name: "IT Support" })
+    const refused = await (await act()).raiseCaseAction(as("emp").orgSlug, { categoryId: "", title: "Another one", description: "Should pick a category" })
+    expect(refused.ok).toBe(false)
+  })
+
+  it("a new request tells every HR user, except those who muted help desk notices", async () => {
+    await addCat("hr", { name: "IT Support" })
+    const cat = (await cats("hr"))[0]
+    await (await act()).raiseCaseAction(as("emp").orgSlug, { categoryId: cat.id, title: "Laptop issue", description: "My laptop will not start" })
+    const told = await db.notification.findMany({ where: { orgId: people.hr.orgId, type: "helpdesk" }, select: { userId: true } })
+    expect(told.map((n) => n.userId)).toEqual([people.hr.userId])
   })
 
   it("an employee raises a request under an active category; an inactive one is refused", async () => {

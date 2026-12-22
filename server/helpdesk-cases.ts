@@ -2,8 +2,8 @@ import "server-only"
 import type { Role } from "@prisma/client"
 import type { Actor } from "@/lib/access"
 import { UserError } from "@/lib/employee-edit"
-import { asIcon, validateCategory, validateFaq, type CategoryInput, type FaqInput } from "@/lib/helpdesk-cases"
-import { notifyUser } from "@/lib/notify"
+import { asIcon, movedOrder, validateCategory, validateFaq, type CategoryInput, type FaqInput } from "@/lib/helpdesk-cases"
+import { safeLink } from "@/lib/notify"
 import { unscopedPrisma } from "@/lib/prisma"
 
 /*
@@ -68,11 +68,12 @@ export async function myRequests(actor: Actor) {
 
 /* ---------------- HR changes: categories ---------------- */
 
+/** The position after the last item; 0 for the first one, the same as the starter items. */
 async function nextOrder(table: "helpDeskCategory" | "helpDeskFaq", orgId: string) {
   const { _max } = table === "helpDeskCategory"
     ? await unscopedPrisma.helpDeskCategory.aggregate({ where: { orgId }, _max: { order: true } })
     : await unscopedPrisma.helpDeskFaq.aggregate({ where: { orgId }, _max: { order: true } })
-  return (_max.order ?? 0) + 1
+  return _max.order === null ? 0 : _max.order + 1
 }
 
 export async function saveCategory(actor: Actor, v: CategoryInput, id?: string): Promise<string> {
@@ -104,13 +105,9 @@ export async function removeCategory(actor: Actor, id: string): Promise<string> 
 export async function moveCategory(actor: Actor, id: string, dir: "up" | "down"): Promise<string> {
   mustHr(actor)
   const all = await unscopedPrisma.helpDeskCategory.findMany({ where: { orgId: actor.orgId }, ...catOrder, select: { id: true } })
-  const i = all.findIndex((c) => c.id === id)
-  const j = dir === "up" ? i - 1 : i + 1
-  if (i < 0 || j < 0 || j >= all.length) return "Nothing to move"
-  await unscopedPrisma.$transaction([
-    unscopedPrisma.helpDeskCategory.update({ where: { id: all[i].id }, data: { order: j } }),
-    unscopedPrisma.helpDeskCategory.update({ where: { id: all[j].id }, data: { order: i } }),
-  ])
+  const next = movedOrder(all.map((c) => c.id), id, dir)
+  if (!next) return "Nothing to move"
+  await unscopedPrisma.$transaction(next.map((cid, order) => unscopedPrisma.helpDeskCategory.update({ where: { id: cid }, data: { order } })))
   return "Order updated"
 }
 
@@ -148,34 +145,56 @@ export async function removeFaq(actor: Actor, id: string): Promise<string> {
 export async function moveFaq(actor: Actor, id: string, dir: "up" | "down"): Promise<string> {
   mustHr(actor)
   const all = await unscopedPrisma.helpDeskFaq.findMany({ where: { orgId: actor.orgId }, orderBy: [{ order: "asc" }, { createdAt: "asc" }], select: { id: true } })
-  const i = all.findIndex((f) => f.id === id)
-  const j = dir === "up" ? i - 1 : i + 1
-  if (i < 0 || j < 0 || j >= all.length) return "Nothing to move"
-  await unscopedPrisma.$transaction([
-    unscopedPrisma.helpDeskFaq.update({ where: { id: all[i].id }, data: { order: j } }),
-    unscopedPrisma.helpDeskFaq.update({ where: { id: all[j].id }, data: { order: i } }),
-  ])
+  const next = movedOrder(all.map((f) => f.id), id, dir)
+  if (!next) return "Nothing to move"
+  await unscopedPrisma.$transaction(next.map((fid, order) => unscopedPrisma.helpDeskFaq.update({ where: { id: fid }, data: { order } })))
   return "Order updated"
 }
 
 /* ---------------- Raising a request under a category ---------------- */
 
+/** The category of a request raised while the company has no active Ask Us categories. */
+export const GENERAL_CATEGORY = "General"
+
+/**
+ * Raises a request under an Ask Us category. With no category (an empty id), it is a general
+ * request, which is only allowed while the company has no active categories, so nobody is ever
+ * left without a way to ask.
+ */
 export async function raiseCase(actor: Actor, v: { categoryId: string; title: string; description: string }): Promise<{ id: string }> {
   const title = v.title?.trim() ?? ""
   const description = v.description?.trim() ?? ""
   if (title.length < 3 || title.length > 120) throw new UserError("Title must be 3 to 120 characters")
   if (description.length < 5 || description.length > 2000) throw new UserError("Description must be 5 to 2000 characters")
-  const cat = await unscopedPrisma.helpDeskCategory.findFirst({ where: { id: v.categoryId, orgId: actor.orgId, active: true }, select: { id: true, name: true } })
-  if (!cat) throw new UserError("Choose a category from Ask Us")
+  let cat: { id: string | null; name: string }
+  if (v.categoryId) {
+    const found = await unscopedPrisma.helpDeskCategory.findFirst({ where: { id: v.categoryId, orgId: actor.orgId, active: true }, select: { id: true, name: true } })
+    if (!found) throw new UserError("Choose a category from Ask Us")
+    cat = found
+  } else {
+    const any = await unscopedPrisma.helpDeskCategory.count({ where: { orgId: actor.orgId, active: true } })
+    if (any > 0) throw new UserError("Choose a category from Ask Us")
+    cat = { id: null, name: GENERAL_CATEGORY }
+  }
   const ticket = await unscopedPrisma.helpDeskTicket.create({
     data: { orgId: actor.orgId, title, description, category: cat.name, categoryId: cat.id, status: "OPEN", priority: "MEDIUM", createdById: actor.userId },
   })
-  // Tell HR there is a new request (best effort)
+  await tellHr(actor, { title: "New help desk request", body: `${cat.name}: ${title}`, link: `/${actor.orgSlug}/helpdesk/${ticket.id}` })
+  return { id: ticket.id }
+}
+
+/** Tells every active HR user, except the one who raised it and those who muted help desk notices. Best effort. */
+async function tellHr(actor: Actor, n: { title: string; body: string; link: string }) {
   try {
-    const hr = await unscopedPrisma.user.findMany({ where: { orgId: actor.orgId, role: { in: HR_ROLES }, isActive: true, id: { not: actor.userId } }, select: { id: true }, take: 25 })
-    await Promise.all(hr.map((u) => notifyUser({ orgId: actor.orgId, userId: u.id, title: "New help desk request", body: `${cat.name}: ${title}`, type: "helpdesk", link: `/${actor.orgSlug}/helpdesk/${ticket.id}` })))
+    const hr = await unscopedPrisma.user.findMany({
+      where: { orgId: actor.orgId, role: { in: HR_ROLES }, isActive: true, id: { not: actor.userId }, OR: [{ preference: { is: null } }, { preference: { is: { NOT: { muted: { has: "helpdesk" } } } } }] },
+      select: { id: true },
+    })
+    if (hr.length === 0) return
+    await unscopedPrisma.notification.createMany({
+      data: hr.map((u) => ({ orgId: actor.orgId, userId: u.id, title: n.title.slice(0, 120), body: n.body.slice(0, 500), type: "helpdesk", link: safeLink(n.link) })),
+    })
   } catch (e) {
     console.error("[helpdesk] HR was not told of the new request", e)
   }
-  return { id: ticket.id }
 }
