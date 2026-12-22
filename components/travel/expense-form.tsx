@@ -4,7 +4,7 @@ import { useState } from "react"
 import { Field, fieldCls, mainBtn, Panel, plainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
-import { EXPENSE_CATEGORIES, partsTotal, round2 } from "@/lib/travel"
+import { EXPENSE_CATEGORIES, money, partsTotal, round2 } from "@/lib/travel"
 import { cn } from "@/lib/utils"
 import { saveTravelExpenseAction } from "@/server/actions/travel"
 import type { TravelExpenseRow, TravelPerson } from "@/server/travel"
@@ -16,7 +16,7 @@ type Form = { employeeId: string; requestId: string; placeOfVisit: string; tripS
 const emptyParts: Parts = { tickets: 0, lodging: 0, incidentals: 0, localConveyance: 0, misc: 0 }
 const empty = (id: string): Form => ({ employeeId: id, requestId: "", placeOfVisit: "", tripStartDate: "", tripEndDate: "", purpose: "", ...emptyParts })
 
-export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, editing, onClose }: { orgSlug: string; choices: TravelPerson[]; isHr: boolean; selfId: string | null; links: Links; editing: TravelExpenseRow | null; onClose: () => void }) {
+export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, currency, editing, onClose }: { orgSlug: string; choices: TravelPerson[]; isHr: boolean; selfId: string | null; links: Links; currency: string; editing: TravelExpenseRow | null; onClose: () => void }) {
   const { pending, message, run } = useRun()
   const first = choices.find((c) => c.id === selfId)?.id ?? choices[0]?.id ?? ""
   const [f, setF] = useState<Form>(
@@ -31,7 +31,7 @@ export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, editing, on
   const send = (draft: boolean) =>
     run(() => saveTravelExpenseAction(orgSlug, { ...f, requestId: f.requestId || null, totalAmount: total, draft }, editing?.id), onClose)
 
-  const money = (key: keyof Parts, label: string) => (
+  const moneyField = (key: keyof Parts, label: string) => (
     <Field label={label}>
       <input
         type="number" min={0} step="0.01" inputMode="decimal"
@@ -88,11 +88,11 @@ export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, editing, on
           <h3 className="text-[15px] font-semibold text-ink">Amounts</h3>
           <p className="-mt-2 text-[13px] text-muted">Enter what each part cost. The total is added up for you.</p>
           <div className="grid gap-4 sm:grid-cols-2">
-            {EXPENSE_CATEGORIES.map((c) => <div key={c.key}>{money(c.key, c.label)}</div>)}
+            {EXPENSE_CATEGORIES.map((c) => <div key={c.key}>{moneyField(c.key, c.label)}</div>)}
           </div>
           <div className="flex items-center justify-between rounded-xl bg-page px-4 py-3">
             <span className="text-[13px] font-semibold text-ink">Total amount</span>
-            <span className="text-lg font-semibold tabular-nums text-ink">{total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <span className="text-lg font-semibold tabular-nums text-ink">{money(total, currency)}</span>
           </div>
           {total <= 0 && <p className="text-[13px] text-red-600">Enter at least one amount above.</p>}
         </section>

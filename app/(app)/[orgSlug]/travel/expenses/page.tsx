@@ -23,7 +23,7 @@ export default async function TravelExpensesPage({ params, searchParams }: { par
   return (
     <div className="space-y-4">
       <TravelHeader orgSlug={orgSlug} page="expenses" counts={{ requests, expenses: r.total }} showPermissions={hr} />
-      <TravelBar orgSlug={orgSlug} tab="expenses" filters={filters} mayExport={canExport(actor.role)} canAdd={r.canAdd} isHr={hr} choices={r.choices} selfId={actor.employeeId} links={links} />
+      <TravelBar orgSlug={orgSlug} tab="expenses" filters={filters} mayExport={canExport(actor.role)} canAdd={r.canAdd} isHr={hr} choices={r.choices} selfId={actor.employeeId} links={links} currency={r.currency} />
       <Figures
         items={[
           { label: "Claimed", value: r.figures.total, note: "in this view" },
@@ -32,7 +32,7 @@ export default async function TravelExpensesPage({ params, searchParams }: { par
           { label: "Paid", value: r.figures.paid, note: "reimbursed" },
         ]}
       />
-      <ExpenseList orgSlug={orgSlug} rows={r.rows} total={r.total} page={r.page} pages={r.pages} size={filters.size} choices={r.choices} isHr={hr} selfId={actor.employeeId} links={links} />
+      <ExpenseList orgSlug={orgSlug} rows={r.rows} total={r.total} page={r.page} pages={r.pages} size={filters.size} choices={r.choices} isHr={hr} selfId={actor.employeeId} links={links} currency={r.currency} />
     </div>
   )
 }

@@ -13,7 +13,7 @@ export function StatusTag({ status, label }: { status: TravelStatus; label?: str
 /** For the status filter chips, tab-aware: every status but a draft, which only its owner sees. */
 export function statusOptions(tab: "requests" | "expenses"): (readonly [TravelStatus, string])[] {
   const base: TravelStatus[] = tab === "expenses"
-    ? ["PENDING", "APPROVED", "PAID", "REJECTED", "DRAFT"]
+    ? ["PENDING", "APPROVED", "PAID", "REJECTED", "CANCELLED", "DRAFT"]
     : ["PENDING", "APPROVED", "REJECTED", "CANCELLED", "DRAFT"]
   return base.map((s) => [s, statusLabel(s, tab)] as const)
 }

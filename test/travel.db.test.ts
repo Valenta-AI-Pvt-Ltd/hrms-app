@@ -217,25 +217,54 @@ describe.skipIf(!enabled)("Travel and reimbursement", () => {
     expect((page as { figures: { paid: number } }).figures.paid).toBe(1)
   })
 
-  it("permissions: HR reads the matrix, a Finance admin can save an override, a manager cannot", async () => {
-    const rows = await (await srv()).getTravelAccess(as("hr"))
-    expect(rows.length).toBeGreaterThan(0)
-
-    const saved = await (await act()).saveTravelAccessAction(as("hr").orgSlug, { "See all records": { manager: true } })
-    expect(saved.ok).toBe(true)
-    const after = await (await srv()).getTravelAccess(as("hr"))
-    expect(after.find((r) => r.action === "See all records")!.cells.manager.on).toBe(true)
-
-    const denied = await (await act()).saveTravelAccessAction(as("boss").orgSlug, { "See all records": { manager: false } })
-    expect(denied.ok).toBe(false)
+  it("HR cannot approve or pay their own records, the same way nobody approves their own leave", async () => {
+    await request("hr", "hr")
+    const id = (await theRequests("hr"))[0].id
+    const self = await (await act()).decideTravelRequestAction(as("hr").orgSlug, id, "approve", "")
+    expect(self.ok).toBe(false) // an HR admin is not exempt from the own-request rule
+    expect((await theRequests("hr"))[0].status).toBe("PENDING")
   })
 
-  it("permissions: an employee cannot read the matrix, and each workspace keeps its own", async () => {
+  it("a Finance admin cannot pay their own claim", async () => {
+    await expense("hr", "hr")
+    const id = (await theExpenses("hr"))[0].id
+    // Put it in the paid-ready state directly, since only another Finance admin could approve it.
+    await db.travelExpense.update({ where: { id }, data: { status: "APPROVED", approverId: people.boss.userId, approvedAt: new Date() } })
+    const self = await (await act()).markPaidExpenseAction(as("hr").orgSlug, id)
+    expect(self.ok).toBe(false)
+    expect((await theExpenses("hr"))[0].status).toBe("APPROVED") // unchanged
+  })
+
+  it("cancelling a never-sent draft deletes it, so there is no numberless cancelled row", async () => {
+    await request("asha", "asha", { draft: true })
+    const draft = (await theRequests("asha"))[0]
+    expect(draft.number).toBeNull()
+    const out = await (await act()).decideTravelRequestAction(as("asha").orgSlug, draft.id, "cancel", "")
+    expect(out.ok).toBe(true)
+    expect(await db.travelRequest.findUnique({ where: { id: draft.id } })).toBeNull() // gone, not CANCELLED
+  })
+
+  it("one approved request cannot be claimed on two live expenses", async () => {
+    await request("asha", "asha")
+    const req = (await theRequests("asha"))[0]
+    await (await act()).decideTravelRequestAction(as("hr").orgSlug, req.id, "approve", "")
+    const first = await expense("asha", "asha", { requestId: req.id })
+    expect(first.ok).toBe(true)
+    const second = await expense("asha", "asha", { requestId: req.id })
+    expect(second.ok).toBe(false) // already claimed on the first expense
+  })
+
+  it("permissions: HR reads the matrix as a reference, and its defaults match how approvals work", async () => {
+    const rows = await (await srv()).getTravelAccess(as("hr"))
+    expect(rows.length).toBeGreaterThan(0)
+    const approve = rows.find((r) => r.action === "Approve or reject")!
+    expect(approve.cells.employee.on).toBe(false)
+    expect(approve.cells.hr_admin.on).toBe(true)
+    const pay = rows.find((r) => r.action === "Mark a claim as paid")!
+    expect(pay.cells.finance_admin.on).toBe(true)
+  })
+
+  it("permissions: an employee cannot read the matrix", async () => {
     await expect((await srv()).getTravelAccess(as("asha"))).rejects.toThrow()
-    const cross = await (await act()).saveTravelAccessAction(as("stranger").orgSlug, { "See all records": { manager: true } })
-    expect(cross.ok).toBe(true) // stranger saves in their own org
-    // asha's org (hr) is unaffected by the stranger's save
-    const mine = await (await srv()).getTravelAccess(as("hr"))
-    expect(mine.find((r) => r.action === "See all records")!.cells.manager.on).toBeTypeOf("boolean")
   })
 })

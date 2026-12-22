@@ -17,12 +17,10 @@ export default async function TravelPermissionsPage({ params }: { params: Promis
     travelCount(actor, "requests"),
     travelCount(actor, "expenses"),
   ])
-  const canEdit = actor.role === "SUPER_ADMIN" || actor.role === "HR_ADMIN"
-
   return (
     <div className="space-y-4">
       <TravelHeader orgSlug={orgSlug} page="permissions" counts={{ requests, expenses }} showPermissions />
-      <TravelPermissions rows={rows} canEdit={canEdit} />
+      <TravelPermissions rows={rows} />
     </div>
   )
 }

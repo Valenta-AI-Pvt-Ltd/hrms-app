@@ -1,34 +1,18 @@
-"use client"
-
-import { useMemo, useState } from "react"
 import { Check, Minus } from "lucide-react"
-import { mainBtn, plainBtn } from "@/components/it-assets/panel"
-import { RunMessage } from "@/components/ui/run-message"
-import { useRun } from "@/components/use-run"
-import { saveTravelAccessAction } from "@/server/actions/travel"
 import { APPROVAL_RULES, TRAVEL_ROLES, TRAVEL_ROLE_LABEL, type TravelAccessRow, type TravelRole } from "@/lib/travel"
 
-type State = Record<string, Record<TravelRole, boolean>>
-
-const toState = (rows: TravelAccessRow[]): State =>
-  Object.fromEntries(rows.map((row) => [row.action, Object.fromEntries(TRAVEL_ROLES.map((r) => [r, row.cells[r].on])) as Record<TravelRole, boolean>]))
-
-/** The role × action grid. HR edits who may do what; Finance and HR admins can save. */
-export function TravelPermissions({ rows, canEdit }: { rows: TravelAccessRow[]; canEdit: boolean }) {
-  const initial = useMemo(() => toState(rows), [rows])
-  const [state, setState] = useState<State>(initial)
-  const { pending, message, run } = useRun()
-
-  const dirty = JSON.stringify(state) !== JSON.stringify(initial)
-  const toggle = (action: string, role: TravelRole) =>
-    canEdit && setState((old) => ({ ...old, [action]: { ...old[action], [role]: !old[action][role] } }))
-
-  function save() {
-    run(() => saveTravelAccessAction(window.location.pathname.split("/")[1], state))
-  }
-
+/**
+ * The role × action grid, shown as a read-only reference of how travel approvals actually work.
+ * Approvals are driven by the workspace's reporting lines (the same routing leave and timesheets use),
+ * so this grid is a guide rather than an editable policy: nothing here is saved or enforced on its own.
+ */
+export function TravelPermissions({ rows }: { rows: TravelAccessRow[] }) {
   return (
     <div className="space-y-6">
+      <p className="text-[13px] text-muted">
+        How travel requests and claims are approved, by role. This is a reference: approvals follow the
+        workspace&apos;s reporting lines, the same way leave and timesheets do.
+      </p>
       <div className="overflow-x-auto rounded-2xl border border-line bg-white">
         <table className="w-full min-w-[46rem] border-collapse text-sm">
           <thead>
@@ -50,20 +34,17 @@ export function TravelPermissions({ rows, canEdit }: { rows: TravelAccessRow[]; 
                   <span className="block text-[12px] font-normal text-muted">{row.note}</span>
                 </th>
                 {TRAVEL_ROLES.map((r) => {
-                  const on = state[row.action][r]
+                  const on = row.cells[r].on
                   const note = row.cells[r].note
                   return (
                     <td key={r} className="px-3 py-3 text-center align-top">
-                      <button
-                        type="button"
-                        onClick={() => toggle(row.action, r)}
-                        disabled={!canEdit}
-                        aria-pressed={on}
-                        aria-label={`${row.action} — ${TRAVEL_ROLE_LABEL[r].label}: ${on ? "allowed" : "not allowed"}`}
-                        className={`inline-flex h-7 w-7 items-center justify-center rounded-full ${on ? "bg-brand text-white" : "bg-page text-gray-400"} ${canEdit ? "hover:opacity-80" : "cursor-default"}`}
+                      <span
+                        role="img"
+                        aria-label={`${row.action} — ${TRAVEL_ROLE_LABEL[r as TravelRole].label}: ${on ? "allowed" : "not allowed"}`}
+                        className={`inline-flex h-7 w-7 items-center justify-center rounded-full ${on ? "bg-brand text-white" : "bg-page text-gray-400"}`}
                       >
                         {on ? <Check className="h-4 w-4" aria-hidden /> : <Minus className="h-4 w-4" aria-hidden />}
-                      </button>
+                      </span>
                       {on && note && <span className="mt-1 block text-[11px] text-muted">{note}</span>}
                     </td>
                   )
@@ -73,18 +54,6 @@ export function TravelPermissions({ rows, canEdit }: { rows: TravelAccessRow[]; 
           </tbody>
         </table>
       </div>
-
-      {canEdit && (
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="button" onClick={save} disabled={pending || !dirty} className={mainBtn}>
-            {pending ? "Saving…" : "Save changes"}
-          </button>
-          {dirty && !pending && (
-            <button type="button" onClick={() => setState(initial)} className={plainBtn}>Reset</button>
-          )}
-          <RunMessage message={message} />
-        </div>
-      )}
 
       <section aria-labelledby="approval-rules">
         <h2 id="approval-rules" className="text-sm font-semibold text-ink">Approval rules</h2>

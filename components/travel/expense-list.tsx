@@ -7,6 +7,7 @@ import { Pager } from "@/components/hr-desk/desk-bar"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { PAGE_SIZES } from "@/lib/hr-desk"
+import { money } from "@/lib/travel"
 import { cn } from "@/lib/utils"
 import { decideTravelExpenseAction, markPaidExpenseAction, removeTravelExpenseAction } from "@/server/actions/travel"
 import type { TravelExpenseRow, TravelPerson } from "@/server/travel"
@@ -15,11 +16,11 @@ import { StatusTag } from "./status-tag"
 
 type Links = { id: string; employeeId: string; label: string }[]
 const HEADS = ["Expense ID", "Employee", "Place", "Trip dates", "Request", "Total", "Status", "Added by / time"]
-const amount = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-type Props = { orgSlug: string; rows: TravelExpenseRow[]; total: number; page: number; pages: number; size: number; choices: TravelPerson[]; isHr: boolean; selfId: string | null; links: Links }
+type Props = { orgSlug: string; rows: TravelExpenseRow[]; total: number; page: number; pages: number; size: number; choices: TravelPerson[]; isHr: boolean; selfId: string | null; links: Links; currency: string }
 
-export function ExpenseList({ orgSlug, rows, total, page, pages, size, choices, isHr, selfId, links }: Props) {
+export function ExpenseList({ orgSlug, rows, total, page, pages, size, choices, isHr, selfId, links, currency }: Props) {
+  const amount = (n: number) => money(n, currency)
   const [editing, setEditing] = useState<TravelExpenseRow | null>(null)
   const { pending, message, run } = useRun()
   const anyAction = rows.some((r) => r.may || r.mayDecide || r.mayPay)
@@ -78,7 +79,7 @@ export function ExpenseList({ orgSlug, rows, total, page, pages, size, choices, 
                       {r.mayPay && <button type="button" disabled={pending} onClick={() => window.confirm(`Mark ${r.code} as paid? This records the reimbursement.`) && run(() => markPaidExpenseAction(orgSlug, r.id))} className="h-9 rounded-lg border border-brand bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-dark">Mark as paid</button>}
                       {r.may && r.draft && <button type="button" onClick={() => setEditing(r)} className="h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold hover:bg-page">Continue</button>}
                       {r.may && !r.draft && isHr && <button type="button" onClick={() => setEditing(r)} className="h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold hover:bg-page">Edit</button>}
-                      {r.may && (r.status === "PENDING" || r.status === "DRAFT") && !r.mayDecide && (
+                      {r.may && r.status === "PENDING" && !r.mayDecide && (
                         <button type="button" disabled={pending} onClick={() => window.confirm(`Cancel ${r.code}?`) && run(() => decideTravelExpenseAction(orgSlug, r.id, "cancel", ""))} className="h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-muted hover:bg-page">Cancel</button>
                       )}
                       {r.may && r.draft && (
@@ -95,7 +96,7 @@ export function ExpenseList({ orgSlug, rows, total, page, pages, size, choices, 
         </table>
       </div>
       <Pager page={page} pages={pages} size={size} sizes={PAGE_SIZES} shown={rows.length} total={total} one="travel expense" many="travel expenses" hint="Link one to an approved request for the trip" />
-      {editing && <ExpenseForm orgSlug={orgSlug} choices={choices} isHr={isHr} selfId={selfId} links={links} editing={editing} onClose={() => setEditing(null)} />}
+      {editing && <ExpenseForm orgSlug={orgSlug} choices={choices} isHr={isHr} selfId={selfId} links={links} currency={currency} editing={editing} onClose={() => setEditing(null)} />}
     </div>
   )
 }

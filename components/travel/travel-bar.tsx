@@ -26,9 +26,10 @@ type Props = {
   choices: TravelPerson[]
   selfId: string | null
   links?: Links // approved requests an expense can be attached to
+  currency?: string
 }
 
-export function TravelBar({ orgSlug, tab, filters, mayExport, canAdd, isHr, choices, selfId, links = [] }: Props) {
+export function TravelBar({ orgSlug, tab, filters, mayExport, canAdd, isHr, choices, selfId, links = [], currency = "INR" }: Props) {
   const { go, pending } = useAddress()
   const address = useSearchParams()
   const [adding, setAdding] = useState(false)
@@ -79,7 +80,7 @@ export function TravelBar({ orgSlug, tab, filters, mayExport, canAdd, isHr, choi
 
       {open && <TravelFilter tab={tab} filters={filters} onClose={() => setOpen(false)} onApply={(f) => { setOpen(false); go(f) }} />}
       {adding && tab === "requests" && <RequestForm orgSlug={orgSlug} choices={choices} isHr={isHr} selfId={selfId} editing={null} onClose={() => setAdding(false)} />}
-      {adding && tab === "expenses" && <ExpenseForm orgSlug={orgSlug} choices={choices} isHr={isHr} selfId={selfId} links={links} editing={null} onClose={() => setAdding(false)} />}
+      {adding && tab === "expenses" && <ExpenseForm orgSlug={orgSlug} choices={choices} isHr={isHr} selfId={selfId} links={links} currency={currency} editing={null} onClose={() => setAdding(false)} />}
     </div>
   )
 }

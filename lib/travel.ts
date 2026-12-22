@@ -24,6 +24,27 @@ export function statusLabel(status: TravelStatus, tab: "requests" | "expenses"):
 /** Only an approved expense claim can be marked as paid, and only by Finance. */
 export const canPay = (status: TravelStatus) => status === "APPROVED"
 
+/** An amount with the workspace currency, e.g. "₹1,234.50". Falls back to the code if it is unknown. */
+export function money(amount: number, currency = "INR"): string {
+  try {
+    return new Intl.NumberFormat("en-IN", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount)
+  } catch {
+    return `${currency} ${amount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  }
+}
+
+/** Claims must be sent within this many days of the trip ending. */
+export const CLAIM_WINDOW_DAYS = 30
+
+/** Whether a claim for a trip ending on `tripEndIso` may still be sent on `todayIso`. */
+export function claimWithinWindow(tripEndIso: string, todayIso: string): boolean {
+  const end = asDate(tripEndIso)
+  const today = asDate(todayIso)
+  if (!end || !today) return true // a bad date is caught by validateExpense, not here
+  const days = Math.floor((today.getTime() - end.getTime()) / 86_400_000)
+  return days <= CLAIM_WINDOW_DAYS
+}
+
 // The per diem bands shown on the request form. "None" means no per diem is claimed.
 export const PER_DIEM_BANDS = ["None", "Domestic – Standard", "Domestic – Metro", "International – Tier 1", "International – Tier 2"] as const
 export type PerDiem = (typeof PER_DIEM_BANDS)[number]
@@ -114,27 +135,31 @@ export function tripDays(fromIso: string, toIso: string): number {
 /** Only a pending record can be approved or rejected. */
 export const canDecide = (status: TravelStatus) => status === "PENDING"
 
-export const TRAVEL_REQUEST_HEAD = ["Travel ID", "Employee", "From", "To", "Departure", "Return", "Purpose", "Billable", "Customer", "Per diem", "Status"]
+// The export uses the same wording people see on screen (statusLabel), so a CSV never says "Pending"
+// where the page says "Waiting for manager", and the amount columns match the form's category names.
+export const TRAVEL_REQUEST_HEAD = ["Travel ID", "Employee", "From", "To", "Departure", "Return", "Purpose", "Billable", "Customer", "Per diem", "Status", "Rejection reason"]
 
 export type TravelRequestRow = {
   number: number | null; name: string; fromCity: string; toCity: string
   departureDate: string; returnDate: string; purpose: string
   billable: boolean; customerName: string | null; perDiem: string | null; status: TravelStatus
+  rejectionNote?: string | null
 }
 
 export function requestCsvRow(r: TravelRequestRow): (string | number)[] {
-  return [r.number ?? "", r.name, r.fromCity, r.toCity, r.departureDate, r.returnDate, r.purpose, r.billable ? "Yes" : "No", r.customerName ?? "", r.perDiem ?? "", STATUS_LABEL[r.status]]
+  return [r.number ?? "", r.name, r.fromCity, r.toCity, r.departureDate, r.returnDate, r.purpose, r.billable ? "Yes" : "No", r.customerName ?? "", r.perDiem ?? "", statusLabel(r.status, "requests"), r.rejectionNote ?? ""]
 }
 
-export const TRAVEL_EXPENSE_HEAD = ["Expense ID", "Employee", "Place of visit", "Trip start", "Trip end", "Purpose", "Tickets", "Lodging", "Incidentals", "Local conveyance", "Misc", "Total", "Status"]
+export const TRAVEL_EXPENSE_HEAD = ["Expense ID", "Employee", "Place of visit", "Trip start", "Trip end", "Purpose", "Tickets", "Stay", "Meals", "Local travel", "Other", "Total", "Status", "Currency", "Linked request", "Paid on", "Rejection reason"]
 
 export type TravelExpenseRow = {
   number: number | null; name: string; placeOfVisit: string; tripStartDate: string; tripEndDate: string; purpose: string
   tickets: number; lodging: number; incidentals: number; localConveyance: number; misc: number; totalAmount: number; status: TravelStatus
+  currency?: string; requestCode?: string | null; paidText?: string | null; rejectionNote?: string | null
 }
 
 export function expenseCsvRow(e: TravelExpenseRow): (string | number)[] {
-  return [e.number ?? "", e.name, e.placeOfVisit, e.tripStartDate, e.tripEndDate, e.purpose, e.tickets, e.lodging, e.incidentals, e.localConveyance, e.misc, e.totalAmount, STATUS_LABEL[e.status]]
+  return [e.number ?? "", e.name, e.placeOfVisit, e.tripStartDate, e.tripEndDate, e.purpose, e.tickets, e.lodging, e.incidentals, e.localConveyance, e.misc, e.totalAmount, statusLabel(e.status, "expenses"), e.currency ?? "INR", e.requestCode ?? "", e.paidText ?? "", e.rejectionNote ?? ""]
 }
 
 export type TravelFilters = {
@@ -186,15 +211,14 @@ export const TRAVEL_ACCESS: TravelAccessRow[] = [
   { action: "Submit an expense claim", note: "Add record in Travel expenses", cells: { employee: cell(true), manager: cell(true), finance_admin: cell(true), hr_admin: cell(true) } },
   { action: "Add a record for someone else", note: "e.g. for an employee without access", cells: { employee: cell(false), manager: cell(true, "reportees"), finance_admin: cell(true), hr_admin: cell(true) } },
   { action: "Edit before approval", note: "Change a draft or a pending request", cells: { employee: cell(true, "own"), manager: cell(true, "reportees"), finance_admin: cell(true), hr_admin: cell(true) } },
-  { action: "Approve or reject", note: "Requests and claims", cells: { employee: cell(false), manager: cell(true, "reportees"), finance_admin: cell(true, "claims"), hr_admin: cell(false) } },
-  { action: "Mark a claim as paid", note: "After payment is made", cells: { employee: cell(false), manager: cell(false), finance_admin: cell(true), hr_admin: cell(false) } },
+  { action: "Approve or reject", note: "Requests and claims", cells: { employee: cell(false), manager: cell(true, "reportees"), finance_admin: cell(true), hr_admin: cell(true) } },
+  { action: "Mark a claim as paid", note: "After payment is made", cells: { employee: cell(false), manager: cell(false), finance_admin: cell(true), hr_admin: cell(true) } },
   { action: "See all records", note: "Every employee", cells: { employee: cell(false), manager: cell(false), finance_admin: cell(true), hr_admin: cell(true) } },
-  { action: "Export and import", note: "Excel / CSV", cells: { employee: cell(false), manager: cell(true, "own team"), finance_admin: cell(true), hr_admin: cell(true) } },
-  { action: "Change these settings", note: "Permissions and approval rules", cells: { employee: cell(false), manager: cell(false), finance_admin: cell(true), hr_admin: cell(true) } },
+  { action: "Export", note: "Download as CSV", cells: { employee: cell(false), manager: cell(true, "own team"), finance_admin: cell(true), hr_admin: cell(true) } },
 ]
 
 export const APPROVAL_RULES = [
-  { title: "Travel requests", body: "Approved by the reporting manager. Overseas trips also need the department head." },
-  { title: "Expense claims", body: "Approved by the reporting manager, then checked and paid by Finance." },
-  { title: "Receipts", body: "Required for every expense over ₹500. Claims must be sent within 30 days of the trip." },
+  { title: "Travel requests", body: "Approved by the reporting manager. For overseas travel, tick the visa declaration on the form." },
+  { title: "Expense claims", body: "Approved by the reporting manager, then checked and paid by a Finance admin, who cannot pay their own claim." },
+  { title: "Receipts", body: `Keep your receipts; a Finance admin may ask for them before paying. Claims must be sent within ${CLAIM_WINDOW_DAYS} days of the trip ending.` },
 ]
