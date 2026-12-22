@@ -2183,3 +2183,83 @@ model OnboardingAccess {
 
   @@map("onboarding_access")
 }
+
+// ---------------- Company file library (Files / Documents) ----------------
+
+enum FileScope {
+  MY // a person's own files
+  TEAM // shared with a department
+  ORG // company-wide
+}
+
+enum FileVisibility {
+  EVERYONE
+  MANAGERS
+  HR
+  TEAM
+}
+
+enum FileUploader {
+  HR_ADMINS
+  MANAGERS
+  EVERYONE
+}
+
+model FileFolder {
+  id          String         @id @default(cuid())
+  orgId       String
+  name        String
+  description String?
+  scope       FileScope      @default(ORG)
+  section     String? // the group header for ORG folders, e.g. "Policies", "Holidays"
+  team        String? // department, for TEAM scope and TEAM visibility
+  ownerId     String? // user id, for MY scope
+  visibility  FileVisibility @default(EVERYONE)
+  uploader    FileUploader   @default(HR_ADMINS)
+  tone        String? // card colour key: slate, teal, violet, amber, grey
+  badge       String? // a small label, e.g. "Current", "Archive"
+  pinned      Boolean        @default(false) // shown under Quick access
+  order       Int            @default(0)
+  createdById String
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  files       OrgFile[]
+
+  @@index([orgId, scope])
+  @@index([orgId, ownerId])
+  @@map("file_folders")
+}
+
+model OrgFile {
+  id              String     @id @default(cuid())
+  orgId           String
+  folderId        String
+  name            String
+  description     String?
+  fileUrl         String // see lib/storage
+  contentType     String?
+  fileSize        Int?
+  readRequired    Boolean    @default(false)
+  uploadedById    String?
+  uploadedByLabel String? // e.g. "HR team"
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  folder          FileFolder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  acks            FileAck[]
+
+  @@index([orgId, folderId])
+  @@map("org_files")
+}
+
+model FileAck {
+  id             String   @id @default(cuid())
+  orgId          String
+  fileId         String
+  userId         String
+  acknowledgedAt DateTime @default(now())
+  file           OrgFile  @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@unique([fileId, userId])
+  @@index([orgId, userId])
+  @@map("file_acknowledgements")
+}
