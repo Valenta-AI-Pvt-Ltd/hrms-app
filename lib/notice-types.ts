@@ -8,7 +8,6 @@ export const NOTICE_TYPES = [
   { key: "hrdesk", label: "HR Desk", hint: "HR answered your request, or your onboarding started" },
   { key: "people", label: "Team changes", hint: "New people report to you" },
   { key: "attendance", label: "Attendance", hint: "You or someone on your team did not check in or out" },
-  { key: "general", label: "Allocations and exits", hint: "Your allocation changed, or an exit interview of your team was submitted" },
   { key: "feed", label: "Feeds", hint: "A comment on your post" },
   { key: "feedback", label: "Feedback", hint: "A colleague gave you feedback" },
   { key: "job", label: "Jobs", hint: "You were added to a job" },

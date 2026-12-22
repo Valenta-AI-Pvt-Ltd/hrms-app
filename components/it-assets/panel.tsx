@@ -36,7 +36,7 @@ export function Panel({ title, side = false, wide = false, busy = false, onClose
       onMouseDown={(e) => side && e.target === e.currentTarget && onClose()}
       className={cn(
         "bg-white text-left text-ink shadow-xl backdrop:bg-ink/40",
-        side ? cn("m-0 ml-auto h-dvh max-h-none max-w-[92vw]", wide ? "w-[46rem]" : "w-[21rem]") : cn("m-auto max-h-[92dvh] w-[calc(100vw-1.5rem)] rounded-2xl", wide ? "max-w-5xl" : "max-w-lg")
+        side ? "m-0 ml-auto h-dvh max-h-none w-[21rem] max-w-[92vw]" : cn("m-auto max-h-[92dvh] w-[calc(100vw-1.5rem)] rounded-2xl", wide ? "max-w-5xl" : "max-w-lg")
       )}
     >
       <div className="p-5">
