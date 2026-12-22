@@ -4,7 +4,8 @@ import { UserError } from "@/lib/employee-edit"
 import {
   hashOtp, joinerFromCookie, newOtp, otpExpiry, otpOk, signInJoiner, signOutJoiner,
 } from "@/lib/joiner-auth"
-import { canSubmit, DOC_SLOTS, requiredSlots, STEP_KEYS, stepComplete, type StepKey } from "@/lib/joiners"
+import { contentTypeOf, WRONG_FILE } from "@/lib/document-types"
+import { canSubmit, DOC_SLOTS, requiredSlots, STEP_KEYS, stepComplete, type OnboardingStage, type StepKey } from "@/lib/joiners"
 import { sendMail, esc, mailIsOn } from "@/lib/mail"
 import { notifyUser } from "@/lib/notify"
 import { unscopedPrisma } from "@/lib/prisma"
@@ -20,6 +21,11 @@ type FullJoiner = Prisma.JoinerGetPayload<{ include: typeof include }>
 
 const firstNameOf = (j: { firstName: string }) => j.firstName
 const linkLive = (j: { tokenExpiry: Date | null }) => !!j.tokenExpiry && j.tokenExpiry.getTime() > Date.now()
+
+/** The stages in which the candidate may still change the form. After they submit, it is locked. */
+const EDITABLE: OnboardingStage[] = ["INVITED", "FILLING_IN", "CHANGES_REQUESTED"]
+const isEditable = (stage: OnboardingStage) => EDITABLE.includes(stage)
+const MAX_OTP_TRIES = 5 // wrong codes before the code is dropped and a new one must be sent
 
 /* ---------------- Reaching the form ---------------- */
 
@@ -37,23 +43,36 @@ export async function startOtp(token: string): Promise<string> {
   const j = await unscopedPrisma.joiner.findUnique({ where: { token }, select: { id: true, firstName: true, personalEmail: true, stage: true, tokenExpiry: true } })
   if (!j || j.stage === "CONVERTED" || !linkLive(j)) throw new UserError("This link is no longer valid. Ask HR for a new one.")
   const code = newOtp()
-  await unscopedPrisma.joiner.update({ where: { id: j.id }, data: { otpHash: hashOtp(code), otpExpiry: otpExpiry() } })
+  await unscopedPrisma.joiner.update({ where: { id: j.id }, data: { otpHash: hashOtp(code), otpExpiry: otpExpiry(), otpAttempts: 0 } })
   if (mailIsOn()) {
     try {
       await sendMail({ to: j.personalEmail, subject: "Your pre-onboarding code", html: `<p>Hi ${esc(firstNameOf(j))},</p><p>Your one-time code is <b style="font-size:20px">${esc(code)}</b></p><p>It is valid for 15 minutes.</p>` })
     } catch (e) {
       console.error("[joiner-form] otp email failed", e)
     }
+    return "A code was sent to your email"
   }
-  // In local/dev with no mailer, surface the code so the flow can be tested
-  return mailIsOn() ? "A code was sent to your email" : `Dev: your code is ${code}`
+  // Only on a developer machine with no mailer do we surface the code, so the flow can be tested.
+  // In production this must never happen: without email the code stays secret.
+  if (process.env.NODE_ENV !== "production") return `Dev: your code is ${code}`
+  console.error("[joiner-form] no mailer configured in production; one-time code could not be delivered")
+  return "A code was sent to your email"
 }
 
 export async function verifyOtp(token: string, code: string): Promise<string> {
-  const j = await unscopedPrisma.joiner.findUnique({ where: { token }, select: { id: true, otpHash: true, otpExpiry: true, stage: true, tokenExpiry: true } })
+  const j = await unscopedPrisma.joiner.findUnique({ where: { token }, select: { id: true, otpHash: true, otpExpiry: true, otpAttempts: true, stage: true, tokenExpiry: true } })
   if (!j || j.stage === "CONVERTED" || !linkLive(j)) throw new UserError("This link is no longer valid. Ask HR for a new one.")
-  if (!otpOk(j.otpHash, j.otpExpiry, code)) throw new UserError("That code is wrong or has expired. Send a new one.")
-  await unscopedPrisma.joiner.update({ where: { id: j.id }, data: { otpHash: null, otpExpiry: null, stage: j.stage === "INVITED" ? "FILLING_IN" : j.stage } })
+  if (!otpOk(j.otpHash, j.otpExpiry, code)) {
+    // Count the miss on the candidate, so the 6-digit code cannot be guessed across many IP addresses.
+    const attempts = j.otpAttempts + 1
+    if (attempts >= MAX_OTP_TRIES) {
+      await unscopedPrisma.joiner.update({ where: { id: j.id }, data: { otpHash: null, otpExpiry: null, otpAttempts: 0 } })
+      throw new UserError("Too many wrong codes. Send a new code and try again.")
+    }
+    await unscopedPrisma.joiner.update({ where: { id: j.id }, data: { otpAttempts: attempts } })
+    throw new UserError("That code is wrong or has expired. Send a new one.")
+  }
+  await unscopedPrisma.joiner.update({ where: { id: j.id }, data: { otpHash: null, otpExpiry: null, otpAttempts: 0, stage: j.stage === "INVITED" ? "FILLING_IN" : j.stage } })
   await signInJoiner(j.id)
   return "Verified"
 }
@@ -70,6 +89,13 @@ async function current(): Promise<FullJoiner> {
   const j = await unscopedPrisma.joiner.findUnique({ where: { id }, include })
   if (!j) throw new UserError("Please enter the code sent to your email")
   if (j.stage === "CONVERTED") throw new UserError("Your onboarding is complete. Please sign in to the app.")
+  return j
+}
+
+/** The signed-in candidate, but only while the form is still open to changes. Blocks edits after submit. */
+async function currentEditable(): Promise<FullJoiner> {
+  const j = await current()
+  if (!isEditable(j.stage)) throw new UserError("Your details are already submitted. Ask HR if you need to change anything.")
   return j
 }
 
@@ -146,7 +172,7 @@ const STEP_FIELDS: Partial<Record<StepKey, (p: Patch) => Prisma.JoinerUpdateInpu
 }
 
 export async function saveStep(step: StepKey, patch: Patch): Promise<void> {
-  const j = await current()
+  const j = await currentEditable()
   const build = STEP_FIELDS[step]
   if (!build) return // steps whose data lives in child rows or files are saved by their own actions
   const data = build(patch)
@@ -155,7 +181,7 @@ export async function saveStep(step: StepKey, patch: Patch): Promise<void> {
 }
 
 export async function saveSkills(skills: string[]): Promise<void> {
-  const j = await current()
+  const j = await currentEditable()
   await unscopedPrisma.joiner.update({ where: { id: j.id }, data: { skills: skills.map((s) => s.trim().slice(0, 40)).filter(Boolean).slice(0, 30) } })
 }
 
@@ -163,7 +189,7 @@ export async function saveSkills(skills: string[]): Promise<void> {
 
 type N = string | null | undefined
 export async function saveEducation(rows: { id?: N; school: N; degree?: N; field?: N; completion?: N; interests?: N; notes?: N }[]): Promise<void> {
-  const j = await current()
+  const j = await currentEditable()
   const clean = rows.filter((r) => r.school?.trim()).slice(0, 15)
   await unscopedPrisma.$transaction(async (tx) => {
     await tx.joinerEducation.deleteMany({ where: { joinerId: j.id } })
@@ -172,7 +198,7 @@ export async function saveEducation(rows: { id?: N; school: N; degree?: N; field
 }
 
 export async function saveExperience(rows: { id?: N; company: N; jobTitle?: N; current?: boolean; fromDate?: N; toDate?: N; description?: N }[]): Promise<void> {
-  const j = await current()
+  const j = await currentEditable()
   const clean = rows.filter((r) => r.company?.trim()).slice(0, 15)
   await unscopedPrisma.$transaction(async (tx) => {
     await tx.joinerExperience.deleteMany({ where: { joinerId: j.id } })
@@ -181,7 +207,7 @@ export async function saveExperience(rows: { id?: N; company: N; jobTitle?: N; c
 }
 
 export async function saveDependents(rows: { id?: N; name: N; relationship?: N; dateOfBirth?: N }[]): Promise<void> {
-  const j = await current()
+  const j = await currentEditable()
   const clean = rows.filter((r) => r.name?.trim()).slice(0, 15)
   await unscopedPrisma.$transaction(async (tx) => {
     await tx.joinerDependent.deleteMany({ where: { joinerId: j.id } })
@@ -192,29 +218,36 @@ export async function saveDependents(rows: { id?: N; name: N; relationship?: N; 
 /* ---------------- Documents ---------------- */
 
 export async function uploadJoinerDoc(slot: string, file: { name: string; data: Uint8Array; contentType: string }): Promise<void> {
-  const j = await current()
+  const j = await currentEditable()
   const meta = DOC_SLOTS.find((d) => d.slot === slot)
   if (!meta) throw new UserError("Unknown document")
   if (!file.data.length) throw new UserError("Choose a file")
+  // Decide the type from the name AND the bytes, and refuse anything else. This stops a candidate
+  // uploading an .svg, .html or program that HR's browser would run when they click View.
+  const contentType = contentTypeOf(file.name, file.data)
+  if (!contentType) throw new UserError(WRONG_FILE)
   const key = `joiners/${j.id}/${slot}-${Date.now()}-${file.name.replace(/[^\w.-]/g, "_").slice(0, 80)}`
-  const ref = await saveFile(key, file.data, file.contentType || "application/octet-stream")
-  const existing = await unscopedPrisma.joinerDocument.findUnique({ where: { joinerId_slot: { joinerId: j.id, slot } } })
+  const ref = await saveFile(key, file.data, contentType)
   await unscopedPrisma.joinerDocument.upsert({
     where: { joinerId_slot: { joinerId: j.id, slot } },
-    create: { orgId: j.orgId, joinerId: j.id, slot, name: file.name.slice(0, 200), fileUrl: ref, contentType: file.contentType, fileSize: file.data.length, status: "PENDING" },
-    update: { name: file.name.slice(0, 200), fileUrl: ref, contentType: file.contentType, fileSize: file.data.length, status: "PENDING", rejectionNote: null },
+    create: { orgId: j.orgId, joinerId: j.id, slot, name: file.name.slice(0, 200), fileUrl: ref, contentType, fileSize: file.data.length, status: "PENDING" },
+    update: { name: file.name.slice(0, 200), fileUrl: ref, contentType, fileSize: file.data.length, status: "PENDING", rejectionNote: null },
   })
-  void existing // re-upload simply replaces the stored ref; the old blob is left to storage cleanup
+  // A re-upload simply replaces the stored ref; the old blob is left to storage cleanup.
 }
 
 /* ---------------- Submit ---------------- */
 
 export async function submitForm(): Promise<string> {
-  const j = await current()
+  const j = await currentEditable()
   const c = countsOf(j)
   if (!canSubmit({ ...j }, c)) throw new UserError("Please finish every required section before you submit")
   await unscopedPrisma.joiner.update({ where: { id: j.id }, data: { stage: "SUBMITTED", submittedAt: new Date(), declaredAt: new Date(), sectionsDone: STEP_KEYS.filter((k) => k !== "review") } })
-  // Tell HR (the person who added them) that the form is in
-  if (j.createdById) await notifyUser({ orgId: j.orgId, userId: j.createdById, title: "Pre-onboarding submitted", body: `${j.firstName} ${j.lastName} has submitted their pre-onboarding. Review and verify their documents.`, type: "onboarding", link: `/onboarding` }).catch(() => {})
+  // Tell HR (the person who added them) that the form is in. The link needs the workspace in its path.
+  if (j.createdById) {
+    const org = await unscopedPrisma.organization.findUnique({ where: { id: j.orgId }, select: { slug: true } })
+    const link = org ? `/${org.slug}/onboarding` : "/onboarding"
+    await notifyUser({ orgId: j.orgId, userId: j.createdById, title: "Pre-onboarding submitted", body: `${j.firstName} ${j.lastName} has submitted their pre-onboarding. Review and verify their documents.`, type: "onboarding", link }).catch(() => {})
+  }
   return "Submitted. HR will review your details."
 }

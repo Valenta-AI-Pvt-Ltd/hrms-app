@@ -6,7 +6,7 @@ import { isoDay } from "@/lib/dates"
 import { UserError } from "@/lib/employee-edit"
 import { newToken } from "@/lib/joiner-auth"
 import {
-  ACCESS_MATRIX, DOC_SLOTS, NEXT_ACTION, ONBOARDING_STAGES, progressOf, requiredSlots, STAGE, STEP_KEYS, stepComplete, validateAdd,
+  ACCESS_MATRIX, actionAllowed, DOC_SLOTS, NEXT_ACTION, ONBOARDING_STAGES, progressOf, requiredSlots, ROLE_TO_ACCESS, STAGE, STEP_KEYS, stepComplete, validateAdd,
   type AddJoinerInput, type OnboardingStage,
 } from "@/lib/joiners"
 import { sendMail, esc, mailIsOn } from "@/lib/mail"
@@ -26,6 +26,14 @@ export const isHr = (actor: Actor) => HR.includes(actor.role)
 export const isHrManager = (actor: Actor) => HR_MANAGER.includes(actor.role)
 const mustHr = (actor: Actor) => {
   if (!isHr(actor)) throw new UserError("Only HR can do this")
+}
+
+/** Enforce the Access & visibility table: the saved toggles decide what each HR role may do. */
+async function ensureCan(actor: Actor, action: string) {
+  mustHr(actor)
+  const saved = await unscopedPrisma.onboardingAccess.findUnique({ where: { orgId: actor.orgId } })
+  const overrides = (saved?.policy as Record<string, Record<string, boolean>> | undefined) ?? {}
+  if (!actionAllowed(action, ROLE_TO_ACCESS[actor.role] ?? null, overrides)) throw new UserError("Your role is not allowed to do this")
 }
 const nameOf = (j: { firstName: string; lastName: string }) => `${j.firstName} ${j.lastName}`.trim()
 const appUrl = () => process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ?? ""
@@ -122,7 +130,7 @@ export type AddInput = AddJoinerInput & {
 }
 
 export async function addJoiner(actor: Actor, v: AddInput, sendLink: boolean): Promise<{ id: string }> {
-  mustHr(actor)
+  await ensureCan(actor, "Add a candidate")
   const checked = validateAdd(v)
   if ("problem" in checked) throw new UserError(checked.problem)
   const manager = await unscopedPrisma.employee.findFirst({ where: { id: v.reportingManagerId ?? "", orgId: actor.orgId }, select: { firstName: true, lastName: true } })
@@ -145,38 +153,52 @@ export async function addJoiner(actor: Actor, v: AddInput, sendLink: boolean): P
 
 /* ---------------- The private link ---------------- */
 
+const LINK_DAYS_MS = 7 * 24 * 60 * 60 * 1000
+
+/** When mail is off or the send failed, give HR the link to pass on; otherwise just confirm it was sent. */
+const linkResult = (sent: boolean, link: string, okMsg: string) =>
+  sent ? okMsg : `Email is not set up here, so copy this link and send it to the candidate yourself: ${link}`
+
 export async function issueLink(actor: Actor, id: string, resend: boolean): Promise<string> {
-  mustHr(actor)
+  await ensureCan(actor, "Send or resend the pre-onboarding link")
   const joiner = await unscopedPrisma.joiner.findFirst({ where: { id, orgId: actor.orgId } })
   if (!joiner) throw new UserError("This candidate was not found")
   if (joiner.stage === "CONVERTED") throw new UserError("This candidate is already an employee")
   const token = joiner.token && resend ? joiner.token : newToken()
   await unscopedPrisma.joiner.update({
     where: { id },
-    data: { token, tokenExpiry: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), linkSentAt: new Date(), stage: joiner.stage === "INVITE_NOT_SENT" ? "INVITED" : joiner.stage },
+    data: { token, tokenExpiry: new Date(Date.now() + LINK_DAYS_MS), linkSentAt: new Date(), stage: joiner.stage === "INVITE_NOT_SENT" ? "INVITED" : joiner.stage },
   })
-  await emailLink(joiner.personalEmail, nameOf(joiner), `${appUrl()}/onboard/${token}`)
-  return resend ? "Link resent" : "Pre-onboarding link sent"
+  const link = `${appUrl()}/onboard/${token}`
+  const sent = await emailLink(joiner.personalEmail, nameOf(joiner), link)
+  return linkResult(sent, link, resend ? "Link resent" : "Pre-onboarding link sent")
 }
 
-async function emailLink(to: string, name: string, link: string) {
-  if (!mailIsOn()) return
+/** Sends the link email. Returns true only when it actually went out, so callers can tell HR otherwise. */
+async function emailLink(to: string, name: string, link: string): Promise<boolean> {
+  if (!mailIsOn()) return false
   try {
     await sendMail({
       to, subject: "Your Valenta pre-onboarding",
       html: `<p>Hi ${esc(name.split(" ")[0] || name)},</p><p>Welcome aboard! Please complete your pre-onboarding here:</p><p><a href="${esc(link)}">${esc(link)}</a></p><p>Opening it asks for a one-time code sent to this email. The link is valid for 7 days.</p>`,
     })
+    return true
   } catch (e) {
     console.error("[joiners] link email failed", e)
+    return false
   }
 }
 
 export async function remind(actor: Actor, id: string): Promise<string> {
-  mustHr(actor)
+  await ensureCan(actor, "Send or resend the pre-onboarding link")
   const joiner = await unscopedPrisma.joiner.findFirst({ where: { id, orgId: actor.orgId } })
   if (!joiner || !joiner.token) throw new UserError("Send the link first")
-  await emailLink(joiner.personalEmail, nameOf(joiner), `${appUrl()}/onboard/${joiner.token}`)
-  return "Reminder sent"
+  if (joiner.stage === "CONVERTED") throw new UserError("This candidate is already an employee")
+  // Push the expiry out again so the reminder's link is not already dead.
+  await unscopedPrisma.joiner.update({ where: { id }, data: { tokenExpiry: new Date(Date.now() + LINK_DAYS_MS), linkSentAt: new Date() } })
+  const link = `${appUrl()}/onboard/${joiner.token}`
+  const sent = await emailLink(joiner.personalEmail, nameOf(joiner), link)
+  return linkResult(sent, link, "Reminder sent")
 }
 
 /* ---------------- Review and verify ---------------- */
@@ -205,11 +227,13 @@ export async function reviewData(actor: Actor, id: string) {
       manager: j.reportingManagerName, level: j.level, employeeType: j.employeeType, serviceLine: j.serviceLine, serviceRegion: j.serviceRegion,
       wfhCategory: j.wfhCategory, officialEmail: j.officialEmail,
     },
-    docs, sections, seesPayslips,
+    docs, sections, seesPayslips, canManage: isHrManager(actor),
+    convertedEmployeeId: j.convertedEmployeeId,
     before: {
       submitted: !!j.submittedAt, jobComplete: !!(j.designation && j.joiningDate && j.reportingManagerId), allVerified,
     },
-    canConvert: !!j.submittedAt && allVerified,
+    // Only a candidate who has submitted AND is fully verified (stage READY) may be converted.
+    canConvert: j.stage === "READY" && !!j.submittedAt && allVerified,
   }
 }
 
@@ -224,29 +248,39 @@ export async function docRef(actor: Actor, joinerId: string, slot: string): Prom
 }
 
 export async function decideDoc(actor: Actor, id: string, slot: string, decision: "verify" | "reject", note: string): Promise<string> {
-  mustHr(actor)
+  await ensureCan(actor, "Verify documents and request changes")
   const meta = DOC_SLOTS.find((s) => s.slot === slot)
   if (meta?.hrManagerOnly && !isHrManager(actor)) throw new UserError("Only the HR manager can verify this")
-  await unscopedPrisma.$transaction(async (tx) => {
+  const sendTo = await unscopedPrisma.$transaction(async (tx) => {
     const doc = await tx.joinerDocument.findFirst({ where: { joinerId: id, orgId: actor.orgId, slot } })
     if (!doc) throw new UserError("This document is not uploaded yet")
     await tx.joinerDocument.update({ where: { id: doc.id }, data: { status: decision === "verify" ? "VERIFIED" : "REJECTED", rejectionNote: decision === "reject" ? note.trim().slice(0, 500) || "Please re-upload this document" : null } })
     const j = await tx.joiner.findFirstOrThrow({ where: { id }, include: { documents: { select: { slot: true, status: true } } } })
-    if (j.submittedAt) {
-      const ready = requiredSlots(j).every((d) => j.documents.find((x) => x.slot === d.slot)?.status === "VERIFIED")
-      await tx.joiner.update({ where: { id }, data: { stage: ready ? "READY" : "SUBMITTED" } })
+    // Only move the stage while the candidate is under review. Never clobber CHANGES_REQUESTED or CONVERTED.
+    if (j.stage !== "SUBMITTED" && j.stage !== "READY") return null
+    if (decision === "reject") {
+      // Rejecting opens the form again so the candidate can re-upload, and the link needs to work.
+      await tx.joiner.update({ where: { id }, data: { stage: "CHANGES_REQUESTED", tokenExpiry: j.token ? new Date(Date.now() + LINK_DAYS_MS) : j.tokenExpiry } })
+      return j.token ? { email: j.personalEmail, name: nameOf(j), token: j.token } : null
     }
+    const ready = requiredSlots(j).every((d) => j.documents.find((x) => x.slot === d.slot)?.status === "VERIFIED")
+    await tx.joiner.update({ where: { id }, data: { stage: ready ? "READY" : "SUBMITTED" } })
+    return null
   })
-  return decision === "verify" ? "Document verified" : "Change requested for this document"
+  if (sendTo) await emailLink(sendTo.email, sendTo.name, `${appUrl()}/onboard/${sendTo.token}`)
+  return decision === "verify" ? "Document verified" : "Change requested — the candidate can re-upload this document"
 }
 
 export async function requestChanges(actor: Actor, id: string, note: string): Promise<string> {
-  mustHr(actor)
+  await ensureCan(actor, "Verify documents and request changes")
   const j = await unscopedPrisma.joiner.findFirst({ where: { id, orgId: actor.orgId } })
   if (!j) throw new UserError("This candidate was not found")
-  await unscopedPrisma.joiner.update({ where: { id }, data: { stage: "CHANGES_REQUESTED", changesNote: note.trim().slice(0, 1000) || null } })
-  if (j.token) await emailLink(j.personalEmail, nameOf(j), `${appUrl()}/onboard/${j.token}`)
-  return "Changes requested. The candidate can edit the form again."
+  if (j.stage === "CONVERTED") throw new UserError("This candidate is already an employee")
+  // Extend the link so the candidate can actually get back in to make the changes.
+  await unscopedPrisma.joiner.update({ where: { id }, data: { stage: "CHANGES_REQUESTED", changesNote: note.trim().slice(0, 1000) || null, tokenExpiry: j.token ? new Date(Date.now() + LINK_DAYS_MS) : j.tokenExpiry } })
+  if (!j.token) return "Changes requested. Send the candidate the pre-onboarding link so they can edit the form."
+  const sent = await emailLink(j.personalEmail, nameOf(j), `${appUrl()}/onboard/${j.token}`)
+  return linkResult(sent, `${appUrl()}/onboard/${j.token}`, "Changes requested. The candidate can edit the form again.")
 }
 
 /* ---------------- Convert to employee ---------------- */
@@ -256,65 +290,156 @@ const TYPE_MAP: Record<string, EmploymentType> = { Permanent: "FULL_TIME", Contr
 async function nextEmployeeCode(tx: Prisma.TransactionClient, orgId: string): Promise<string> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${orgId}:employee-code`}))`
   const rows = await tx.employee.findMany({ where: { orgId }, select: { employeeCode: true } })
-  const max = rows.reduce((m, r) => Math.max(m, Number(r.employeeCode.replace(/\D/g, "")) || 0), 2000)
-  return String(max + 1)
+  // Keep the company's own format: take the code with the highest trailing number and bump that number,
+  // preserving the prefix and zero-padding. So VAL-2024-015 becomes VAL-2024-016, not 2024016.
+  const parsed = rows
+    .map((r) => {
+      const m = r.employeeCode.match(/^(.*?)(\d+)(\D*)$/)
+      return m ? { prefix: m[1], num: Number(m[2]), width: m[2].length, suffix: m[3] } : null
+    })
+    .filter((x): x is { prefix: string; num: number; width: number; suffix: string } => x !== null)
+  if (!parsed.length) return "2001"
+  const top = parsed.reduce((a, b) => (b.num > a.num ? b : a))
+  return `${top.prefix}${String(top.num + 1).padStart(top.width, "0")}${top.suffix}`
 }
 
-export async function convertJoiner(actor: Actor, id: string, scheduleAt: string | null): Promise<string> {
-  mustHr(actor)
-  const j = await unscopedPrisma.joiner.findFirst({ where: { id, orgId: actor.orgId }, include: { documents: { select: { slot: true, status: true } } } })
-  if (!j) throw new UserError("This candidate was not found")
-  if (j.stage === "CONVERTED") throw new UserError("This candidate is already an employee")
-  if (!j.submittedAt) throw new UserError("The candidate has not submitted the form yet")
-  const allVerified = requiredSlots(j).every((d) => j.documents.find((x) => x.slot === d.slot)?.status === "VERIFIED")
-  if (!allVerified) throw new UserError("Verify every required document before converting")
+const convertInclude = {
+  documents: true,
+  education: { orderBy: { order: "asc" } },
+  experience: { orderBy: { order: "asc" } },
+  dependents: { orderBy: { order: "asc" } },
+} satisfies Prisma.JoinerInclude
+type JoinerToConvert = Prisma.JoinerGetPayload<{ include: typeof convertInclude }>
 
-  // Schedule for later: remember when, convert nearer the time
-  if (scheduleAt) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(scheduleAt)) throw new UserError("Choose a valid date to convert on")
-    await unscopedPrisma.joiner.update({ where: { id }, data: { scheduledConvertAt: new Date(scheduleAt) } })
-    return `Conversion scheduled for ${scheduleAt}`
-  }
+/** Joiner document slot → the employee document type it becomes (see lib/document-types.ts). */
+const DOC_TYPE_MAP: Record<string, string> = {
+  resume: "cv", offer: "offer_letter", relieving: "relieving_letter", degree: "education",
+  aadhaar: "id_proof", pan: "pan_card", photo: "branded_photo", passport: "id_proof",
+  payslip_1: "previous_payslip", payslip_2: "previous_payslip", payslip_3: "previous_payslip",
+}
 
+const yearToDate = (s: string | null) => (s && /^\d{4}$/.test(s.trim()) ? new Date(`${s.trim()}-01-01`) : null)
+const monthToDate = (s: string | null) => (s && /^\d{4}-\d{2}$/.test(s.trim()) ? new Date(`${s.trim()}-01`) : null)
+const dayToDate = (s: string | null) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s.trim()) ? new Date(s.trim()) : null)
+function joinAddress(parts: (string | null)[]): string | null {
+  const s = parts.map((p) => p?.trim()).filter(Boolean).join(", ")
+  return s || null
+}
+
+/**
+ * Create the employee, user and all the records the candidate filled in. Used both by HR's Convert
+ * button and by the scheduled run. Returns the new code and whether the welcome email went out.
+ */
+async function performConversion(j: JoinerToConvert, actingUserId: string, orgSlug: string): Promise<{ code: string; mailed: boolean; tempPassword: string }> {
   const tempPassword = newToken().slice(0, 10)
   const passwordHash = await hash(tempPassword, 12)
 
   const out = await unscopedPrisma.$transaction(async (tx) => {
-    const clash = await tx.user.findFirst({ where: { orgId: actor.orgId, email: j.personalEmail }, select: { id: true } })
+    const clash = await tx.user.findFirst({ where: { orgId: j.orgId, email: j.personalEmail }, select: { id: true } })
     if (clash) throw new UserError("Someone already uses this email in your company")
-    const code = await nextEmployeeCode(tx, actor.orgId)
-    const user = await tx.user.create({ data: { orgId: actor.orgId, email: j.personalEmail, name: nameOf(j), passwordHash, role: "EMPLOYEE", isActive: true } })
+    const code = await nextEmployeeCode(tx, j.orgId)
+    const user = await tx.user.create({ data: { orgId: j.orgId, email: j.personalEmail, name: nameOf(j), passwordHash, role: "EMPLOYEE", isActive: true } })
     const emp = await tx.employee.create({
       data: {
-        orgId: actor.orgId, userId: user.id, employeeCode: code, firstName: j.firstName, lastName: j.lastName,
+        orgId: j.orgId, userId: user.id, employeeCode: code, firstName: j.firstName, lastName: j.lastName,
         phone: j.mobile, dateOfBirth: j.dateOfBirth, gender: j.gender, maritalStatus: j.maritalStatus, aboutMe: j.aboutMe,
         designation: j.designation, joinDate: j.joiningDate, managerId: j.reportingManagerId, grade: j.level,
         employmentType: TYPE_MAP[j.employeeType ?? ""] ?? "FULL_TIME", serviceLine: j.serviceLine, serviceRegion: j.serviceRegion,
         workMode: j.wfhCategory, workLocation: j.location, personalEmail: j.personalEmail, status: "ACTIVE",
       },
     })
-    await tx.onboardingChecklist.createMany({ data: [{ orgId: actor.orgId, employeeId: emp.id, createdById: actor.userId }], skipDuplicates: true })
-    await tx.joiner.update({ where: { id }, data: { stage: "CONVERTED", convertedEmployeeId: emp.id, convertedAt: new Date(), scheduledConvertAt: null } })
+    // The personal details that have no column on Employee live on the profile.
+    await tx.employeeProfile.create({
+      data: {
+        orgId: j.orgId, employeeId: emp.id, fathersName: j.fatherName, bloodGroup: j.bloodGroup,
+        emergencyContactName: j.emergencyName, emergencyContactPhone: j.emergencyNumber, weddingDay: j.weddingDate,
+        passportNumber: j.passportNumber, passportExpiry: j.passportExpiry,
+        currentAddress: joinAddress([j.curStreet, j.curArea, j.curCity, j.curState, j.curPin, j.curCountry]),
+        permanentAddress: j.permSame
+          ? joinAddress([j.curStreet, j.curArea, j.curCity, j.curState, j.curPin, j.curCountry])
+          : joinAddress([j.permStreet, j.permCity, j.permState, j.permPin, j.permCountry]),
+      },
+    })
+    const edu = j.education.filter((e) => e.school?.trim())
+    if (edu.length) {
+      await tx.employeeEducation.createMany({ data: edu.map((e) => ({ orgId: j.orgId, employeeId: emp.id, school: e.school!.trim(), degree: e.degree, fieldOfStudy: e.field, completionDate: yearToDate(e.completion), notes: e.notes, interests: e.interests })) })
+    }
+    const exp = j.experience.filter((e) => e.company?.trim())
+    if (exp.length) {
+      await tx.employeeWorkExperience.createMany({ data: exp.map((e) => ({ orgId: j.orgId, employeeId: emp.id, companyName: e.company!.trim(), jobTitle: e.jobTitle, fromDate: monthToDate(e.fromDate), toDate: e.current === "current" ? null : monthToDate(e.toDate), description: e.description })) })
+    }
+    const deps = j.dependents.filter((d) => d.name?.trim())
+    if (deps.length) {
+      await tx.employeeDependent.createMany({ data: deps.map((d) => ({ orgId: j.orgId, employeeId: emp.id, name: d.name!.trim(), relationship: d.relationship, dateOfBirth: dayToDate(d.dateOfBirth) })) })
+    }
+    if (j.documents.length) {
+      await tx.employeeDocument.createMany({ data: j.documents.map((d) => ({ orgId: j.orgId, employeeId: emp.id, name: d.name, type: DOC_TYPE_MAP[d.slot] ?? "cv", fileUrl: d.fileUrl, contentType: d.contentType, fileSize: d.fileSize, isVerified: d.status === "VERIFIED", uploadedBy: actingUserId })) })
+    }
+    await tx.onboardingChecklist.createMany({ data: [{ orgId: j.orgId, employeeId: emp.id, createdById: actingUserId }], skipDuplicates: true })
+    await tx.joiner.update({ where: { id: j.id }, data: { stage: "CONVERTED", convertedEmployeeId: emp.id, convertedAt: new Date(), scheduledConvertAt: null } })
     return { employeeId: emp.id, userId: user.id, code }
   })
 
   // Best effort: temp sign-in email + notify the manager
+  let mailed = false
   if (mailIsOn()) {
     try {
       await sendMail({ to: j.personalEmail, subject: "Your Valenta account is ready", html: `<p>Hi ${esc(j.firstName)}, welcome aboard!</p><p>Sign in at <a href="${esc(appUrl())}/login">${esc(appUrl())}/login</a></p><p>User ID: <b>${esc(j.personalEmail)}</b><br>Temporary password: <b>${esc(tempPassword)}</b></p><p>Please set your own password after you sign in.</p>` })
+      mailed = true
     } catch (e) {
       console.error("[joiners] welcome email failed", e)
     }
   }
   if (j.reportingManagerId) {
-    const mgr = await unscopedPrisma.employee.findFirst({ where: { id: j.reportingManagerId, orgId: actor.orgId }, select: { userId: true } })
-    if (mgr) await notifyUser({ orgId: actor.orgId, userId: mgr.userId, title: "New joiner starting", body: `${nameOf(j)} joins as ${j.designation ?? "a new team member"}. Plan their first week.`, type: "onboarding", link: `/${actor.orgSlug}/onboarding` }).catch(() => {})
+    const mgr = await unscopedPrisma.employee.findFirst({ where: { id: j.reportingManagerId, orgId: j.orgId }, select: { userId: true } })
+    if (mgr) await notifyUser({ orgId: j.orgId, userId: mgr.userId, title: "New joiner starting", body: `${nameOf(j)} joins as ${j.designation ?? "a new team member"}. Plan their first week.`, type: "onboarding", link: `/${orgSlug}/onboarding` }).catch(() => {})
   }
-  return `${nameOf(j)} is now employee #${out.code}.`
+  return { code: out.code, mailed, tempPassword }
+}
+
+export async function convertJoiner(actor: Actor, id: string, scheduleAt: string | null): Promise<string> {
+  await ensureCan(actor, "Convert to employee")
+  const j = await unscopedPrisma.joiner.findFirst({ where: { id, orgId: actor.orgId }, include: convertInclude })
+  if (!j) throw new UserError("This candidate was not found")
+  if (j.stage === "CONVERTED") throw new UserError("This candidate is already an employee")
+  if (!j.submittedAt) throw new UserError("The candidate has not submitted the form yet")
+  const allVerified = requiredSlots(j).every((d) => j.documents.find((x) => x.slot === d.slot)?.status === "VERIFIED")
+  // Must be fully reviewed and verified (stage READY). Blocks converting while changes are outstanding.
+  if (j.stage !== "READY" || !allVerified) throw new UserError("Verify every required document before converting")
+
+  // Schedule for later: remember when, convert nearer the time (see runDueConversions)
+  if (scheduleAt) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(scheduleAt)) throw new UserError("Choose a valid date to convert on")
+    await unscopedPrisma.joiner.update({ where: { id }, data: { scheduledConvertAt: new Date(scheduleAt) } })
+    return `Conversion scheduled for ${scheduleAt}`
+  }
+
+  const { code, mailed, tempPassword } = await performConversion(j, actor.userId, actor.orgSlug)
+  const base = `${nameOf(j)} is now employee #${code}.`
+  return mailed ? base : `${base} Email is not set up here, so give them this temporary password to sign in: ${tempPassword}`
+}
+
+/** Convert every candidate whose scheduled date has arrived. Call from the cron route. */
+export async function runDueConversions(now: Date = new Date()): Promise<{ due: number; converted: number }> {
+  const due = await unscopedPrisma.joiner.findMany({ where: { stage: "READY", scheduledConvertAt: { not: null, lte: now } }, include: convertInclude })
+  let converted = 0
+  for (const j of due) {
+    try {
+      const allVerified = requiredSlots(j).every((d) => j.documents.find((x) => x.slot === d.slot)?.status === "VERIFIED")
+      if (!j.submittedAt || !allVerified) continue
+      const org = await unscopedPrisma.organization.findUnique({ where: { id: j.orgId }, select: { slug: true } })
+      await performConversion(j, j.createdById, org?.slug ?? "")
+      converted++
+    } catch (e) {
+      console.error("[joiners] scheduled conversion failed", e)
+    }
+  }
+  return { due: due.length, converted }
 }
 
 export async function undoConvert(actor: Actor, id: string): Promise<string> {
   if (!isHrManager(actor)) throw new UserError("Only an HR manager or the super admin can undo a conversion")
+  await ensureCan(actor, "Undo a conversion or delete a candidate")
   const j = await unscopedPrisma.joiner.findFirst({ where: { id, orgId: actor.orgId } })
   if (!j || j.stage !== "CONVERTED" || !j.convertedEmployeeId) throw new UserError("This candidate is not converted")
   await unscopedPrisma.$transaction(async (tx) => {
@@ -330,6 +455,7 @@ export async function undoConvert(actor: Actor, id: string): Promise<string> {
 
 export async function deleteJoiner(actor: Actor, id: string): Promise<string> {
   if (!isHrManager(actor)) throw new UserError("Only an HR manager or the super admin can delete a candidate")
+  await ensureCan(actor, "Undo a conversion or delete a candidate")
   const j = await unscopedPrisma.joiner.findFirst({ where: { id, orgId: actor.orgId }, select: { stage: true } })
   if (!j) throw new UserError("This candidate was already removed")
   if (j.stage === "CONVERTED") throw new UserError("Undo the conversion before deleting")

@@ -110,7 +110,7 @@ export function stepComplete(j: JoinerShape, step: StepKey, c: Counts): boolean 
     case "joining":
       return c.docs.has("resume") && c.docs.has("offer") && j.skills.length > 0 && (j.isFresher || c.docs.has("relieving"))
     case "education":
-      return c.education > 0
+      return c.education > 0 && c.docs.has("degree")
     case "experience":
       return j.isFresher || c.experience > 0
     case "id":
@@ -204,6 +204,23 @@ export const ACCESS_MATRIX: AccessRow[] = [
   { action: "Get notified on conversion", note: "To prepare laptop, email, first day", cells: { super_admin: N, hr_manager: Y, hr_executive: N, reporting_manager: Y, it_team: Y, candidate: N } },
   { action: "Change form fields, emails and roles", note: "Settings", cells: { super_admin: Y, hr_manager: N, hr_executive: N, reporting_manager: N, it_team: N, candidate: N } },
 ]
+
+/** Map an app role to the access-table role, or null when it is not one of the table's roles. */
+export const ROLE_TO_ACCESS: Record<string, AccessRole | null> = {
+  SUPER_ADMIN: "super_admin",
+  HR_ADMIN: "hr_manager",
+  HR_MANAGER: "hr_executive",
+  MANAGER: "reporting_manager",
+  EMPLOYEE: null,
+}
+
+/** Is an action allowed for this access role, taking the saved overrides over the default matrix? */
+export function actionAllowed(action: string, role: AccessRole | null, overrides: Record<string, Record<string, boolean>>): boolean {
+  if (!role) return false
+  const row = ACCESS_MATRIX.find((r) => r.action === action)
+  if (!row) return true
+  return overrides[action]?.[role] ?? row.cells[role].on
+}
 
 /* ---------------- Field map (Zoho → new design), for the reference tab ---------------- */
 

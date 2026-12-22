@@ -38,16 +38,19 @@ export function Wizard({ data }: { data: FormView }) {
 
   const completed = useMemo(() => completedSet({ fields, edu, exp, deps, isFresher, noDependents, docs }), [fields, edu, exp, deps, isFresher, noDependents, docs])
 
-  async function persist(k: StepKey) {
+  async function persist(k: StepKey): Promise<{ ok: boolean; message?: string }> {
     setSaved(false)
-    if (k === "about") await saveStepAction("about", fields)
-    else if (k === "address") await saveStepAction("address", { ...fields, permSame })
-    else if (k === "id") await saveStepAction("id", fields)
-    else if (k === "education") await saveEducationAction(edu)
-    else if (k === "experience") { await saveStepAction("experience", { isFresher }); await saveSkillsAction(skills); if (!isFresher) await saveExperienceAction(exp) }
-    else if (k === "dependents") { await saveStepAction("dependents", { noDependents }); if (!noDependents) await saveDependentsAction(deps) }
+    const results: { ok: boolean; message?: string }[] = []
+    if (k === "about") results.push(await saveStepAction("about", fields))
+    else if (k === "address") results.push(await saveStepAction("address", { ...fields, permSame }))
+    else if (k === "id") results.push(await saveStepAction("id", fields))
+    else if (k === "education") results.push(await saveEducationAction(edu))
+    else if (k === "experience") { results.push(await saveStepAction("experience", { isFresher }), await saveSkillsAction(skills)); if (!isFresher) results.push(await saveExperienceAction(exp)) }
+    else if (k === "dependents") { results.push(await saveStepAction("dependents", { noDependents })); if (!noDependents) results.push(await saveDependentsAction(deps)) }
+    const failed = results.find((r) => !r.ok)
+    if (failed) return failed // don't move on and don't say "Saved" when a save failed
     setSaved(true)
-    return { ok: true as const }
+    return { ok: true }
   }
 
   const go = (to: number) => run(() => persist(key), () => setStep(to))
@@ -346,7 +349,7 @@ function completedSet(s: { fields: Fields; edu: Edu[]; exp: Exp[]; deps: Dep[]; 
   if (s.fields.dateOfBirth && s.fields.emergencyNumber) done.add("about")
   if (s.fields.curStreet && s.fields.curCity) done.add("address")
   if (up("resume") && up("offer") && (s.isFresher || up("relieving"))) done.add("joining")
-  if (s.edu.some((e) => e.school?.trim())) done.add("education")
+  if (s.edu.some((e) => e.school?.trim()) && up("degree")) done.add("education")
   if (s.isFresher || s.exp.some((e) => e.company?.trim())) done.add("experience")
   if (up("aadhaar") && up("pan") && up("photo")) done.add("id")
   if (s.isFresher || (up("payslip_1") && up("payslip_2") && up("payslip_3"))) done.add("payslips")

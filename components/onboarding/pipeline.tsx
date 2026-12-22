@@ -61,7 +61,7 @@ export function Pipeline({ orgSlug, rows, counts, managers }: { orgSlug: string;
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, email or role" aria-label="Search candidates" className="h-10 w-full rounded-full border border-gray-300 bg-white pl-9 pr-3 text-sm text-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand/20" />
         </div>
         <div className="flex items-center gap-2">
-          <Link href={`/api/export/onboarding?orgSlug=${orgSlug}`} className={plainBtn}><Download className="h-4 w-4" aria-hidden /> Export</Link>
+          <Link href={`/api/export/onboarding-candidates?orgSlug=${orgSlug}`} className={plainBtn}><Download className="h-4 w-4" aria-hidden /> Export</Link>
           <button type="button" onClick={() => setAdding(true)} className={mainBtn}><Plus className="h-4 w-4" aria-hidden /> Add candidate</button>
         </div>
       </div>

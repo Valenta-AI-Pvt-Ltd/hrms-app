@@ -16,7 +16,8 @@ export default async function OnboardingPage({ params }: { params: Promise<{ org
   }
   if (!isHr(actor)) notFound()
 
-  const data = await joinerPipeline(actor, { q: "", stage: [], from: "", to: "", page: 1, size: 500 })
+  // Load the whole pipeline so the client-side search can reach every candidate, not just the first page.
+  const data = await joinerPipeline(actor, { q: "", stage: [], from: "", to: "", page: 1, size: 100000 })
   const managers = await managerChoices(actor)
 
   return (

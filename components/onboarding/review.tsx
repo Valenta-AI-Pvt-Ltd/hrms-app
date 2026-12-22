@@ -10,7 +10,7 @@ import { Tag } from "@/components/it-assets/parts"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { STAGE, STEPS, type OnboardingStage } from "@/lib/joiners"
-import { decideDocAction, requestChangesAction } from "@/server/actions/joiners"
+import { decideDocAction, deleteJoinerAction, requestChangesAction, undoConvertAction } from "@/server/actions/joiners"
 import { cn } from "@/lib/utils"
 
 type Doc = { slot: string; label: string; category: string; optional: boolean; hrManagerOnly: boolean; needed: boolean; uploaded: boolean; name: string | null; status: string; rejectionNote: string | null }
@@ -19,6 +19,7 @@ export type ReviewData = {
   joining: string; submitted: string | null
   job: Record<string, string | null>
   docs: Doc[]; sections: { key: string; done: boolean }[]; seesPayslips: boolean
+  canManage: boolean; convertedEmployeeId: string | null
   before: { submitted: boolean; jobComplete: boolean; allVerified: boolean }; canConvert: boolean
 }
 
@@ -30,6 +31,8 @@ export function Review({ orgSlug, data }: { orgSlug: string; data: ReviewData })
   const [converting, setConverting] = useState(false)
   const [changes, setChanges] = useState(false)
   const [rejecting, setRejecting] = useState<Doc | null>(null)
+  const [danger, setDanger] = useState<"undo" | "delete" | null>(null)
+  const converted = data.stage === "CONVERTED"
 
   const verify = (slot: string) => run(() => decideDocAction(orgSlug, data.id, slot, "verify", ""), () => router.refresh())
 
@@ -45,8 +48,18 @@ export function Review({ orgSlug, data }: { orgSlug: string; data: ReviewData })
           <div className="mt-2"><Tag tone={STAGE[data.stage].tone}>{STAGE[data.stage].label}</Tag></div>
         </div>
         <div className="flex flex-wrap gap-2.5">
-          <button type="button" disabled={pending} onClick={() => setChanges(true)} className={plainBtn}>Request changes</button>
-          <button type="button" disabled={pending || !data.canConvert} onClick={() => setConverting(true)} className={mainBtn} title={data.canConvert ? undefined : "Verify every required document first"}>Convert to employee</button>
+          {converted ? (
+            <>
+              {data.convertedEmployeeId && <Link href={`/${orgSlug}/people/${data.convertedEmployeeId}`} className={plainBtn}>View employee profile</Link>}
+              {data.canManage && <button type="button" disabled={pending} onClick={() => setDanger("undo")} className={plainBtn}>Undo conversion</button>}
+            </>
+          ) : (
+            <>
+              {data.canManage && <button type="button" disabled={pending} onClick={() => setDanger("delete")} className="inline-flex h-10 items-center rounded-full border border-red-200 px-4 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60">Delete candidate</button>}
+              <button type="button" disabled={pending} onClick={() => setChanges(true)} className={plainBtn}>Request changes</button>
+              <button type="button" disabled={pending || !data.canConvert} onClick={() => setConverting(true)} className={mainBtn} title={data.canConvert ? undefined : "Verify every required document first"}>Convert to employee</button>
+            </>
+          )}
         </div>
       </div>
 
@@ -123,7 +136,25 @@ export function Review({ orgSlug, data }: { orgSlug: string; data: ReviewData })
       {converting && <ConvertModal orgSlug={orgSlug} id={data.id} name={data.name} email={data.job.officialEmail || null} joining={data.joining} onClose={() => setConverting(false)} onDone={() => { setConverting(false); router.refresh() }} />}
       {changes && <ChangesModal orgSlug={orgSlug} id={data.id} onClose={() => setChanges(false)} onDone={() => { setChanges(false); router.refresh() }} />}
       {rejecting && <RejectModal orgSlug={orgSlug} id={data.id} doc={rejecting} onClose={() => setRejecting(null)} onDone={() => { setRejecting(null); router.refresh() }} />}
+      {danger === "undo" && <DangerModal title="Undo conversion" confirmLabel="Undo conversion" body="This removes the employee record and account that were created, and puts the candidate back to Ready. Any data they have added since will be lost." action={() => undoConvertAction(orgSlug, data.id)} onClose={() => setDanger(null)} onDone={() => { setDanger(null); router.refresh() }} />}
+      {danger === "delete" && <DangerModal title="Delete candidate" confirmLabel="Delete candidate" body={`This permanently removes ${data.name} and everything they uploaded. This cannot be undone.`} action={() => deleteJoinerAction(orgSlug, data.id)} onClose={() => setDanger(null)} onDone={() => router.push(`/${orgSlug}/onboarding`)} />}
     </div>
+  )
+}
+
+function DangerModal({ title, confirmLabel, body, action, onClose, onDone }: { title: string; confirmLabel: string; body: string; action: () => Promise<{ ok: boolean; message?: string }>; onClose: () => void; onDone: () => void }) {
+  const { pending, message, run } = useRun()
+  return (
+    <Panel title={title} busy={pending} onClose={onClose}>
+      <div className="space-y-4">
+        <p className="text-sm text-muted">{body}</p>
+        <RunMessage message={message} onlyErrors />
+        <div className="flex gap-2.5">
+          <button type="button" disabled={pending} onClick={() => run(action, onDone)} className="inline-flex h-10 items-center rounded-full bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60">{pending ? "Working…" : confirmLabel}</button>
+          <button type="button" onClick={onClose} className={plainBtn}>Cancel</button>
+        </div>
+      </div>
+    </Panel>
   )
 }
 

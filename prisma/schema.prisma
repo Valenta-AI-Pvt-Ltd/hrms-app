@@ -376,6 +376,7 @@ model EmployeeProfile {
   emergencyContactName   String?
   emergencyContactPhone  String?
   fathersName            String?
+  bloodGroup             String?
   weddingDay             DateTime?
   passportNumber         String?
   passportExpiry         DateTime?
@@ -2086,6 +2087,7 @@ model Joiner {
   tokenExpiry  DateTime?
   otpHash      String?
   otpExpiry    DateTime?
+  otpAttempts  Int       @default(0) // wrong codes since the last one was sent; the code is dropped after too many
   convertedEmployeeId String?
   convertedAt         DateTime?
   scheduledConvertAt  DateTime?

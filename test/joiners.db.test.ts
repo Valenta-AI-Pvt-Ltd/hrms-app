@@ -129,16 +129,24 @@ describe.skipIf(!enabled)("Onboarding: candidates, verify and convert", () => {
     expect(j?.stage).toBe("READY")
   })
 
-  it("rejecting a document keeps the candidate out of READY and records the note", async () => {
+  it("rejecting a document reopens the form (CHANGES_REQUESTED) and records the note", async () => {
     const m = await srv()
     const id = await submitted(REQUIRED)
     for (const slot of REQUIRED) await m.decideDoc(as("hr"), id, slot, "verify", "")
     await m.decideDoc(as("hr"), id, "pan", "reject", "Blurred")
     const j = await db.joiner.findUnique({ where: { id } })
-    expect(j?.stage).toBe("SUBMITTED")
+    expect(j?.stage).toBe("CHANGES_REQUESTED") // so the candidate can re-upload
     const doc = await db.joinerDocument.findFirst({ where: { joinerId: id, slot: "pan" } })
     expect(doc?.status).toBe("REJECTED")
     expect(doc?.rejectionNote).toBe("Blurred")
+  })
+
+  it("will not convert a candidate while changes are requested", async () => {
+    const m = await srv()
+    const id = await submitted(REQUIRED)
+    for (const slot of REQUIRED) await m.decideDoc(as("hr"), id, slot, "verify", "") // now READY
+    await m.decideDoc(as("hr"), id, "pan", "reject", "Blurred") // back to CHANGES_REQUESTED
+    await expect(m.convertJoiner(as("hr"), id, null)).rejects.toThrow()
   })
 
   it("an HR executive does not see payslip documents in the review", async () => {

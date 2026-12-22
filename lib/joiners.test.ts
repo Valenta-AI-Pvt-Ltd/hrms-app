@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   canSubmit, DOC_SLOTS, NEXT_ACTION, progressOf, requiredSlots, stepComplete, STEP_KEYS, validateAdd,
-  type JoinerShape, type StepKey,
+  type JoinerShape,
 } from "./joiners"
 
 const full: JoinerShape = {
@@ -11,7 +11,7 @@ const full: JoinerShape = {
   curCountry: "India", permSame: true, permStreet: null, skills: ["Python", "SQL"], isFresher: false, noDependents: false,
 }
 const counts = (over: Partial<{ docs: string[]; education: number; experience: number; dependents: number }> = {}) => ({
-  docs: new Set(over.docs ?? ["resume", "offer", "relieving", "aadhaar", "pan", "photo", "payslip_1", "payslip_2", "payslip_3"]),
+  docs: new Set(over.docs ?? ["resume", "offer", "relieving", "degree", "aadhaar", "pan", "photo", "payslip_1", "payslip_2", "payslip_3"]),
   education: over.education ?? 2, experience: over.experience ?? 1, dependents: over.dependents ?? 2,
 })
 
@@ -30,6 +30,11 @@ describe("stepComplete", () => {
     expect(stepComplete(full, "joining", counts({ docs: ["resume", "offer"] }))).toBe(false) // no relieving
     expect(stepComplete({ ...full, isFresher: true }, "joining", counts({ docs: ["resume", "offer"] }))).toBe(true)
     expect(stepComplete({ ...full, skills: [] }, "joining", counts())).toBe(false)
+  })
+  it("Education needs both a degree row and the degree certificate", () => {
+    expect(stepComplete(full, "education", counts())).toBe(true)
+    expect(stepComplete(full, "education", counts({ education: 0 }))).toBe(false) // no row
+    expect(stepComplete(full, "education", counts({ docs: ["resume", "offer"] }))).toBe(false) // no degree doc
   })
   it("Experience and Payslips are skipped for a fresher", () => {
     const fresher = { ...full, isFresher: true }
