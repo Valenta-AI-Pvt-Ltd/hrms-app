@@ -60,7 +60,7 @@ export function RequestList({ orgSlug, rows, total, page, pages, size, choices, 
                 <td className="px-4 py-3">{r.billable ? <Tag tone="blue">{r.customerName || "Billable"}</Tag> : <span className="text-muted">No</span>}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-[13px]">{r.perDiem ?? "—"}</td>
                 <td className="whitespace-nowrap px-4 py-3">
-                  <StatusTag status={r.status} />
+                  <StatusTag status={r.status} label={r.statusText} />
                   {r.status === "REJECTED" && r.rejectionNote && <p className="mt-1 max-w-48 text-xs text-muted" title={r.rejectionNote}>{r.rejectionNote}</p>}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-[13px] text-muted">{r.added}</td>
@@ -75,7 +75,7 @@ export function RequestList({ orgSlug, rows, total, page, pages, size, choices, 
                       )}
                       {r.may && r.draft && <button type="button" onClick={() => setEditing(r)} className="h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold hover:bg-page">Continue</button>}
                       {r.may && !r.draft && isHr && <button type="button" onClick={() => setEditing(r)} className="h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold hover:bg-page">Edit</button>}
-                      {r.may && (r.status === "PENDING" || r.status === "DRAFT") && !r.mayDecide && (
+                      {r.may && r.status === "PENDING" && !r.mayDecide && (
                         <button type="button" disabled={pending} onClick={() => window.confirm(`Cancel ${r.code}?`) && run(() => decideTravelRequestAction(orgSlug, r.id, "cancel", ""))} className="h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-muted hover:bg-page">Cancel</button>
                       )}
                       {r.may && r.draft && (

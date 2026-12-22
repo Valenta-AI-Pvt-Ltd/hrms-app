@@ -5,7 +5,7 @@ import { isDay } from "@/lib/hr-desk"
 import { PER_DIEM_BANDS } from "@/lib/travel"
 import { run, valid, type RunResult } from "@/server/run"
 import {
-  decideTravelExpense, decideTravelRequest, removeTravelExpense, removeTravelRequest,
+  decideTravelExpense, decideTravelRequest, markPaidExpense, removeTravelExpense, removeTravelRequest,
   saveTravelExpense, saveTravelRequest, type Decision,
 } from "@/server/travel"
 
@@ -65,6 +65,10 @@ export async function decideTravelExpenseAction(orgSlug: string, expenseId: stri
 
 export async function removeTravelRequestAction(orgSlug: string, requestId: string): Promise<RunResult> {
   return run(orgSlug, "travel", (actor) => removeTravelRequest(actor, valid(id, requestId)))
+}
+
+export async function markPaidExpenseAction(orgSlug: string, expenseId: string): Promise<RunResult> {
+  return run(orgSlug, "travel", (actor) => markPaidExpense(actor, valid(id, expenseId)))
 }
 
 export async function removeTravelExpenseAction(orgSlug: string, expenseId: string): Promise<RunResult> {

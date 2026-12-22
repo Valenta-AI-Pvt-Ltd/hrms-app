@@ -10,7 +10,7 @@ import { readTravelFilters, travelFiltersInUse, TRAVEL_PANEL, type TravelFilters
 import type { TravelPerson } from "@/server/travel"
 import { RequestForm } from "./request-form"
 import { ExpenseForm } from "./expense-form"
-import { STATUS_OPTIONS } from "./status-tag"
+import { statusOptions } from "./status-tag"
 
 const barBtn = "inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-ink hover:bg-page sm:flex-none"
 
@@ -26,9 +26,10 @@ type Props = {
   choices: TravelPerson[]
   selfId: string | null
   links?: Links // approved requests an expense can be attached to
+  currency?: string
 }
 
-export function TravelBar({ orgSlug, tab, filters, mayExport, canAdd, isHr, choices, selfId, links = [] }: Props) {
+export function TravelBar({ orgSlug, tab, filters, mayExport, canAdd, isHr, choices, selfId, links = [], currency = "INR" }: Props) {
   const { go, pending } = useAddress()
   const address = useSearchParams()
   const [adding, setAdding] = useState(false)
@@ -77,14 +78,14 @@ export function TravelBar({ orgSlug, tab, filters, mayExport, canAdd, isHr, choi
         )}
       </div>
 
-      {open && <TravelFilter filters={filters} onClose={() => setOpen(false)} onApply={(f) => { setOpen(false); go(f) }} />}
+      {open && <TravelFilter tab={tab} filters={filters} onClose={() => setOpen(false)} onApply={(f) => { setOpen(false); go(f) }} />}
       {adding && tab === "requests" && <RequestForm orgSlug={orgSlug} choices={choices} isHr={isHr} selfId={selfId} editing={null} onClose={() => setAdding(false)} />}
-      {adding && tab === "expenses" && <ExpenseForm orgSlug={orgSlug} choices={choices} isHr={isHr} selfId={selfId} links={links} editing={null} onClose={() => setAdding(false)} />}
+      {adding && tab === "expenses" && <ExpenseForm orgSlug={orgSlug} choices={choices} isHr={isHr} selfId={selfId} links={links} currency={currency} editing={null} onClose={() => setAdding(false)} />}
     </div>
   )
 }
 
-function TravelFilter({ filters, onClose, onApply }: { filters: TravelFilters; onClose: () => void; onApply: (f: Record<string, string>) => void }) {
+function TravelFilter({ tab, filters, onClose, onApply }: { tab: "requests" | "expenses"; filters: TravelFilters; onClose: () => void; onApply: (f: Record<string, string>) => void }) {
   const [f, setF] = useState(filters)
   const put = (c: Partial<TravelFilters>) => setF((old) => ({ ...old, ...c }))
 
@@ -98,7 +99,7 @@ function TravelFilter({ filters, onClose, onApply }: { filters: TravelFilters; o
 
   return (
     <FilterForm title="Filter travel" onClose={onClose} onApply={apply} onClear={() => onApply(Object.fromEntries(TRAVEL_PANEL.map((k) => [k, ""])))}>
-      <Chips label="Status" options={STATUS_OPTIONS} value={f.status} onChange={(v) => put({ status: v as TravelStatus[] })} />
+      <Chips label="Status" options={statusOptions(tab)} value={f.status} onChange={(v) => put({ status: v as TravelStatus[] })} />
       <Days label="Date" from={f.from} to={f.to} onFrom={(from) => put({ from })} onTo={(to) => put({ to })} />
     </FilterForm>
   )

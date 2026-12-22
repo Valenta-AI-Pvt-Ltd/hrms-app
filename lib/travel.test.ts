@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest"
 import {
   canDecide,
+  canPay,
+  claimWithinWindow,
   expenseCsvRow,
+  money,
   partsTotal,
   requestCsvRow,
   round2,
+  statusLabel,
   STATUS_LABEL,
+  TRAVEL_ACCESS,
   TRAVEL_EXPENSE_HEAD,
   TRAVEL_REQUEST_HEAD,
+  TRAVEL_ROLES,
   tripDays,
   validateExpense,
   validateRequest,
@@ -140,26 +146,100 @@ describe("helpers", () => {
   })
 })
 
+describe("statusLabel", () => {
+  it("reads pending as waiting for the manager", () => {
+    expect(statusLabel("PENDING", "requests")).toBe("Waiting for manager")
+    expect(statusLabel("PENDING", "expenses")).toBe("Waiting for manager")
+  })
+
+  it("splits approved by tab: a claim then waits for Finance", () => {
+    expect(statusLabel("APPROVED", "requests")).toBe("Approved")
+    expect(statusLabel("APPROVED", "expenses")).toBe("Waiting for Finance")
+  })
+
+  it("labels a paid claim", () => {
+    expect(statusLabel("PAID", "expenses")).toBe("Paid")
+  })
+})
+
+describe("canPay", () => {
+  it("allows only an approved claim to be paid", () => {
+    expect(canPay("APPROVED")).toBe(true)
+    expect(canPay("PENDING")).toBe(false)
+    expect(canPay("PAID")).toBe(false)
+    expect(canPay("DRAFT")).toBe(false)
+  })
+})
+
+describe("permissions matrix", () => {
+  it("gives every action a cell for every role", () => {
+    for (const row of TRAVEL_ACCESS) {
+      for (const role of TRAVEL_ROLES) {
+        expect(row.cells[role]).toBeDefined()
+      }
+    }
+  })
+
+  it("keeps an employee and a plain manager from paying a claim", () => {
+    const pay = TRAVEL_ACCESS.find((r) => r.action === "Mark a claim as paid")!
+    expect(pay.cells.finance_admin.on).toBe(true)
+    expect(pay.cells.employee.on).toBe(false)
+    expect(pay.cells.manager.on).toBe(false)
+    // An HR admin is a Finance admin in this app, so the defaults must not say otherwise.
+    expect(pay.cells.hr_admin.on).toBe(true)
+  })
+
+  it("keeps an employee from approving, and lets an HR admin approve", () => {
+    const approve = TRAVEL_ACCESS.find((r) => r.action === "Approve or reject")!
+    expect(approve.cells.employee.on).toBe(false)
+    expect(approve.cells.manager.on).toBe(true)
+    expect(approve.cells.hr_admin.on).toBe(true)
+  })
+})
+
 describe("csv", () => {
-  it("builds a request row in head order", () => {
+  it("builds a request row in head order, with the on-screen status wording", () => {
     const row = requestCsvRow({
       number: 7, name: "Esha", fromCity: "Pune", toCity: "Dubai",
       departureDate: "2027-01-10", returnDate: "2027-01-14", purpose: "Workshop",
-      billable: true, customerName: "Acme", perDiem: "None", status: "APPROVED",
+      billable: true, customerName: "Acme", perDiem: "None", status: "PENDING", rejectionNote: null,
     })
     expect(row).toHaveLength(TRAVEL_REQUEST_HEAD.length)
     expect(row[0]).toBe(7)
     expect(row[7]).toBe("Yes")
-    expect(row[10]).toBe("Approved")
+    expect(row[10]).toBe("Waiting for manager")
+    expect(row[11]).toBe("")
   })
 
-  it("builds an expense row in head order", () => {
+  it("builds an expense row in head order, with the screen status and the extra columns", () => {
     const row = expenseCsvRow({
       number: 3, name: "Esha", placeOfVisit: "Dubai", tripStartDate: "2027-01-10", tripEndDate: "2027-01-14",
       purpose: "Workshop", tickets: 600, lodging: 300, incidentals: 100, localConveyance: 0, misc: 0, totalAmount: 1000, status: "PENDING",
+      currency: "INR", requestCode: "TR-7", paidText: null, rejectionNote: null,
     })
     expect(row).toHaveLength(TRAVEL_EXPENSE_HEAD.length)
     expect(row[11]).toBe(1000)
-    expect(row[12]).toBe("Pending")
+    expect(row[12]).toBe("Waiting for manager")
+    expect(row[13]).toBe("INR")
+    expect(row[14]).toBe("TR-7")
+  })
+})
+
+describe("claimWithinWindow", () => {
+  it("allows a claim inside the window and refuses one past it", () => {
+    expect(claimWithinWindow("2027-01-14", "2027-01-20")).toBe(true)
+    expect(claimWithinWindow("2027-01-14", "2027-02-13")).toBe(true) // 30 days
+    expect(claimWithinWindow("2027-01-14", "2027-02-14")).toBe(false) // 31 days
+  })
+
+  it("never blocks on a future trip or a bad date", () => {
+    expect(claimWithinWindow("2027-03-01", "2027-01-20")).toBe(true)
+    expect(claimWithinWindow("bad", "2027-01-20")).toBe(true)
+  })
+})
+
+describe("money", () => {
+  it("formats an amount with the rupee symbol and two places", () => {
+    expect(money(1234.5, "INR")).toBe("₹1,234.50")
   })
 })
