@@ -1,0 +1,444 @@
+import "server-only"
+import type { Prisma } from "@prisma/client"
+import type { Actor } from "@/lib/access"
+import { audit, AUDIT_ACTIONS } from "@/lib/audit"
+import { isoDay } from "@/lib/dates"
+import { UserError } from "@/lib/employee-edit"
+import { everyoneUnder } from "@/lib/it-assets"
+import { notifyEmployee, notifyHr } from "@/lib/notify"
+import { getDisplay } from "@/lib/preferences"
+import { unscopedPrisma } from "@/lib/prisma"
+import {
+  canDecide, expenseCsvRow, requestCsvRow, round2, STATUS_LABEL, TRAVEL_EXPENSE_HEAD, TRAVEL_REQUEST_HEAD,
+  validateExpense, validateRequest, type TravelExpenseInput, type TravelFilters, type TravelRequestInput, type TravelStatus,
+} from "@/lib/travel"
+import { approverFor, canAct, loadRouting, needsNoApproval } from "@/server/approvals"
+import { isHr, loadPeople, userNames, type PersonLine } from "@/server/it-assets"
+
+/*
+ * Travel and reimbursement: a person asks to travel (a travel request), and later claims what the
+ * trip cost (a travel expense). Each is sent for approval to the person who approves their leave,
+ * or to HR when nobody is routed. HR sees everyone, a manager their team and themselves, and an
+ * employee only their own. A draft waits with the person who wrote it and is not sent to anyone.
+ */
+
+type Tx = Prisma.TransactionClient
+const nameOf = (p: { firstName: string; lastName: string }) => `${p.firstName} ${p.lastName}`.trim()
+
+export type TravelTab = "requests" | "expenses"
+
+/** The people this person may file travel for: HR everyone, a manager their team and themselves, an employee only themselves. */
+async function editable(actor: Actor): Promise<{ all: boolean; ids: Set<string> }> {
+  if (isHr(actor)) return { all: true, ids: new Set() }
+  if (!actor.employeeId) return { all: false, ids: new Set() }
+  const people = await unscopedPrisma.employee.findMany({ where: { orgId: actor.orgId }, select: { id: true, managerId: true } })
+  return { all: false, ids: new Set([actor.employeeId, ...everyoneUnder(people, actor.employeeId)]) }
+}
+const mayEdit = (e: { all: boolean; ids: Set<string> }, employeeId: string) => e.all || e.ids.has(employeeId)
+
+/** The people this person may see travel for; the same set used for editing covers viewing too. */
+async function visible(actor: Actor): Promise<{ all: boolean; ids: Set<string> }> {
+  return editable(actor)
+}
+
+export type TravelRequestRow = {
+  id: string
+  person: PersonLine
+  number: number | null
+  code: string // "TR-7" or "Draft"
+  fromCity: string
+  toCity: string
+  departureDate: string
+  departureText: string
+  returnDate: string
+  returnText: string
+  purpose: string
+  billable: boolean
+  customerName: string | null
+  perDiem: string | null
+  visaAgreed: boolean
+  status: TravelStatus
+  statusText: string
+  rejectionNote: string | null
+  draft: boolean
+  may: boolean // may change it (edit a draft, or cancel)
+  mayDecide: boolean // may approve or reject it
+  added: string
+  version: string
+}
+
+export type TravelExpenseRow = {
+  id: string
+  person: PersonLine
+  number: number | null
+  code: string
+  requestId: string | null
+  requestCode: string | null // the linked travel request's TR- code
+  placeOfVisit: string
+  tripStartDate: string
+  tripStartText: string
+  tripEndDate: string
+  tripEndText: string
+  purpose: string
+  totalAmount: number
+  parts: { tickets: number; lodging: number; incidentals: number; localConveyance: number; misc: number }
+  status: TravelStatus
+  statusText: string
+  rejectionNote: string | null
+  draft: boolean
+  may: boolean
+  mayDecide: boolean
+  added: string
+  version: string
+}
+
+const fits = (status: TravelStatus, day: string, name: string, extra: string[], f: TravelFilters) => {
+  if (f.status.length && !f.status.includes(status)) return false
+  if (f.from && day < f.from) return false
+  if (f.to && day > f.to) return false
+  if (f.q) {
+    const q = f.q.toLowerCase()
+    if (![name, ...extra].some((s) => s.toLowerCase().includes(q))) return false
+  }
+  return true
+}
+
+async function load(actor: Actor, f: TravelFilters, tab: TravelTab) {
+  const { orgId } = actor
+  const hr = isHr(actor)
+  const [{ people }, show, may, routing] = await Promise.all([
+    loadPeople(actor, hr, { showing: "all", employee: "", manager: "", status: "all", company: "", department: "", location: "" }),
+    getDisplay(),
+    editable(actor),
+    loadRouting(unscopedPrisma, orgId),
+  ])
+  // A draft is private to whoever wrote it, HR included; everything sent is seen by everyone in view.
+  const scope = { orgId, employeeId: { in: [...people.keys()] }, OR: [{ status: { not: "DRAFT" as TravelStatus } }, { createdById: actor.userId }] }
+  const mayDecideOn = (employeeId: string, status: TravelStatus) => canDecide(status) && (hr || canAct(routing, actor, "leave", employeeId))
+  const mayChange = (employeeId: string, status: TravelStatus, createdById: string) =>
+    mayEdit(may, employeeId) && (status === "DRAFT" ? createdById === actor.userId || hr : canDecide(status))
+
+  if (tab === "requests") {
+    const saved = await unscopedPrisma.travelRequest.findMany({ where: scope, orderBy: [{ departureDate: "desc" }, { id: "asc" }] })
+    const by = await userNames(orgId, saved.map((r) => r.createdById))
+    const rows = saved.map((r): TravelRequestRow => {
+      const departureDate = isoDay(r.departureDate)
+      const returnDate = isoDay(r.returnDate)
+      const status = r.status as TravelStatus
+      return {
+        id: r.id, person: people.get(r.employeeId)!, number: r.number,
+        code: r.number ? `TR-${r.number}` : "Draft",
+        fromCity: r.fromCity, toCity: r.toCity,
+        departureDate, departureText: show.day(departureDate), returnDate, returnText: show.day(returnDate),
+        purpose: r.purpose, billable: r.billable, customerName: r.customerName, perDiem: r.perDiem, visaAgreed: r.visaAgreed,
+        status, statusText: STATUS_LABEL[status], rejectionNote: r.rejectionNote, draft: status === "DRAFT",
+        may: mayChange(r.employeeId, status, r.createdById), mayDecide: mayDecideOn(r.employeeId, status),
+        added: `${show.on(r.createdAt)} by ${by(r.createdById)}`, version: r.updatedAt.toISOString(),
+      }
+    })
+    const shown = rows.filter((r) => fits(r.status, r.departureDate, r.person.name, [r.fromCity, r.toCity, r.purpose, r.customerName ?? "", r.code], f))
+    return { kind: "requests" as const, rows: shown, may }
+  }
+
+  const saved = await unscopedPrisma.travelExpense.findMany({ where: scope, orderBy: [{ tripStartDate: "desc" }, { id: "asc" }], include: { request: { select: { number: true } } } })
+  const by = await userNames(orgId, saved.map((e) => e.createdById))
+  const rows = saved.map((e): TravelExpenseRow => {
+    const tripStartDate = isoDay(e.tripStartDate)
+    const tripEndDate = isoDay(e.tripEndDate)
+    const status = e.status as TravelStatus
+    return {
+      id: e.id, person: people.get(e.employeeId)!, number: e.number,
+      code: e.number ? `EXP-${e.number}` : "Draft",
+      requestId: e.requestId, requestCode: e.request?.number ? `TR-${e.request.number}` : null,
+      placeOfVisit: e.placeOfVisit,
+      tripStartDate, tripStartText: show.day(tripStartDate), tripEndDate, tripEndText: show.day(tripEndDate),
+      purpose: e.purpose, totalAmount: e.totalAmount,
+      parts: { tickets: e.tickets, lodging: e.lodging, incidentals: e.incidentals, localConveyance: e.localConveyance, misc: e.misc },
+      status, statusText: STATUS_LABEL[status], rejectionNote: e.rejectionNote, draft: status === "DRAFT",
+      may: mayChange(e.employeeId, status, e.createdById), mayDecide: mayDecideOn(e.employeeId, status),
+      added: `${show.on(e.createdAt)} by ${by(e.createdById)}`, version: e.updatedAt.toISOString(),
+    }
+  })
+  const shown = rows.filter((e) => fits(e.status, e.tripStartDate, e.person.name, [e.placeOfVisit, e.purpose, e.code, e.requestCode ?? ""], f))
+  return { kind: "expenses" as const, rows: shown, may }
+}
+
+const figuresOf = (rows: { status: TravelStatus }[]) => ({
+  pending: rows.filter((r) => r.status === "PENDING").length,
+  approved: rows.filter((r) => r.status === "APPROVED").length,
+  rejected: rows.filter((r) => r.status === "REJECTED").length,
+  total: rows.length,
+})
+
+type TravelFigures = ReturnType<typeof figuresOf>
+type TravelPageBase = { page: number; pages: number; total: number; figures: TravelFigures; canAdd: boolean; choices: TravelPerson[] }
+export type RequestsPage = TravelPageBase & { tab: "requests"; rows: TravelRequestRow[] }
+export type ExpensesPage = TravelPageBase & { tab: "expenses"; rows: TravelExpenseRow[]; links: { id: string; employeeId: string; label: string }[] }
+
+export function travelPage(actor: Actor, tab: "requests", f: TravelFilters): Promise<RequestsPage>
+export function travelPage(actor: Actor, tab: "expenses", f: TravelFilters): Promise<ExpensesPage>
+export async function travelPage(actor: Actor, tab: TravelTab, f: TravelFilters): Promise<RequestsPage | ExpensesPage> {
+  const loaded = await load(actor, f, tab)
+  const pages = Math.max(1, Math.ceil(loaded.rows.length / f.size))
+  const page = Math.min(f.page, pages)
+  const people = await choices(actor, loaded.may)
+  const base = {
+    page, pages, total: loaded.rows.length, figures: figuresOf(loaded.rows),
+    canAdd: loaded.may.all || loaded.may.ids.size > 0, choices: people,
+  }
+  if (loaded.kind === "requests") return { ...base, tab: "requests" as const, rows: loaded.rows.slice((page - 1) * f.size, page * f.size) }
+  const links = await openRequests(actor, loaded.may)
+  return { ...base, tab: "expenses" as const, rows: loaded.rows.slice((page - 1) * f.size, page * f.size), links }
+}
+
+export type TravelPerson = { id: string; name: string; code: string; department: string | null }
+
+async function choices(actor: Actor, may: { all: boolean; ids: Set<string> }): Promise<TravelPerson[]> {
+  const { orgId } = actor
+  const team = await unscopedPrisma.employee.findMany({
+    where: { orgId, status: { not: "SEPARATED" }, ...(may.all ? {} : { id: { in: [...may.ids] } }) },
+    select: { id: true, firstName: true, lastName: true, employeeCode: true, department: { select: { name: true } } },
+    orderBy: [{ firstName: "asc" }, { lastName: "asc" }], take: 2000,
+  })
+  return team.map((e) => ({ id: e.id, name: nameOf(e), code: e.employeeCode, department: e.department?.name ?? null }))
+}
+
+/** Approved travel requests an expense can be attached to, for the people in view. */
+async function openRequests(actor: Actor, may: { all: boolean; ids: Set<string> }) {
+  const { orgId } = actor
+  const where: Prisma.TravelRequestWhereInput = { orgId, status: "APPROVED", number: { not: null }, ...(may.all ? {} : { employeeId: { in: [...may.ids] } }) }
+  const reqs = await unscopedPrisma.travelRequest.findMany({ where, select: { id: true, number: true, employeeId: true, fromCity: true, toCity: true }, orderBy: { number: "desc" }, take: 500 })
+  return reqs.map((r) => ({ id: r.id, employeeId: r.employeeId, label: `TR-${r.number} · ${r.fromCity} → ${r.toCity}` }))
+}
+
+/** For the tab badge: how many rows this person can see in a tab. */
+export async function travelCount(actor: Actor, tab: TravelTab): Promise<number> {
+  const can = await visible(actor)
+  if (!can.all && can.ids.size === 0) return 0
+  const scope = { orgId: actor.orgId, ...(can.all ? {} : { employeeId: { in: [...can.ids] } }), OR: [{ status: { not: "DRAFT" as TravelStatus } }, { createdById: actor.userId }] }
+  return tab === "requests" ? unscopedPrisma.travelRequest.count({ where: scope }) : unscopedPrisma.travelExpense.count({ where: scope })
+}
+
+/* ---------------- Numbering ---------------- */
+
+async function nextRequestNumber(tx: Tx, orgId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${orgId}:travel-request`}))`
+  const { _max } = await tx.travelRequest.aggregate({ where: { orgId }, _max: { number: true } })
+  return (_max.number ?? 0) + 1
+}
+async function nextExpenseNumber(tx: Tx, orgId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${orgId}:travel-expense`}))`
+  const { _max } = await tx.travelExpense.aggregate({ where: { orgId }, _max: { number: true } })
+  return (_max.number ?? 0) + 1
+}
+
+/* ---------------- Requests: changes ---------------- */
+
+export type SaveRequestInput = TravelRequestInput & { employeeId: string; draft: boolean }
+
+/** Who should decide, and whether it is approved the moment it is sent (a Super Admin with no manager). */
+async function routeFor(actor: Actor, employeeId: string) {
+  const routing = await loadRouting(unscopedPrisma, actor.orgId)
+  return { auto: needsNoApproval(routing, employeeId), approver: approverFor(routing, "leave", employeeId) }
+}
+
+async function tellWaiting(actor: Actor, employeeId: string, approver: string | null, title: string, body: string, link: string) {
+  const notice = { orgId: actor.orgId, title, body, type: "approval", link }
+  try {
+    if (approver) await notifyEmployee({ ...notice, employeeId: approver })
+    else await notifyHr({ ...notice, exceptUserId: actor.userId })
+  } catch (e) {
+    console.error("[travel] the approver was not told", e)
+  }
+}
+
+export async function saveTravelRequest(actor: Actor, v: SaveRequestInput, id?: string): Promise<string> {
+  const may = await editable(actor)
+  let employeeId = v.employeeId
+  if (id) {
+    const old = await unscopedPrisma.travelRequest.findFirst({ where: { id, orgId: actor.orgId }, select: { employeeId: true, status: true, createdById: true, number: true } })
+    if (!old || !mayEdit(may, old.employeeId)) throw new UserError("This travel request was not found. Reload the page.")
+    if (old.status !== "DRAFT" && !isHr(actor)) throw new UserError("A sent request can no longer be changed. Cancel it instead.")
+    if (old.status === "DRAFT" && old.createdById !== actor.userId && !may.all) throw new UserError("This draft belongs to someone else.")
+    employeeId = old.employeeId // the person of a request stays
+  }
+  if (!mayEdit(may, employeeId)) throw new UserError(isHr(actor) ? "Choose the employee from the list" : "You can file travel only for yourself or your team")
+  const checked = validateRequest(v)
+  if ("problem" in checked) throw new UserError(checked.problem)
+
+  const data = {
+    fromCity: v.fromCity.trim(), toCity: v.toCity.trim(),
+    departureDate: new Date(v.departureDate), returnDate: new Date(v.returnDate),
+    purpose: v.purpose.trim(), billable: v.billable, customerName: v.billable ? (v.customerName?.trim() ?? null) : null,
+    perDiem: v.perDiem && v.perDiem !== "None" ? v.perDiem : null, visaAgreed: v.visaAgreed,
+  }
+
+  const { auto, approver } = v.draft ? { auto: false, approver: null } : await routeFor(actor, employeeId)
+  const status: TravelStatus = v.draft ? "DRAFT" : auto ? "APPROVED" : "PENDING"
+
+  const saved = await unscopedPrisma.$transaction(async (tx) => {
+    const number = v.draft ? null : (id ? (await tx.travelRequest.findUnique({ where: { id }, select: { number: true } }))?.number ?? (await nextRequestNumber(tx, actor.orgId)) : await nextRequestNumber(tx, actor.orgId))
+    const row = id
+      ? await tx.travelRequest.update({ where: { id }, data: { ...data, status, number, approverId: auto ? actor.userId : null, approvedAt: auto ? new Date() : null, rejectionNote: null } })
+      : await tx.travelRequest.create({ data: { ...data, orgId: actor.orgId, employeeId, createdById: actor.userId, status, number, approverId: auto ? actor.userId : null, approvedAt: auto ? new Date() : null } })
+    await audit(tx, actor, { action: AUDIT_ACTIONS.travelSaved, entity: "travel_request", entityId: row.id, after: { employee: employeeId, status, ...data } })
+    return row
+  })
+
+  if (status === "PENDING") {
+    const show = await getDisplay()
+    const person = await personName(actor.orgId, employeeId)
+    await tellWaiting(actor, employeeId, approver, "Travel request to approve", `${person} asked to travel to ${data.toCity} from ${show.day(v.departureDate)} (TR-${saved.number})`, `/${actor.orgSlug}/travel`)
+  }
+  if (status === "APPROVED" && employeeId !== actor.employeeId) await tellEmployee(actor, employeeId, "Your travel request was approved", `TR-${saved.number} · ${data.toCity}`)
+  return v.draft ? "Draft saved. It is not sent until you submit it." : status === "APPROVED" ? `Travel request TR-${saved.number} approved.` : `Travel request TR-${saved.number} sent for approval.`
+}
+
+/* ---------------- Expenses: changes ---------------- */
+
+export type SaveExpenseInput = TravelExpenseInput & { employeeId: string; requestId: string | null; draft: boolean }
+
+export async function saveTravelExpense(actor: Actor, v: SaveExpenseInput, id?: string): Promise<string> {
+  const may = await editable(actor)
+  let employeeId = v.employeeId
+  if (id) {
+    const old = await unscopedPrisma.travelExpense.findFirst({ where: { id, orgId: actor.orgId }, select: { employeeId: true, status: true, createdById: true } })
+    if (!old || !mayEdit(may, old.employeeId)) throw new UserError("This travel expense was not found. Reload the page.")
+    if (old.status !== "DRAFT" && !isHr(actor)) throw new UserError("A sent expense can no longer be changed. Cancel it instead.")
+    if (old.status === "DRAFT" && old.createdById !== actor.userId && !may.all) throw new UserError("This draft belongs to someone else.")
+    employeeId = old.employeeId
+  }
+  if (!mayEdit(may, employeeId)) throw new UserError(isHr(actor) ? "Choose the employee from the list" : "You can file travel only for yourself or your team")
+  const checked = validateExpense(v)
+  if ("problem" in checked) throw new UserError(checked.problem)
+
+  // A linked request must belong to the same person and be approved
+  let requestId: string | null = null
+  if (v.requestId) {
+    const req = await unscopedPrisma.travelRequest.findFirst({ where: { id: v.requestId, orgId: actor.orgId, employeeId, status: "APPROVED" }, select: { id: true } })
+    if (!req) throw new UserError("Choose an approved travel request from the list, for the same person")
+    requestId = req.id
+  }
+
+  const data = {
+    requestId, placeOfVisit: v.placeOfVisit.trim(), tripStartDate: new Date(v.tripStartDate), tripEndDate: new Date(v.tripEndDate),
+    purpose: v.purpose.trim(), totalAmount: round2(v.totalAmount),
+    tickets: round2(v.tickets ?? 0), lodging: round2(v.lodging ?? 0), incidentals: round2(v.incidentals ?? 0),
+    localConveyance: round2(v.localConveyance ?? 0), misc: round2(v.misc ?? 0),
+  }
+
+  const { auto, approver } = v.draft ? { auto: false, approver: null } : await routeFor(actor, employeeId)
+  const status: TravelStatus = v.draft ? "DRAFT" : auto ? "APPROVED" : "PENDING"
+
+  const saved = await unscopedPrisma.$transaction(async (tx) => {
+    const number = v.draft ? null : (id ? (await tx.travelExpense.findUnique({ where: { id }, select: { number: true } }))?.number ?? (await nextExpenseNumber(tx, actor.orgId)) : await nextExpenseNumber(tx, actor.orgId))
+    const row = id
+      ? await tx.travelExpense.update({ where: { id }, data: { ...data, status, number, approverId: auto ? actor.userId : null, approvedAt: auto ? new Date() : null, rejectionNote: null } })
+      : await tx.travelExpense.create({ data: { ...data, orgId: actor.orgId, employeeId, createdById: actor.userId, status, number, approverId: auto ? actor.userId : null, approvedAt: auto ? new Date() : null } })
+    await audit(tx, actor, { action: AUDIT_ACTIONS.travelSaved, entity: "travel_expense", entityId: row.id, after: { employee: employeeId, status, total: data.totalAmount } })
+    return row
+  })
+
+  if (status === "PENDING") {
+    const person = await personName(actor.orgId, employeeId)
+    await tellWaiting(actor, employeeId, approver, "Travel expense to approve", `${person} claimed ${data.totalAmount} for ${data.placeOfVisit} (EXP-${saved.number})`, `/${actor.orgSlug}/travel/expenses`)
+  }
+  if (status === "APPROVED" && employeeId !== actor.employeeId) await tellEmployee(actor, employeeId, "Your travel expense was approved", `EXP-${saved.number} · ${data.placeOfVisit}`)
+  return v.draft ? "Draft saved. It is not sent until you submit it." : status === "APPROVED" ? `Travel expense EXP-${saved.number} approved.` : `Travel expense EXP-${saved.number} sent for approval.`
+}
+
+/* ---------------- Decide and remove ---------------- */
+
+export type Decision = "approve" | "reject" | "cancel"
+
+async function decide(actor: Actor, tab: TravelTab, id: string, decision: Decision, note: string): Promise<string> {
+  const routing = await loadRouting(unscopedPrisma, actor.orgId)
+  const out = await unscopedPrisma.$transaction(async (tx) => {
+    const row = tab === "requests"
+      ? await tx.travelRequest.findFirst({ where: { id, orgId: actor.orgId }, select: { employeeId: true, status: true, number: true, createdById: true } })
+      : await tx.travelExpense.findFirst({ where: { id, orgId: actor.orgId }, select: { employeeId: true, status: true, number: true, createdById: true } })
+    if (!row) throw new UserError("This was already removed. Reload the page.")
+    const status = row.status as TravelStatus
+    const isOwner = row.employeeId === actor.employeeId || row.createdById === actor.userId
+    if (decision === "cancel") {
+      if (status !== "PENDING" && status !== "DRAFT") throw new UserError("Only a draft or a waiting request can be cancelled.")
+      if (!isOwner && !isHr(actor)) throw new UserError("You cannot cancel this.")
+    } else {
+      if (!canDecide(status)) throw new UserError("This request is not waiting for a decision.")
+      if (!isHr(actor) && !canAct(routing, actor, "leave", row.employeeId)) throw new UserError("You cannot decide this request.")
+    }
+    const next: TravelStatus = decision === "approve" ? "APPROVED" : decision === "reject" ? "REJECTED" : "CANCELLED"
+    const data = {
+      status: next,
+      approverId: decision === "cancel" ? null : actor.userId,
+      approvedAt: decision === "approve" ? new Date() : null,
+      rejectionNote: decision === "reject" ? note.trim().slice(0, 500) || null : null,
+    }
+    if (tab === "requests") await tx.travelRequest.update({ where: { id }, data })
+    else await tx.travelExpense.update({ where: { id }, data })
+    await audit(tx, actor, { action: AUDIT_ACTIONS.travelDecided, entity: tab === "requests" ? "travel_request" : "travel_expense", entityId: id, after: { decision, from: status } })
+    return { employeeId: row.employeeId, number: row.number, next }
+  })
+
+  const label = tab === "requests" ? `TR-${out.number}` : `EXP-${out.number}`
+  if (decision !== "cancel" && out.employeeId !== actor.employeeId) {
+    const title = decision === "approve" ? `Your ${tab === "requests" ? "travel request" : "travel expense"} was approved` : `Your ${tab === "requests" ? "travel request" : "travel expense"} was rejected`
+    await tellEmployee(actor, out.employeeId, title, decision === "reject" && note.trim() ? `${label}: ${note.trim()}` : label)
+  }
+  return decision === "approve" ? `${label} approved.` : decision === "reject" ? `${label} rejected.` : `${label} cancelled.`
+}
+
+export const decideTravelRequest = (actor: Actor, id: string, decision: Decision, note: string) => decide(actor, "requests", id, decision, note)
+export const decideTravelExpense = (actor: Actor, id: string, decision: Decision, note: string) => decide(actor, "expenses", id, decision, note)
+
+/** Hard-removes a draft only; sent records are cancelled, never deleted, so the trail stays. */
+async function remove(actor: Actor, tab: TravelTab, id: string): Promise<string> {
+  const may = await editable(actor)
+  await unscopedPrisma.$transaction(async (tx) => {
+    const row = tab === "requests"
+      ? await tx.travelRequest.findFirst({ where: { id, orgId: actor.orgId }, select: { employeeId: true, status: true, createdById: true } })
+      : await tx.travelExpense.findFirst({ where: { id, orgId: actor.orgId }, select: { employeeId: true, status: true, createdById: true } })
+    if (!row || !mayEdit(may, row.employeeId)) throw new UserError("This was already removed.")
+    if (row.status !== "DRAFT") throw new UserError("Only a draft can be removed. Cancel a sent request instead.")
+    if (row.createdById !== actor.userId && !may.all) throw new UserError("This draft belongs to someone else.")
+    if (tab === "requests") await tx.travelRequest.delete({ where: { id } })
+    else await tx.travelExpense.delete({ where: { id } })
+    await audit(tx, actor, { action: AUDIT_ACTIONS.travelRemoved, entity: tab === "requests" ? "travel_request" : "travel_expense", entityId: id, before: { employee: row.employeeId } })
+  })
+  return "Draft removed"
+}
+
+export const removeTravelRequest = (actor: Actor, id: string) => remove(actor, "requests", id)
+export const removeTravelExpense = (actor: Actor, id: string) => remove(actor, "expenses", id)
+
+/* ---------------- Export ---------------- */
+
+export async function travelExport(actor: Actor, tab: TravelTab, f: TravelFilters) {
+  const loaded = await load(actor, f, tab)
+  if (loaded.kind === "requests") {
+    const rows = loaded.rows.map((r) => requestCsvRow({
+      number: r.number, name: r.person.name, fromCity: r.fromCity, toCity: r.toCity,
+      departureDate: r.departureDate, returnDate: r.returnDate, purpose: r.purpose,
+      billable: r.billable, customerName: r.customerName, perDiem: r.perDiem, status: r.status,
+    }))
+    return { head: TRAVEL_REQUEST_HEAD, rows }
+  }
+  const rows = loaded.rows.map((e) => expenseCsvRow({
+    number: e.number, name: e.person.name, placeOfVisit: e.placeOfVisit, tripStartDate: e.tripStartDate, tripEndDate: e.tripEndDate,
+    purpose: e.purpose, tickets: e.parts.tickets, lodging: e.parts.lodging, incidentals: e.parts.incidentals,
+    localConveyance: e.parts.localConveyance, misc: e.parts.misc, totalAmount: e.totalAmount, status: e.status,
+  }))
+  return { head: TRAVEL_EXPENSE_HEAD, rows }
+}
+
+/* ---------------- Small helpers ---------------- */
+
+async function personName(orgId: string, employeeId: string): Promise<string> {
+  const p = await unscopedPrisma.employee.findFirst({ where: { id: employeeId, orgId }, select: { firstName: true, lastName: true, displayName: true } })
+  return p ? (p.displayName ?? nameOf(p)) : "Someone"
+}
+
+async function tellEmployee(actor: Actor, employeeId: string, title: string, body: string) {
+  await notifyEmployee({ orgId: actor.orgId, employeeId, title, body, type: "approval", link: `/${actor.orgSlug}/travel` })
+    .catch((e) => console.error("[travel] the person was not told", e))
+}

@@ -28,6 +28,8 @@ import {
 } from "lucide-react"
 import { createTicket } from "@/server/actions/helpdesk"
 import { cn } from "@/lib/utils"
+import { categoryOptions } from "@/lib/helpdesk-cases"
+import { catIcon } from "./cat-icons"
 
 export type Ticket = {
   id: string
@@ -42,6 +44,7 @@ export type Ticket = {
   replies: number
 }
 
+// The categories of the New ticket form, from before Ask Us. Older tickets still carry them.
 const CATEGORIES = ["IT", "HR", "Finance", "Letter request", "Expense claim", "Other"]
 const NEW_TICKET_CATEGORIES = CATEGORIES.filter((c) => c !== "HR") // questions for HR go to the HR desk
 
@@ -86,18 +89,27 @@ export function HelpdeskList({
   showAll,
   isHr,
   counts,
+  categories,
 }: {
   orgSlug: string
   tickets: Ticket[]
   showAll: boolean
   isHr: boolean
   counts: Record<string, number>
+  categories: { name: string; icon: string | null }[]
 }) {
   const show = useDisplay()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [category, setCategory] = useState("")
   const base = `/${orgSlug}/helpdesk`
+  const list = `${base}/tickets`
+
+  const options = useMemo(() => categoryOptions(categories.map((c) => c.name), tickets), [categories, tickets])
+  const iconOf = useMemo(() => {
+    const askUs = new Map(categories.map((c) => [c.name, catIcon(c.icon)]))
+    return (name: string) => askUs.get(name) ?? CATEGORY_ICON[name] ?? HelpCircle
+  }, [categories])
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -108,7 +120,7 @@ export function HelpdeskList({
     )
   }, [tickets, query, category])
 
-  const byCategory = CATEGORIES.map((c) => ({ c, n: tickets.filter((t) => t.category === c).length })).filter((x) => x.n > 0)
+  const byCategory = options.map((c) => ({ c, n: tickets.filter((t) => t.category === c).length })).filter((x) => x.n > 0)
   const maxCat = Math.max(1, ...byCategory.map((x) => x.n))
   const urgent = tickets.filter((t) => t.priority === "URGENT" || t.priority === "HIGH").length
 
@@ -158,8 +170,8 @@ export function HelpdeskList({
           <div className="flex flex-col gap-3 border-b border-line px-4 py-3 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
             <div className="inline-flex self-start rounded-lg bg-page p-1">
               {[
-                { label: "Open", href: base, on: !showAll },
-                { label: "All tickets", href: `${base}?show=all`, on: showAll },
+                { label: "Open", href: list, on: !showAll },
+                { label: "All tickets", href: `${list}?show=all`, on: showAll },
               ].map((t) => (
                 <Link
                   key={t.label}
@@ -190,7 +202,7 @@ export function HelpdeskList({
                 className="h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
               >
                 <option value="">All categories</option>
-                {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+                {options.map((c) => <option key={c}>{c}</option>)}
               </select>
             </div>
           </div>
@@ -212,7 +224,7 @@ export function HelpdeskList({
               {shown.map((t) => {
                 const st = STATUS[t.status] ?? STATUS.OPEN
                 const pr = PRIORITY[t.priority] ?? PRIORITY.MEDIUM
-                const Icon = CATEGORY_ICON[t.category] ?? HelpCircle
+                const Icon = iconOf(t.category)
                 return (
                   <li key={t.id}>
                     <Link href={`${base}/${t.id}`} className="group flex items-center gap-4 px-4 py-3.5 hover:bg-page/60 sm:px-5">
@@ -269,7 +281,7 @@ export function HelpdeskList({
             ) : (
               <ul className="mt-4 space-y-3">
                 {byCategory.map(({ c, n }) => {
-                  const Icon = CATEGORY_ICON[c] ?? HelpCircle
+                  const Icon = iconOf(c)
                   return (
                     <li key={c}>
                       <button type="button" onClick={() => setCategory(category === c ? "" : c)} className="block w-full text-left" aria-pressed={category === c}>

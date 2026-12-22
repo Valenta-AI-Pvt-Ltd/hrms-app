@@ -196,7 +196,7 @@ async function attentionBlock(c: Ctx): Promise<AttentionItem[]> {
   const sheetBack = noticeCount(SENT_BACK.timesheet.type)
   add("timesheet_sent_back", sheetBack, `${sheetBack} ${plural(sheetBack, "timesheet was", "timesheets were")} sent back`, `${b}/timesheets`)
   const tickets = noticeCount("helpdesk")
-  add("ticket_updates", tickets, `${tickets} unread ${plural(tickets, "update", "updates")} on your tickets`, `${b}/helpdesk`)
+  add("ticket_updates", tickets, `${tickets} unread ${plural(tickets, "update", "updates")} on your tickets`, `${b}/helpdesk/requests`)
   add("leave_approvals", leaveApprovals, `${leaveApprovals} leave ${plural(leaveApprovals, "request", "requests")} waiting for you`, `${b}/people/approvals?type=Leave`)
   add("timesheet_approvals", sheetApprovals, `${sheetApprovals} ${plural(sheetApprovals, "timesheet", "timesheets")} waiting for you`, `${b}/timesheets?tab=approvals`)
   add("profile_approvals", profileApprovals, `${profileApprovals} profile ${plural(profileApprovals, "change", "changes")} waiting for you`, `${b}/people/approvals?type=Profile`)
@@ -204,7 +204,7 @@ async function attentionBlock(c: Ctx): Promise<AttentionItem[]> {
   add("overdue_approvals", overdue, `${overdue} ${plural(overdue, "request has", "requests have")} waited more than ${reminderDays} ${plural(reminderDays, "day", "days")}`, `${b}/people/approvals`)
   add("stale_invites", staleInvites, `${staleInvites} ${plural(staleInvites, "invite has", "invites have")} not been accepted after ${INVITE_STALE_DAYS} days`, `${b}/settings/users`)
   add("no_manager", noManager, `${noManager} active ${plural(noManager, "employee has", "employees have")} no manager`, `${b}/people/directory`)
-  add("unassigned_tickets", unassigned, `${unassigned} open ${plural(unassigned, "ticket has", "tickets have")} nobody assigned`, `${b}/helpdesk`)
+  add("unassigned_tickets", unassigned, `${unassigned} open ${plural(unassigned, "ticket has", "tickets have")} nobody assigned`, `${b}/helpdesk/tickets`)
   return items
 }
 

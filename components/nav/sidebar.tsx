@@ -6,14 +6,14 @@ import {
   LayoutDashboard, Bot, Users, UserPlus, ClipboardList, DoorOpen,
   CalendarOff, Timer, Clock, TrendingUp, DollarSign, GraduationCap,
   Heart, Headphones, BarChart2, FileText, Settings,
-  Laptop, MessagesSquare, Building2, ChevronRight, X,
+  Laptop, MessagesSquare, Building2, Plane, ChevronRight, X,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   LayoutDashboard, Bot, Users, UserPlus, ClipboardList, DoorOpen,
   CalendarOff, Timer, Clock, TrendingUp, DollarSign, GraduationCap,
-  Heart, Headphones, BarChart2, FileText, Settings, Laptop, MessagesSquare, Building2,
+  Heart, Headphones, BarChart2, FileText, Settings, Laptop, MessagesSquare, Building2, Plane,
 }
 
 const ALL = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"]
@@ -50,6 +50,7 @@ const NAV: { section: string; items: Item[] }[] = [
       { label: "Leave", href: "/leave", icon: "CalendarOff", roles: ALL },
       { label: "Attendance", href: "/attendance", icon: "Timer", roles: ALL },
       { label: "Timesheets", href: "/timesheets", icon: "Clock", roles: ALL },
+      { label: "Travel", href: "/travel", icon: "Plane", roles: ALL },
     ],
   },
   {

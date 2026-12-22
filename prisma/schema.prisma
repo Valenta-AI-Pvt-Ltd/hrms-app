@@ -319,6 +319,8 @@ model Employee {
   checklist         OnboardingChecklist?
   clearances        Clearance[]
   clearanceSigner   ClearanceSigner[]
+  travelRequests    TravelRequest[]
+  travelExpenses    TravelExpense[]
 
   @@unique([orgId, employeeCode])
   @@index([orgId, status])
@@ -1459,6 +1461,7 @@ model HelpDeskTicket {
   title        String
   description  String
   category     String
+  categoryId   String? // the Ask Us category it was raised under, when raised from a card
   status       TicketStatus   @default(OPEN)
   priority     TicketPriority @default(MEDIUM)
   createdById  String
@@ -1467,11 +1470,50 @@ model HelpDeskTicket {
   csat         Int?
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
-  assignedTo   User?          @relation("AssignedTickets", fields: [assignedToId], references: [id])
-  createdBy    User           @relation("CreatedTickets", fields: [createdById], references: [id])
+  assignedTo   User?             @relation("AssignedTickets", fields: [assignedToId], references: [id])
+  createdBy    User              @relation("CreatedTickets", fields: [createdById], references: [id])
+  categoryRef  HelpDeskCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   replies      TicketReply[]
 
+  @@index([orgId, categoryId])
   @@map("helpdesk_tickets")
+}
+
+model HelpDeskCategory {
+  id          String           @id @default(cuid())
+  orgId       String
+  name        String
+  description String           @default("") // the line under the card on Ask Us
+  icon        String? // a lucide icon key, chosen by HR
+  active      Boolean          @default(true) // shown on Ask Us when true
+  order       Int              @default(0)
+  createdById String
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  tickets     HelpDeskTicket[]
+  faqs        HelpDeskFaq[]
+
+  @@unique([orgId, name])
+  @@index([orgId, active])
+  @@map("helpdesk_categories")
+}
+
+model HelpDeskFaq {
+  id          String            @id @default(cuid())
+  orgId       String
+  question    String
+  answer      String
+  categoryId  String? // the category tag shown on the FAQ card
+  published   Boolean           @default(true) // shown on the FAQ tab when true
+  order       Int               @default(0)
+  createdById String
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  category    HelpDeskCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, published])
+  @@index([orgId, categoryId])
+  @@map("helpdesk_faqs")
 }
 
 model TicketReply {
@@ -1893,4 +1935,79 @@ model ExitInterview {
   @@index([orgId, separationDate])
   @@index([employeeId])
   @@map("exit_interviews")
+}
+
+enum TravelStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+// A trip someone asks to make, before they go: cities, dates, who it is for, and the per diem.
+// The approver (their manager, or HR) decides it, like a leave request.
+model TravelRequest {
+  id            String          @id @default(cuid())
+  orgId         String
+  employeeId    String
+  number        Int? // the "Travel ID", given when it is first sent, counted per workspace
+  fromCity      String
+  toCity        String
+  departureDate DateTime        @db.Date
+  returnDate    DateTime        @db.Date
+  purpose       String
+  billable      Boolean         @default(false) // billable to the customer
+  customerName  String? // required when billable
+  perDiem       String? // the chosen per diem band
+  visaAgreed    Boolean         @default(false) // "I agree to apply for my own visa for overseas travel"
+  status        TravelStatus    @default(PENDING)
+  approverId    String? // user id who decided it
+  approvedAt    DateTime?
+  rejectionNote String?
+  createdById   String // user id
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  employee      Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  expenses      TravelExpense[]
+
+  @@unique([orgId, number])
+  @@index([orgId, status])
+  @@index([employeeId])
+  @@map("travel_requests")
+}
+
+// What a trip cost, claimed back after it. It can point to the request it belongs to (the trip code).
+// Receipts are kept as employee documents (lib/storage), one per expense category.
+model TravelExpense {
+  id              String         @id @default(cuid())
+  orgId           String
+  employeeId      String
+  number          Int? // the "Expense ID", given when it is first sent, counted per workspace
+  requestId       String? // the travel request it belongs to, the "trip code"
+  placeOfVisit    String
+  tripStartDate   DateTime       @db.Date
+  tripEndDate     DateTime       @db.Date
+  purpose         String
+  totalAmount     Float
+  tickets         Float          @default(0)
+  lodging         Float          @default(0)
+  incidentals     Float          @default(0) // meals and the like
+  localConveyance Float          @default(0)
+  misc            Float          @default(0)
+  status          TravelStatus   @default(PENDING)
+  approverId      String? // user id who decided it
+  approvedAt      DateTime?
+  rejectionNote   String?
+  createdById     String // user id
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  employee        Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  request         TravelRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, number])
+  @@index([orgId, status])
+  @@index([employeeId])
+  @@index([requestId])
+  @@map("travel_expenses")
 }

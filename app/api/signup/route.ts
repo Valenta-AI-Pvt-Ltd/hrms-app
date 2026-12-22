@@ -3,6 +3,7 @@ import { unscopedPrisma } from "@/lib/prisma"
 import { hash } from "bcryptjs"
 import { addDays } from "date-fns"
 import { allowCall } from "@/lib/rate-limit"
+import { DEFAULT_CATEGORIES, DEFAULT_FAQS } from "@/lib/helpdesk-cases"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const RESERVED = new Set([
@@ -110,6 +111,17 @@ export async function POST(req: Request) {
 
           await tx.department.create({
             data: { orgId: organization.id, name: "General", code: "GEN" },
+          })
+
+          // Starter Help desk content, so Ask Us and the FAQ are not empty on day one
+          const madeCategories = await Promise.all(
+            DEFAULT_CATEGORIES.map((c, i) =>
+              tx.helpDeskCategory.create({ data: { orgId: organization.id, name: c.name, description: c.description, icon: c.icon, order: i, createdById: user.id } })
+            )
+          )
+          const categoryByName = new Map(madeCategories.map((c) => [c.name, c.id]))
+          await tx.helpDeskFaq.createMany({
+            data: DEFAULT_FAQS.map((f, i) => ({ orgId: organization.id, question: f.question, answer: f.answer, categoryId: categoryByName.get(f.category) ?? null, order: i, createdById: user.id })),
           })
 
           return organization
