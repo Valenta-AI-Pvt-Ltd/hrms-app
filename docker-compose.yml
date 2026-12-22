@@ -1,7 +1,10 @@
-# Full demo stack: Postgres (seeded on first boot) + the Next.js app, both in Docker.
+# Full demo stack: Postgres + the Next.js app, both in Docker.
+# On start the app applies the migrations and runs prisma/seed.ts, which builds the "demo"
+# workspace the first time (log in as e.g. hema@demo.test / Demo@12345).
+# Needs a .env.docker file next to this one (see .env.example; it is not committed).
 #   docker compose up --build        # start everything
 #   docker compose down              # stop (keeps the data volume)
-#   docker compose down -v           # stop and wipe the seeded data
+#   docker compose down -v           # stop and wipe the demo data
 # App: http://localhost:3000  ·  Postgres on host port 54339 (optional, for tools)
 services:
   db:
@@ -12,8 +15,6 @@ services:
       POSTGRES_DB: hrms_full
     volumes:
       - dbdata:/var/lib/postgresql/data
-      # Loaded only on the first boot (empty volume): the seeded demo database.
-      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
     ports:
       - "54339:5432"
     healthcheck:
