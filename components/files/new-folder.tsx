@@ -26,6 +26,7 @@ export function NewFolder({ orgSlug, scope, role, onClose, onSaved }: { orgSlug:
         {admin && (
           <>
             <label className="block text-[13px] font-semibold text-ink">Visible to<select value={f.visibility} onChange={set("visibility")} className={fieldCls}>{VISIBILITY.map((v) => <option key={v} value={v}>{VISIBILITY_LABEL[v]}</option>)}</select></label>
+            {scope === "ORG" && f.visibility === "TEAM" && <label className="block text-[13px] font-semibold text-ink">Which team<input value={f.team} onChange={set("team")} placeholder="e.g. Finance" className={fieldCls} /></label>}
             <label className="block text-[13px] font-semibold text-ink">Who can upload<select value={f.uploader} onChange={set("uploader")} className={fieldCls}>{UPLOADERS.map((u) => <option key={u} value={u}>{UPLOADER_LABEL[u]}</option>)}</select></label>
           </>
         )}

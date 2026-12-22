@@ -3,22 +3,23 @@
 import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ArrowLeft, Folder, Upload } from "lucide-react"
+import { ArrowLeft, Folder, FolderInput, Trash2, Upload } from "lucide-react"
 import { UploadModal } from "@/components/files/upload-modal"
 import { EditFolder } from "@/components/files/edit-folder"
 import { Table } from "@/components/it-assets/parts"
-import { mainBtn, plainBtn } from "@/components/it-assets/panel"
+import { fieldCls, mainBtn, Panel, plainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { fmtSize, KIND_TONE, UPLOADER_LABEL, VISIBILITY_LABEL, type FileKind, type FileScope, type FileUploader, type FileVisibility } from "@/lib/files"
-import { acknowledgeFileAction, remindToReadAction } from "@/server/actions/files"
+import { acknowledgeFileAction, deleteFileAction, moveFileAction, remindToReadAction } from "@/server/actions/files"
 import { cn } from "@/lib/utils"
 
-type FileRow = { id: string; name: string; description: string | null; kind: FileKind; size: number | null; uploadedBy: string; updatedOn: string; readRequired: boolean; acks: number; percent: number | null; mineAcked: boolean }
+type FileRow = { id: string; name: string; description: string | null; kind: FileKind; size: number | null; uploadedBy: string; updatedOn: string; readRequired: boolean; acks: number; percent: number | null; mineAcked: boolean; canDelete: boolean }
+type Target = { id: string; name: string }
 type Data = {
   id: string; name: string; description: string | null; scope: FileScope; section: string
   visibility: FileVisibility; uploader: FileUploader; team: string | null; badge: string | null; pinned: boolean
-  canManage: boolean; canUpload: boolean; files: FileRow[]; fileCount: number; eligibleCount: number; myPending: { id: string; name: string }[]
+  canManage: boolean; canUpload: boolean; files: FileRow[]; fileCount: number; eligibleCount: number; myPending: { id: string; name: string }[]; moveTargets: Target[]
 }
 
 export function FolderDetail({ orgSlug, data, role }: { orgSlug: string; data: Data; role: string }) {
@@ -26,6 +27,8 @@ export function FolderDetail({ orgSlug, data, role }: { orgSlug: string; data: D
   const { pending, message, run } = useRun()
   const [uploading, setUploading] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [deleting, setDeleting] = useState<FileRow | null>(null)
+  const [moving, setMoving] = useState<FileRow | null>(null)
 
   const managedBy = data.scope === "ORG" ? "HR team" : data.scope === "TEAM" ? data.team ?? "Team leads" : "You"
 
@@ -74,6 +77,8 @@ export function FolderDetail({ orgSlug, data, role }: { orgSlug: string; data: D
                 <td className="whitespace-nowrap text-right">
                   <a href={`/api/files/${f.id}`} target="_blank" rel="noreferrer" className="font-semibold text-brand hover:underline">View</a>
                   <a href={`/api/files/${f.id}?download=1`} className="ml-3 font-semibold text-brand hover:underline">Download</a>
+                  {f.canDelete && data.moveTargets.length > 0 && <button type="button" disabled={pending} onClick={() => setMoving(f)} className="ml-3 align-middle text-muted hover:text-ink disabled:opacity-60" aria-label={`Move ${f.name}`}><FolderInput className="inline h-4 w-4" aria-hidden /></button>}
+                  {f.canDelete && <button type="button" disabled={pending} onClick={() => setDeleting(f)} className="ml-3 align-middle text-muted hover:text-red-600 disabled:opacity-60" aria-label={`Delete ${f.name}`}><Trash2 className="inline h-4 w-4" aria-hidden /></button>}
                 </td>
               </tr>
             ))}
@@ -115,7 +120,43 @@ export function FolderDetail({ orgSlug, data, role }: { orgSlug: string; data: D
 
       {uploading && <UploadModal targets={[{ id: data.id, name: data.name }]} folderId={data.id} canManage={data.canManage} onClose={() => setUploading(false)} onDone={() => { setUploading(false); router.refresh() }} />}
       {editing && <EditFolder orgSlug={orgSlug} folder={data} role={role} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); router.refresh() }} />}
+      {deleting && <DeleteFileModal orgSlug={orgSlug} file={deleting} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); router.refresh() }} />}
+      {moving && <MoveFileModal orgSlug={orgSlug} file={moving} targets={data.moveTargets} onClose={() => setMoving(null)} onDone={() => { setMoving(null); router.refresh() }} />}
     </div>
+  )
+}
+
+function DeleteFileModal({ orgSlug, file, onClose, onDone }: { orgSlug: string; file: FileRow; onClose: () => void; onDone: () => void }) {
+  const { pending, message, run } = useRun()
+  return (
+    <Panel title="Delete file" busy={pending} onClose={onClose}>
+      <div className="space-y-4">
+        <p className="text-sm text-muted">Remove <span className="font-semibold text-ink">{file.name}</span>? This cannot be undone.</p>
+        <RunMessage message={message} onlyErrors />
+        <div className="flex gap-2.5">
+          <button type="button" disabled={pending} onClick={() => run(() => deleteFileAction(orgSlug, file.id), onDone)} className="inline-flex h-10 items-center rounded-full bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60">{pending ? "Removing…" : "Delete file"}</button>
+          <button type="button" onClick={onClose} className={plainBtn}>Cancel</button>
+        </div>
+      </div>
+    </Panel>
+  )
+}
+
+function MoveFileModal({ orgSlug, file, targets, onClose, onDone }: { orgSlug: string; file: FileRow; targets: Target[]; onClose: () => void; onDone: () => void }) {
+  const { pending, message, run } = useRun()
+  const [to, setTo] = useState(targets[0]?.id ?? "")
+  return (
+    <Panel title="Move file" busy={pending} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); if (to) run(() => moveFileAction(orgSlug, file.id, to), onDone) }} className="space-y-4">
+        <p className="text-sm text-muted">Move <span className="font-semibold text-ink">{file.name}</span> to another folder.</p>
+        <label className="block text-[13px] font-semibold text-ink">Folder<select value={to} onChange={(e) => setTo(e.target.value)} className={fieldCls}>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+        <RunMessage message={message} onlyErrors />
+        <div className="flex gap-2.5">
+          <button type="submit" disabled={pending || !to} className={mainBtn}>{pending ? "Moving…" : "Move file"}</button>
+          <button type="button" onClick={onClose} className={plainBtn}>Cancel</button>
+        </div>
+      </form>
+    </Panel>
   )
 }
 

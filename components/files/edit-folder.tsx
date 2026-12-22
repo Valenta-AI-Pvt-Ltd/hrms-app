@@ -7,16 +7,16 @@ import { useRun } from "@/components/use-run"
 import { isFileHr, SECTIONS, UPLOADER_LABEL, UPLOADERS, VISIBILITY, VISIBILITY_LABEL, type FileScope, type FileUploader, type FileVisibility } from "@/lib/files"
 import { deleteFolderAction, updateFolderAction } from "@/server/actions/files"
 
-type Folder = { id: string; name: string; description: string | null; scope: FileScope; section: string; visibility: FileVisibility; uploader: FileUploader; badge: string | null; pinned: boolean }
+type Folder = { id: string; name: string; description: string | null; scope: FileScope; section: string; visibility: FileVisibility; uploader: FileUploader; badge: string | null; pinned: boolean; team: string | null }
 
 /** Edit a folder's details, who can see it, who can upload, and whether it is pinned to Quick access. */
 export function EditFolder({ orgSlug, folder, role, onClose, onSaved }: { orgSlug: string; folder: Folder; role: string; onClose: () => void; onSaved: () => void }) {
   const { pending, message, run } = useRun()
-  const [f, setF] = useState({ name: folder.name, description: folder.description ?? "", section: folder.section, visibility: folder.visibility, uploader: folder.uploader, badge: folder.badge ?? "", pinned: folder.pinned })
+  const [f, setF] = useState({ name: folder.name, description: folder.description ?? "", section: folder.section, visibility: folder.visibility, uploader: folder.uploader, badge: folder.badge ?? "", pinned: folder.pinned, team: folder.team ?? "" })
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((p) => ({ ...p, [k]: e.target.value }))
   const admin = folder.scope !== "MY" && isFileHr(role)
 
-  const save = () => run(() => updateFolderAction(orgSlug, folder.id, { name: f.name, description: f.description, section: SECTIONS.includes(f.section as never) ? (f.section as (typeof SECTIONS)[number]) : undefined, visibility: f.visibility, uploader: f.uploader, badge: f.badge || null, pinned: f.pinned }), onSaved)
+  const save = () => run(() => updateFolderAction(orgSlug, folder.id, { name: f.name, description: f.description, section: SECTIONS.includes(f.section as never) ? (f.section as (typeof SECTIONS)[number]) : undefined, visibility: f.visibility, uploader: f.uploader, badge: f.badge || null, pinned: f.pinned, team: f.team || null }), onSaved)
   const remove = () => { if (confirm("Delete this folder and all its files?")) run(() => deleteFolderAction(orgSlug, folder.id), onSaved) }
 
   return (
@@ -28,6 +28,7 @@ export function EditFolder({ orgSlug, folder, role, onClose, onSaved }: { orgSlu
         {admin && (
           <>
             <label className="block text-[13px] font-semibold text-ink">Visible to<select value={f.visibility} onChange={set("visibility")} className={fieldCls}>{VISIBILITY.map((v) => <option key={v} value={v}>{VISIBILITY_LABEL[v]}</option>)}</select></label>
+            {folder.scope === "ORG" && f.visibility === "TEAM" && <label className="block text-[13px] font-semibold text-ink">Which team<input value={f.team} onChange={set("team")} placeholder="e.g. Finance" className={fieldCls} /></label>}
             <label className="block text-[13px] font-semibold text-ink">Who can upload<select value={f.uploader} onChange={set("uploader")} className={fieldCls}>{UPLOADERS.map((u) => <option key={u} value={u}>{UPLOADER_LABEL[u]}</option>)}</select></label>
             <div className="grid grid-cols-2 gap-3">
               <label className="block text-[13px] font-semibold text-ink">Badge<input value={f.badge} onChange={set("badge")} placeholder="e.g. Current" className={fieldCls} /></label>

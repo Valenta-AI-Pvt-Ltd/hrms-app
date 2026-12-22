@@ -145,4 +145,29 @@ describe.skipIf(!enabled)("Company file library", () => {
     const f = await orgFolder()
     await expect(m.ackReport(as("emp"), f.id)).rejects.toThrow()
   })
+
+  it("nobody else can remind about or report on someone's private My folder", async () => {
+    const m = await srv()
+    const { id } = await m.createFolder(as("emp"), { name: "My notes", scope: "MY" })
+    await expect(m.remindToRead(as("emp2"), id)).rejects.toThrow()
+    await expect(m.ackReport(as("emp2"), id)).rejects.toThrow()
+    await expect(m.remindToRead(as("hr"), id)).rejects.toThrow() // not even HR
+  })
+
+  it("a blank rename is refused, not silently ignored", async () => {
+    const m = await srv()
+    const f = await orgFolder()
+    await expect(m.updateFolder(as("hr"), f.id, { name: "   " })).rejects.toThrow()
+    expect((await db.fileFolder.findUnique({ where: { id: f.id } }))?.name).toBe("HR Policies")
+  })
+
+  it("HR acknowledging does not count when they are not an eligible reader", async () => {
+    const m = await srv()
+    // A folder only the Managers+HR audience reads: plain employees are not eligible.
+    const f = await orgFolder({ visibility: "MANAGERS" })
+    const file = await addReqFile(f.id)
+    await m.acknowledgeFile(as("emp"), file.id) // emp is not eligible → should not count
+    const view = await m.folderView(as("hr"), f.id)
+    expect(view.files[0].acks).toBe(0)
+  })
 })

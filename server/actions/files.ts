@@ -3,7 +3,7 @@
 import { z } from "zod"
 import { FILE_SCOPES, SECTIONS, TONES, UPLOADERS, VISIBILITY } from "@/lib/files"
 import {
-  acknowledgeFile, createFolder, deleteFile, deleteFolder, remindToRead, updateFolder,
+  acknowledgeFile, createFolder, deleteFile, deleteFolder, moveFile, remindToRead, updateFolder,
 } from "@/server/files"
 import { run, valid, type RunResult } from "@/server/run"
 
@@ -40,6 +40,7 @@ const patch = z.object({
   uploader: z.enum(UPLOADERS).optional(),
   badge: z.string().trim().max(30).nullable().optional(),
   pinned: z.boolean().optional(),
+  team: z.string().trim().max(120).nullable().optional(),
 })
 export async function updateFolderAction(orgSlug: string, folderId: string, input: z.input<typeof patch>): Promise<RunResult> {
   return run(orgSlug, "file-folder", (actor) => updateFolder(actor, valid(id, folderId), valid(patch, input)))
@@ -50,6 +51,9 @@ export async function deleteFolderAction(orgSlug: string, folderId: string): Pro
 
 export async function deleteFileAction(orgSlug: string, fileId: string): Promise<RunResult> {
   return run(orgSlug, "file", (actor) => deleteFile(actor, valid(id, fileId)))
+}
+export async function moveFileAction(orgSlug: string, fileId: string, toFolderId: string): Promise<RunResult> {
+  return run(orgSlug, "file", (actor) => moveFile(actor, valid(id, fileId), valid(id, toFolderId)))
 }
 export async function acknowledgeFileAction(orgSlug: string, fileId: string): Promise<RunResult> {
   return run(orgSlug, "file-ack", (actor) => acknowledgeFile(actor, valid(id, fileId)))

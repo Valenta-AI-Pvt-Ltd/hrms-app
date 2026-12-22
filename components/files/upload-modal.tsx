@@ -17,16 +17,24 @@ export function UploadModal({ targets, folderId, canManage, onClose, onDone }: {
     e.preventDefault()
     if (!target || !files.length) { setError("Choose a folder and at least one file"); return }
     setBusy(true); setError(null); setDoneCount(0)
+    const failed: string[] = []
+    let ok = 0
     for (const file of files) {
       const body = new FormData()
       body.set("folderId", target); body.set("file", file); body.set("readRequired", readRequired ? "1" : "0")
       const res = await fetch("/api/files/upload", { method: "POST", body }).catch(() => null)
       const json = await res?.json().catch(() => ({ ok: false }))
-      if (!res?.ok || !json?.ok) { setError(json?.message ?? `Could not upload ${file.name}`); setBusy(false); return }
-      setDoneCount((n) => n + 1)
+      if (!res?.ok || !json?.ok) failed.push(file.name) // keep going; don't stop at the first failure
+      else { ok += 1; setDoneCount((n) => n + 1) }
     }
     setBusy(false)
-    onDone()
+    if (failed.length) {
+      // Keep the modal open with the error and leave only the failed files, ready to retry.
+      setError(`${ok} uploaded. ${failed.length} could not be uploaded: ${failed.join(", ")}.`)
+      setFiles((prev) => prev.filter((f) => failed.includes(f.name)))
+    } else {
+      onDone()
+    }
   }
 
   return (

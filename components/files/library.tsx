@@ -10,7 +10,7 @@ import { mainBtn, plainBtn } from "@/components/it-assets/panel"
 import { FILE_SCOPES, SCOPE_LABEL, toneClass, type FileScope, type Tone } from "@/lib/files"
 import { cn } from "@/lib/utils"
 
-type Card = { id: string; name: string; description: string | null; section: string; tone: string | null; badge: string | null; pinned: boolean; fileCount: number; readRequired: boolean; canManage: boolean }
+type Card = { id: string; name: string; description: string | null; section: string; tone: string | null; badge: string | null; pinned: boolean; fileCount: number; readRequired: boolean; canManage: boolean; fileNames: string[] }
 type Data = { quickAccess: Card[]; sections: { section: string; folders: Card[] }[]; canManage: boolean; uploadTargets: { id: string; name: string }[] }
 
 export function Library({ orgSlug, scope, data, role }: { orgSlug: string; scope: FileScope; data: Data; role: string }) {
@@ -23,7 +23,7 @@ export function Library({ orgSlug, scope, data, role }: { orgSlug: string; scope
   const sections = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return data.sections
-      .map((g) => ({ ...g, folders: g.folders.filter((f) => !needle || f.name.toLowerCase().includes(needle) || (f.description ?? "").toLowerCase().includes(needle)).sort((a, b) => (sort === "az" ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name))) }))
+      .map((g) => ({ ...g, folders: g.folders.filter((f) => !needle || f.name.toLowerCase().includes(needle) || (f.description ?? "").toLowerCase().includes(needle) || f.fileNames.some((n) => n.toLowerCase().includes(needle))).sort((a, b) => (sort === "az" ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name))) }))
       .filter((g) => g.folders.length)
   }, [data.sections, q, sort])
 
@@ -68,7 +68,7 @@ export function Library({ orgSlug, scope, data, role }: { orgSlug: string; scope
 
       {scope === "ORG" && data.quickAccess.length > 0 && (
         <section>
-          <h2 className="mb-2 text-sm font-semibold text-ink">Quick access <span className="font-normal text-muted">Most opened by employees</span></h2>
+          <h2 className="mb-2 text-sm font-semibold text-ink">Quick access <span className="font-normal text-muted">Pinned by HR</span></h2>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {data.quickAccess.map((f) => <QuickCard key={f.id} orgSlug={orgSlug} folder={f} />)}
           </div>
