@@ -84,8 +84,15 @@ export async function leftAfterPending(db: Db, orgId: string, requests: ({ id: s
   const left = new Map<string, number>()
   if (!requests.length) return left
   const ids = [...new Set(requests.map((r) => r.employeeId))]
-  const [{ credits }, balances] = await Promise.all([loadCredits(db, orgId, ids), db.leaveBalance.findMany({ where: { orgId, employeeId: { in: ids } } })])
+  const [{ credits }, balances, unpaid] = await Promise.all([
+    loadCredits(db, orgId, ids),
+    db.leaveBalance.findMany({ where: { orgId, employeeId: { in: ids } } }),
+    db.leaveType.findMany({ where: { orgId, id: { in: [...new Set(requests.map((r) => r.leaveTypeId))] }, isPaid: false }, select: { id: true } }),
+  ])
+  // Unpaid leave (loss of pay) has no limit, so it never runs short
+  const noLimit = new Set(unpaid.map((t) => t.id))
   for (const r of requests) {
+    if (noLimit.has(r.leaveTypeId)) continue
     const year = r.fromDate.getUTCFullYear()
     const b = balances.find((x) => x.employeeId === r.employeeId && x.leaveTypeId === r.leaveTypeId && x.year === year)
     if (b) left.set(r.id, availableToKeep({ ...b, creditUsed: takenIn(credits, r, year) }))
