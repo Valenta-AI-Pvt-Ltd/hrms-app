@@ -1897,6 +1897,7 @@ enum TravelStatus {
   APPROVED
   REJECTED
   CANCELLED
+  PAID // an expense claim Finance has reimbursed
 }
 
 // A trip someone asks to make, before they go: cities, dates, who it is for, and the per diem.
@@ -1950,8 +1951,10 @@ model TravelExpense {
   localConveyance Float          @default(0)
   misc            Float          @default(0)
   status          TravelStatus   @default(PENDING)
-  approverId      String? // user id who decided it
+  approverId      String? // user id who decided it (the manager)
   approvedAt      DateTime?
+  paidById        String? // user id of the Finance admin who marked it paid
+  paidAt          DateTime?
   rejectionNote   String?
   createdById     String // user id
   createdAt       DateTime       @default(now())
@@ -1964,4 +1967,14 @@ model TravelExpense {
   @@index([employeeId])
   @@index([requestId])
   @@map("travel_expenses")
+}
+
+// Who can add, approve and pay reimbursements. One row per workspace; the super admin edits it.
+model TravelAccess {
+  orgId     String   @id
+  policy    Json // action -> role -> boolean, over lib/travel ACCESS matrix
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+
+  @@map("travel_access")
 }

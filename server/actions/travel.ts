@@ -5,8 +5,8 @@ import { isDay } from "@/lib/hr-desk"
 import { PER_DIEM_BANDS } from "@/lib/travel"
 import { run, valid, type RunResult } from "@/server/run"
 import {
-  decideTravelExpense, decideTravelRequest, removeTravelExpense, removeTravelRequest,
-  saveTravelExpense, saveTravelRequest, type Decision,
+  decideTravelExpense, decideTravelRequest, markPaidExpense, removeTravelExpense, removeTravelRequest,
+  saveTravelAccess, saveTravelExpense, saveTravelRequest, type Decision,
 } from "@/server/travel"
 
 const id = z.string().min(1).max(100)
@@ -65,6 +65,16 @@ export async function decideTravelExpenseAction(orgSlug: string, expenseId: stri
 
 export async function removeTravelRequestAction(orgSlug: string, requestId: string): Promise<RunResult> {
   return run(orgSlug, "travel", (actor) => removeTravelRequest(actor, valid(id, requestId)))
+}
+
+export async function markPaidExpenseAction(orgSlug: string, expenseId: string): Promise<RunResult> {
+  return run(orgSlug, "travel", (actor) => markPaidExpense(actor, valid(id, expenseId)))
+}
+
+const rolePatch = z.object({ employee: z.boolean(), manager: z.boolean(), finance_admin: z.boolean(), hr_admin: z.boolean() }).partial()
+const accessPolicy = z.record(z.string().max(60), rolePatch)
+export async function saveTravelAccessAction(orgSlug: string, input: unknown): Promise<RunResult> {
+  return run(orgSlug, "travel-access", (actor) => saveTravelAccess(actor, valid(accessPolicy, input)))
 }
 
 export async function removeTravelExpenseAction(orgSlug: string, expenseId: string): Promise<RunResult> {

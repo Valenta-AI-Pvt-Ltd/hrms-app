@@ -21,7 +21,7 @@ export default async function TravelRequestsPage({ params, searchParams }: { par
 
   return (
     <div className="space-y-4">
-      <TravelHeader orgSlug={orgSlug} page="requests" counts={{ requests: r.total, expenses }} />
+      <TravelHeader orgSlug={orgSlug} page="requests" counts={{ requests: r.total, expenses }} showPermissions={hr} />
       <TravelBar orgSlug={orgSlug} tab="requests" filters={filters} mayExport={canExport(actor.role)} canAdd={r.canAdd} isHr={hr} choices={r.choices} selfId={actor.employeeId} />
       <Figures
         items={[

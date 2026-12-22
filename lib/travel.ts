@@ -4,12 +4,25 @@
 import { isDay, PAGE_SIZES } from "@/lib/hr-desk"
 import type { Search } from "@/lib/it-assets"
 
-export const TRAVEL_STATUSES = ["DRAFT", "PENDING", "APPROVED", "REJECTED", "CANCELLED"] as const
+export const TRAVEL_STATUSES = ["DRAFT", "PENDING", "APPROVED", "REJECTED", "CANCELLED", "PAID"] as const
 export type TravelStatus = (typeof TRAVEL_STATUSES)[number]
 
 export const STATUS_LABEL: Record<TravelStatus, string> = {
-  DRAFT: "Draft", PENDING: "Pending", APPROVED: "Approved", REJECTED: "Rejected", CANCELLED: "Cancelled",
+  DRAFT: "Draft", PENDING: "Pending", APPROVED: "Approved", REJECTED: "Rejected", CANCELLED: "Cancelled", PAID: "Paid",
 }
+
+/**
+ * The label shown to people, which depends on the tab. A request waits on the manager and is then
+ * approved; an expense claim waits on the manager, then on Finance to pay it.
+ */
+export function statusLabel(status: TravelStatus, tab: "requests" | "expenses"): string {
+  if (status === "PENDING") return "Waiting for manager"
+  if (status === "APPROVED") return tab === "expenses" ? "Waiting for Finance" : "Approved"
+  return STATUS_LABEL[status]
+}
+
+/** Only an approved expense claim can be marked as paid, and only by Finance. */
+export const canPay = (status: TravelStatus) => status === "APPROVED"
 
 // The per diem bands shown on the request form. "None" means no per diem is claimed.
 export const PER_DIEM_BANDS = ["None", "Domestic – Standard", "Domestic – Metro", "International – Tier 1", "International – Tier 2"] as const
@@ -17,10 +30,10 @@ export type PerDiem = (typeof PER_DIEM_BANDS)[number]
 
 export const EXPENSE_CATEGORIES = [
   { key: "tickets", label: "Tickets" },
-  { key: "lodging", label: "Lodging" },
-  { key: "incidentals", label: "Incidentals" },
-  { key: "localConveyance", label: "Local conveyance" },
-  { key: "misc", label: "Misc" },
+  { key: "lodging", label: "Stay" },
+  { key: "incidentals", label: "Meals" },
+  { key: "localConveyance", label: "Local travel" },
+  { key: "misc", label: "Other" },
 ] as const
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number]["key"]
 
@@ -151,3 +164,37 @@ export function readTravelFilters(sp: Search): TravelFilters {
 
 /** How many filters are set, for the "Filters (n)" button. */
 export const travelFiltersInUse = (f: TravelFilters) => TRAVEL_PANEL.filter((k) => (Array.isArray(f[k]) ? (f[k] as string[]).length : !!f[k])).length
+
+/* ---------------- Permissions (who can do what) ---------------- */
+
+// The columns of the permissions table. We have no separate Finance role, so a "Finance admin" is an
+// HR admin or the super admin; the matrix is a reference HR can tune, stored per workspace.
+export const TRAVEL_ROLES = ["employee", "manager", "finance_admin", "hr_admin"] as const
+export type TravelRole = (typeof TRAVEL_ROLES)[number]
+export const TRAVEL_ROLE_LABEL: Record<TravelRole, { label: string; note: string }> = {
+  employee: { label: "Employee", note: "own records" },
+  manager: { label: "Manager", note: "own + reportees" },
+  finance_admin: { label: "Finance admin", note: "everyone" },
+  hr_admin: { label: "HR admin", note: "everyone" },
+}
+
+export type TravelAccessCell = { on: boolean; note?: string }
+export type TravelAccessRow = { action: string; note: string; cells: Record<TravelRole, TravelAccessCell> }
+const cell = (on: boolean, note?: string): TravelAccessCell => ({ on, note })
+export const TRAVEL_ACCESS: TravelAccessRow[] = [
+  { action: "Raise a travel request", note: "Add record in Travel requests", cells: { employee: cell(true), manager: cell(true), finance_admin: cell(true), hr_admin: cell(true) } },
+  { action: "Submit an expense claim", note: "Add record in Travel expenses", cells: { employee: cell(true), manager: cell(true), finance_admin: cell(true), hr_admin: cell(true) } },
+  { action: "Add a record for someone else", note: "e.g. for an employee without access", cells: { employee: cell(false), manager: cell(true, "reportees"), finance_admin: cell(true), hr_admin: cell(true) } },
+  { action: "Edit before approval", note: "Change a draft or a pending request", cells: { employee: cell(true, "own"), manager: cell(true, "reportees"), finance_admin: cell(true), hr_admin: cell(true) } },
+  { action: "Approve or reject", note: "Requests and claims", cells: { employee: cell(false), manager: cell(true, "reportees"), finance_admin: cell(true, "claims"), hr_admin: cell(false) } },
+  { action: "Mark a claim as paid", note: "After payment is made", cells: { employee: cell(false), manager: cell(false), finance_admin: cell(true), hr_admin: cell(false) } },
+  { action: "See all records", note: "Every employee", cells: { employee: cell(false), manager: cell(false), finance_admin: cell(true), hr_admin: cell(true) } },
+  { action: "Export and import", note: "Excel / CSV", cells: { employee: cell(false), manager: cell(true, "own team"), finance_admin: cell(true), hr_admin: cell(true) } },
+  { action: "Change these settings", note: "Permissions and approval rules", cells: { employee: cell(false), manager: cell(false), finance_admin: cell(true), hr_admin: cell(true) } },
+]
+
+export const APPROVAL_RULES = [
+  { title: "Travel requests", body: "Approved by the reporting manager. Overseas trips also need the department head." },
+  { title: "Expense claims", body: "Approved by the reporting manager, then checked and paid by Finance." },
+  { title: "Receipts", body: "Required for every expense over ₹500. Claims must be sent within 30 days of the trip." },
+]

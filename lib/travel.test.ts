@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest"
 import {
   canDecide,
+  canPay,
   expenseCsvRow,
   partsTotal,
   requestCsvRow,
   round2,
+  statusLabel,
   STATUS_LABEL,
+  TRAVEL_ACCESS,
   TRAVEL_EXPENSE_HEAD,
   TRAVEL_REQUEST_HEAD,
+  TRAVEL_ROLES,
   tripDays,
   validateExpense,
   validateRequest,
@@ -137,6 +141,55 @@ describe("helpers", () => {
 
   it("labels every status", () => {
     expect(STATUS_LABEL.CANCELLED).toBe("Cancelled")
+  })
+})
+
+describe("statusLabel", () => {
+  it("reads pending as waiting for the manager", () => {
+    expect(statusLabel("PENDING", "requests")).toBe("Waiting for manager")
+    expect(statusLabel("PENDING", "expenses")).toBe("Waiting for manager")
+  })
+
+  it("splits approved by tab: a claim then waits for Finance", () => {
+    expect(statusLabel("APPROVED", "requests")).toBe("Approved")
+    expect(statusLabel("APPROVED", "expenses")).toBe("Waiting for Finance")
+  })
+
+  it("labels a paid claim", () => {
+    expect(statusLabel("PAID", "expenses")).toBe("Paid")
+  })
+})
+
+describe("canPay", () => {
+  it("allows only an approved claim to be paid", () => {
+    expect(canPay("APPROVED")).toBe(true)
+    expect(canPay("PENDING")).toBe(false)
+    expect(canPay("PAID")).toBe(false)
+    expect(canPay("DRAFT")).toBe(false)
+  })
+})
+
+describe("permissions matrix", () => {
+  it("gives every action a cell for every role", () => {
+    for (const row of TRAVEL_ACCESS) {
+      for (const role of TRAVEL_ROLES) {
+        expect(row.cells[role]).toBeDefined()
+      }
+    }
+  })
+
+  it("lets only Finance mark a claim as paid", () => {
+    const pay = TRAVEL_ACCESS.find((r) => r.action === "Mark a claim as paid")!
+    expect(pay.cells.finance_admin.on).toBe(true)
+    expect(pay.cells.employee.on).toBe(false)
+    expect(pay.cells.manager.on).toBe(false)
+    expect(pay.cells.hr_admin.on).toBe(false)
+  })
+
+  it("keeps an employee from approving", () => {
+    const approve = TRAVEL_ACCESS.find((r) => r.action === "Approve or reject")!
+    expect(approve.cells.employee.on).toBe(false)
+    expect(approve.cells.manager.on).toBe(true)
   })
 })
 

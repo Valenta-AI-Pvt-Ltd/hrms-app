@@ -9,8 +9,8 @@ import { notifyEmployee, notifyHr } from "@/lib/notify"
 import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
 import {
-  canDecide, expenseCsvRow, requestCsvRow, round2, STATUS_LABEL, TRAVEL_EXPENSE_HEAD, TRAVEL_REQUEST_HEAD,
-  validateExpense, validateRequest, type TravelExpenseInput, type TravelFilters, type TravelRequestInput, type TravelStatus,
+  canDecide, canPay, expenseCsvRow, requestCsvRow, round2, statusLabel, TRAVEL_ACCESS, TRAVEL_EXPENSE_HEAD, TRAVEL_REQUEST_HEAD,
+  validateExpense, validateRequest, type TravelAccessRow, type TravelExpenseInput, type TravelFilters, type TravelRequestInput, type TravelRole, type TravelStatus,
 } from "@/lib/travel"
 import { approverFor, canAct, loadRouting, needsNoApproval } from "@/server/approvals"
 import { isHr, loadPeople, userNames, type PersonLine } from "@/server/it-assets"
@@ -88,9 +88,14 @@ export type TravelExpenseRow = {
   draft: boolean
   may: boolean
   mayDecide: boolean
+  mayPay: boolean // Finance may mark it as paid
+  paidText: string | null
   added: string
   version: string
 }
+
+// We have no separate Finance role: a Finance admin is an HR admin or the super admin.
+const isFinance = (actor: Actor) => actor.role === "SUPER_ADMIN" || actor.role === "HR_ADMIN"
 
 const fits = (status: TravelStatus, day: string, name: string, extra: string[], f: TravelFilters) => {
   if (f.status.length && !f.status.includes(status)) return false
@@ -131,7 +136,7 @@ async function load(actor: Actor, f: TravelFilters, tab: TravelTab) {
         fromCity: r.fromCity, toCity: r.toCity,
         departureDate, departureText: show.day(departureDate), returnDate, returnText: show.day(returnDate),
         purpose: r.purpose, billable: r.billable, customerName: r.customerName, perDiem: r.perDiem, visaAgreed: r.visaAgreed,
-        status, statusText: STATUS_LABEL[status], rejectionNote: r.rejectionNote, draft: status === "DRAFT",
+        status, statusText: statusLabel(status, "requests"), rejectionNote: r.rejectionNote, draft: status === "DRAFT",
         may: mayChange(r.employeeId, status, r.createdById), mayDecide: mayDecideOn(r.employeeId, status),
         added: `${show.on(r.createdAt)} by ${by(r.createdById)}`, version: r.updatedAt.toISOString(),
       }
@@ -154,8 +159,9 @@ async function load(actor: Actor, f: TravelFilters, tab: TravelTab) {
       tripStartDate, tripStartText: show.day(tripStartDate), tripEndDate, tripEndText: show.day(tripEndDate),
       purpose: e.purpose, totalAmount: e.totalAmount,
       parts: { tickets: e.tickets, lodging: e.lodging, incidentals: e.incidentals, localConveyance: e.localConveyance, misc: e.misc },
-      status, statusText: STATUS_LABEL[status], rejectionNote: e.rejectionNote, draft: status === "DRAFT",
+      status, statusText: statusLabel(status, "expenses"), rejectionNote: e.rejectionNote, draft: status === "DRAFT",
       may: mayChange(e.employeeId, status, e.createdById), mayDecide: mayDecideOn(e.employeeId, status),
+      mayPay: canPay(status) && isFinance(actor), paidText: e.paidAt ? show.on(e.paidAt) : null,
       added: `${show.on(e.createdAt)} by ${by(e.createdById)}`, version: e.updatedAt.toISOString(),
     }
   })
@@ -167,6 +173,7 @@ const figuresOf = (rows: { status: TravelStatus }[]) => ({
   pending: rows.filter((r) => r.status === "PENDING").length,
   approved: rows.filter((r) => r.status === "APPROVED").length,
   rejected: rows.filter((r) => r.status === "REJECTED").length,
+  paid: rows.filter((r) => r.status === "PAID").length,
   total: rows.length,
 })
 
@@ -390,6 +397,41 @@ async function decide(actor: Actor, tab: TravelTab, id: string, decision: Decisi
 
 export const decideTravelRequest = (actor: Actor, id: string, decision: Decision, note: string) => decide(actor, "requests", id, decision, note)
 export const decideTravelExpense = (actor: Actor, id: string, decision: Decision, note: string) => decide(actor, "expenses", id, decision, note)
+
+/** Finance marks an approved expense claim as paid, which closes the trip's reimbursement. */
+export async function markPaidExpense(actor: Actor, id: string): Promise<string> {
+  if (!isFinance(actor)) throw new UserError("Only a Finance admin can mark a claim as paid")
+  const out = await unscopedPrisma.$transaction(async (tx) => {
+    const row = await tx.travelExpense.findFirst({ where: { id, orgId: actor.orgId }, select: { employeeId: true, status: true, number: true } })
+    if (!row) throw new UserError("This claim was already removed. Reload the page.")
+    if (!canPay(row.status as TravelStatus)) throw new UserError("Only an approved claim can be marked as paid.")
+    await tx.travelExpense.update({ where: { id }, data: { status: "PAID", paidById: actor.userId, paidAt: new Date() } })
+    await audit(tx, actor, { action: AUDIT_ACTIONS.travelDecided, entity: "travel_expense", entityId: id, after: { decision: "paid" } })
+    return row
+  })
+  const label = `EXP-${out.number}`
+  if (out.employeeId !== actor.employeeId) await tellEmployee(actor, out.employeeId, "Your travel expense was paid", `${label} has been reimbursed.`)
+  return `${label} marked as paid.`
+}
+
+/* ---------------- Permissions ---------------- */
+
+/** The permissions table, with any saved overrides applied over the defaults. */
+export async function getTravelAccess(actor: Actor): Promise<TravelAccessRow[]> {
+  if (!isHr(actor)) throw new UserError("Only HR can see this")
+  const saved = await unscopedPrisma.travelAccess.findUnique({ where: { orgId: actor.orgId } })
+  const overrides = (saved?.policy as Record<string, Record<string, boolean>> | undefined) ?? {}
+  return TRAVEL_ACCESS.map((row) => ({
+    ...row,
+    cells: Object.fromEntries(Object.entries(row.cells).map(([role, c]) => [role, { ...c, on: overrides[row.action]?.[role] ?? c.on }])) as TravelAccessRow["cells"],
+  }))
+}
+
+export async function saveTravelAccess(actor: Actor, policy: Record<string, Partial<Record<TravelRole, boolean>>>): Promise<string> {
+  if (actor.role !== "SUPER_ADMIN" && actor.role !== "HR_ADMIN") throw new UserError("Only an HR or Finance admin can change these settings")
+  await unscopedPrisma.travelAccess.upsert({ where: { orgId: actor.orgId }, create: { orgId: actor.orgId, policy, updatedBy: actor.userId }, update: { policy, updatedBy: actor.userId } })
+  return "Permissions saved"
+}
 
 /** Hard-removes a draft only; sent records are cancelled, never deleted, so the trail stays. */
 async function remove(actor: Actor, tab: TravelTab, id: string): Promise<string> {

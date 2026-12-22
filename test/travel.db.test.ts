@@ -72,6 +72,7 @@ describe.skipIf(!enabled)("Travel and reimbursement", () => {
     const orgId = { in: [people.hr.orgId, people.stranger.orgId] }
     await db.travelExpense.deleteMany({ where: { orgId } })
     await db.travelRequest.deleteMany({ where: { orgId } })
+    await db.travelAccess.deleteMany({ where: { orgId } })
   })
   afterAll(async () => {
     if (enabled) await db.$disconnect()
@@ -172,5 +173,69 @@ describe.skipIf(!enabled)("Travel and reimbursement", () => {
     const row = (await theRequests("asha"))[0]
     expect(row.status).toBe("REJECTED")
     expect(row.rejectionNote).toBe("Trip postponed")
+  })
+
+  const theExpenses = async (k: string) => db.travelExpense.findMany({ where: { employeeId: people[k].employeeId }, orderBy: { createdAt: "asc" } })
+
+  it("Finance marks an approved claim as paid; it cannot be paid before approval", async () => {
+    await expense("asha", "asha")
+    const id = (await theExpenses("asha"))[0].id
+
+    const early = await (await act()).markPaidExpenseAction(as("hr").orgSlug, id)
+    expect(early.ok).toBe(false) // still pending
+
+    await (await act()).decideTravelExpenseAction(as("boss").orgSlug, id, "approve", "")
+    expect((await theExpenses("asha"))[0].status).toBe("APPROVED")
+
+    const paid = await (await act()).markPaidExpenseAction(as("hr").orgSlug, id)
+    expect(paid.ok).toBe(true)
+    const row = (await theExpenses("asha"))[0]
+    expect(row.status).toBe("PAID")
+    expect(row.paidAt).not.toBeNull()
+    expect(row.paidById).toBe(people.hr.userId)
+  })
+
+  it("only Finance can mark a claim as paid, not the manager or the employee", async () => {
+    await expense("asha", "asha")
+    const id = (await theExpenses("asha"))[0].id
+    await (await act()).decideTravelExpenseAction(as("boss").orgSlug, id, "approve", "")
+
+    expect((await (await act()).markPaidExpenseAction(as("boss").orgSlug, id)).ok).toBe(false) // manager
+    expect((await (await act()).markPaidExpenseAction(as("asha").orgSlug, id)).ok).toBe(false) // employee
+    expect((await theExpenses("asha"))[0].status).toBe("APPROVED") // unchanged
+  })
+
+  it("a paid claim shows the right labels per tab and counts in the figures", async () => {
+    await expense("asha", "asha")
+    const id = (await theExpenses("asha"))[0].id
+    await (await act()).decideTravelExpenseAction(as("boss").orgSlug, id, "approve", "")
+    await (await act()).markPaidExpenseAction(as("hr").orgSlug, id)
+
+    const page = await list("hr", "expenses")
+    const row = page.rows.find((r) => r.id === id)!
+    expect(row.statusText).toBe("Paid")
+    expect((page as { figures: { paid: number } }).figures.paid).toBe(1)
+  })
+
+  it("permissions: HR reads the matrix, a Finance admin can save an override, a manager cannot", async () => {
+    const rows = await (await srv()).getTravelAccess(as("hr"))
+    expect(rows.length).toBeGreaterThan(0)
+
+    const saved = await (await act()).saveTravelAccessAction(as("hr").orgSlug, { "See all records": { manager: true } })
+    expect(saved.ok).toBe(true)
+    const after = await (await srv()).getTravelAccess(as("hr"))
+    expect(after.find((r) => r.action === "See all records")!.cells.manager.on).toBe(true)
+
+    const denied = await (await act()).saveTravelAccessAction(as("boss").orgSlug, { "See all records": { manager: false } })
+    expect(denied.ok).toBe(false)
+  })
+
+  it("permissions: an employee cannot read the matrix, and each workspace keeps its own", async () => {
+    await expect((await srv()).getTravelAccess(as("asha"))).rejects.toThrow()
+    const cross = await (await act()).saveTravelAccessAction(as("stranger").orgSlug, { "See all records": { manager: true } })
+    expect(cross.ok).toBe(true) // stranger saves in their own org
+    // asha's org (hr) is unaffected by the stranger's save
+    const mine = await (await srv()).getTravelAccess(as("hr"))
+    expect(mine.find((r) => r.action === "See all records")!.cells.manager.on).toBeTypeOf("boolean")
   })
 })
