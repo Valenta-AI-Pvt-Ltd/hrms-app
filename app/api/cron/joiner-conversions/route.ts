@@ -6,9 +6,16 @@ export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
 /**
- * Converts candidates whose scheduled conversion date has arrived, across every workspace. Call it once
- * a day from a scheduler with the header "Authorization: Bearer <CRON_SECRET>". Safe to call more often:
- * each candidate is converted once, then its schedule is cleared.
+ * Converts candidates whose scheduled conversion date has arrived, across every workspace. Runs once a
+ * day; safe to call more often, since each candidate is converted once and then its schedule is cleared.
+ *
+ * Scheduling it:
+ *  - On Vercel: vercel.json already lists this path (daily at 01:00 UTC). Vercel cron requests include
+ *    the "Authorization: Bearer <CRON_SECRET>" header automatically once CRON_SECRET is set in the project.
+ *  - Self-hosted (Docker etc.): add a system cron that calls it with the same header, e.g.
+ *      0 1 * * *  curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://<your-host>/api/cron/joiner-conversions
+ *
+ * CRON_SECRET must be at least 16 characters, or the endpoint refuses every request.
  */
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET

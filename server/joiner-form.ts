@@ -63,13 +63,12 @@ export async function verifyOtp(token: string, code: string): Promise<string> {
   const j = await unscopedPrisma.joiner.findUnique({ where: { token }, select: { id: true, otpHash: true, otpExpiry: true, otpAttempts: true, stage: true, tokenExpiry: true } })
   if (!j || j.stage === "CONVERTED" || !linkLive(j)) throw new UserError("This link is no longer valid. Ask HR for a new one.")
   if (!otpOk(j.otpHash, j.otpExpiry, code)) {
-    // Count the miss on the candidate, so the 6-digit code cannot be guessed across many IP addresses.
-    const attempts = j.otpAttempts + 1
-    if (attempts >= MAX_OTP_TRIES) {
+    // Count the miss atomically, so parallel guesses can't race past the limit on the same code.
+    const after = await unscopedPrisma.joiner.update({ where: { id: j.id }, data: { otpAttempts: { increment: 1 } }, select: { otpAttempts: true } })
+    if (after.otpAttempts >= MAX_OTP_TRIES) {
       await unscopedPrisma.joiner.update({ where: { id: j.id }, data: { otpHash: null, otpExpiry: null, otpAttempts: 0 } })
       throw new UserError("Too many wrong codes. Send a new code and try again.")
     }
-    await unscopedPrisma.joiner.update({ where: { id: j.id }, data: { otpAttempts: attempts } })
     throw new UserError("That code is wrong or has expired. Send a new one.")
   }
   await unscopedPrisma.joiner.update({ where: { id: j.id }, data: { otpHash: null, otpExpiry: null, otpAttempts: 0, stage: j.stage === "INVITED" ? "FILLING_IN" : j.stage } })
@@ -242,7 +241,10 @@ export async function submitForm(): Promise<string> {
   const j = await currentEditable()
   const c = countsOf(j)
   if (!canSubmit({ ...j }, c)) throw new UserError("Please finish every required section before you submit")
-  await unscopedPrisma.joiner.update({ where: { id: j.id }, data: { stage: "SUBMITTED", submittedAt: new Date(), declaredAt: new Date(), sectionsDone: STEP_KEYS.filter((k) => k !== "review") } })
+  // If HR already verified every required document (e.g. this is a re-submit after changes), go straight
+  // to READY so the candidate isn't stuck waiting for a re-review that has nothing left to check.
+  const ready = requiredSlots(j).every((d) => j.documents.find((x) => x.slot === d.slot)?.status === "VERIFIED")
+  await unscopedPrisma.joiner.update({ where: { id: j.id }, data: { stage: ready ? "READY" : "SUBMITTED", submittedAt: new Date(), declaredAt: new Date(), sectionsDone: STEP_KEYS.filter((k) => k !== "review") } })
   // Tell HR (the person who added them) that the form is in. The link needs the workspace in its path.
   if (j.createdById) {
     const org = await unscopedPrisma.organization.findUnique({ where: { id: j.orgId }, select: { slug: true } })

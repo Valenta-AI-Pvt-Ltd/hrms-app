@@ -28,13 +28,21 @@ const mustHr = (actor: Actor) => {
   if (!isHr(actor)) throw new UserError("Only HR can do this")
 }
 
+/** Does the Access & visibility table allow this role this action? Honours the saved overrides. */
+async function allowedTo(actor: Actor, action: string): Promise<boolean> {
+  if (!isHr(actor)) return false
+  const saved = await unscopedPrisma.onboardingAccess.findUnique({ where: { orgId: actor.orgId } })
+  const overrides = (saved?.policy as Record<string, Record<string, boolean>> | undefined) ?? {}
+  return actionAllowed(action, ROLE_TO_ACCESS[actor.role] ?? null, overrides)
+}
 /** Enforce the Access & visibility table: the saved toggles decide what each HR role may do. */
 async function ensureCan(actor: Actor, action: string) {
   mustHr(actor)
-  const saved = await unscopedPrisma.onboardingAccess.findUnique({ where: { orgId: actor.orgId } })
-  const overrides = (saved?.policy as Record<string, Record<string, boolean>> | undefined) ?? {}
-  if (!actionAllowed(action, ROLE_TO_ACCESS[actor.role] ?? null, overrides)) throw new UserError("Your role is not allowed to do this")
+  if (!(await allowedTo(actor, action))) throw new UserError("Your role is not allowed to do this")
 }
+/** The access-table action that gates seeing a document slot, or null when any reviewer may see it. */
+const docAction = (category: string): string | null =>
+  category === "Last 3 payslips" ? "See previous payslips" : category === "ID documents" ? "See ID documents" : null
 const nameOf = (j: { firstName: string; lastName: string }) => `${j.firstName} ${j.lastName}`.trim()
 const appUrl = () => process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ?? ""
 
@@ -205,13 +213,22 @@ export async function remind(actor: Actor, id: string): Promise<string> {
 
 export async function reviewData(actor: Actor, id: string) {
   mustHr(actor)
-  const seesPayslips = isHrManager(actor)
+  // What this reviewer may see and do comes from the Access & visibility table, not a hard-coded role.
+  const [seesPayslips, seesIds, canManage] = await Promise.all([
+    allowedTo(actor, "See previous payslips"),
+    allowedTo(actor, "See ID documents"),
+    allowedTo(actor, "Undo a conversion or delete a candidate"),
+  ])
+  const canSeeSlot = (category: string) => {
+    const action = docAction(category)
+    return action === "See previous payslips" ? seesPayslips : action === "See ID documents" ? seesIds : true
+  }
   const j = await unscopedPrisma.joiner.findFirst({ where: { id, orgId: actor.orgId }, include: { ...withChildren, documents: true } })
   if (!j) throw new UserError("This candidate was not found")
   const show = await getDisplay()
   const c = countsOf({ documents: j.documents, education: j.education, experience: j.experience, dependents: j.dependents })
   const bySlot = new Map(j.documents.map((d) => [d.slot, d]))
-  const docs = DOC_SLOTS.filter((d) => !(d.hrManagerOnly && !seesPayslips)).map((d) => {
+  const docs = DOC_SLOTS.filter((d) => canSeeSlot(d.category)).map((d) => {
     const up = bySlot.get(d.slot)
     const needed = !d.optional && !(j.isFresher && d.skipIfFresher)
     return { slot: d.slot, label: d.label, category: d.category, optional: d.optional ?? false, hrManagerOnly: d.hrManagerOnly ?? false, needed, uploaded: !!up, name: up?.name ?? null, status: (up?.status ?? "PENDING") as string, rejectionNote: up?.rejectionNote ?? null }
@@ -227,7 +244,7 @@ export async function reviewData(actor: Actor, id: string) {
       manager: j.reportingManagerName, level: j.level, employeeType: j.employeeType, serviceLine: j.serviceLine, serviceRegion: j.serviceRegion,
       wfhCategory: j.wfhCategory, officialEmail: j.officialEmail,
     },
-    docs, sections, seesPayslips, canManage: isHrManager(actor),
+    docs, sections, seesPayslips, canManage,
     convertedEmployeeId: j.convertedEmployeeId,
     before: {
       submitted: !!j.submittedAt, jobComplete: !!(j.designation && j.joiningDate && j.reportingManagerId), allVerified,
@@ -243,20 +260,25 @@ export async function docRef(actor: Actor, joinerId: string, slot: string): Prom
   const d = await unscopedPrisma.joinerDocument.findFirst({ where: { joinerId, orgId: actor.orgId, slot } })
   if (!d) throw new UserError("Document not found")
   const meta = DOC_SLOTS.find((s) => s.slot === slot)
-  if (meta?.hrManagerOnly && !isHrManager(actor)) throw new UserError("Only the HR manager can open this")
+  const action = meta ? docAction(meta.category) : null
+  if (action && !(await allowedTo(actor, action))) throw new UserError("Your role is not allowed to open this document")
   return { fileUrl: d.fileUrl, contentType: d.contentType, name: d.name }
 }
 
 export async function decideDoc(actor: Actor, id: string, slot: string, decision: "verify" | "reject", note: string): Promise<string> {
   await ensureCan(actor, "Verify documents and request changes")
   const meta = DOC_SLOTS.find((s) => s.slot === slot)
-  if (meta?.hrManagerOnly && !isHrManager(actor)) throw new UserError("Only the HR manager can verify this")
+  const seeAction = meta ? docAction(meta.category) : null
+  if (seeAction && !(await allowedTo(actor, seeAction))) throw new UserError("Your role is not allowed to review this document")
   const sendTo = await unscopedPrisma.$transaction(async (tx) => {
     const doc = await tx.joinerDocument.findFirst({ where: { joinerId: id, orgId: actor.orgId, slot } })
     if (!doc) throw new UserError("This document is not uploaded yet")
+    // Check the stage before touching the document: a converted candidate's documents are frozen.
+    const before = await tx.joiner.findFirstOrThrow({ where: { id }, select: { stage: true } })
+    if (before.stage === "CONVERTED") throw new UserError("This candidate is already an employee")
     await tx.joinerDocument.update({ where: { id: doc.id }, data: { status: decision === "verify" ? "VERIFIED" : "REJECTED", rejectionNote: decision === "reject" ? note.trim().slice(0, 500) || "Please re-upload this document" : null } })
     const j = await tx.joiner.findFirstOrThrow({ where: { id }, include: { documents: { select: { slot: true, status: true } } } })
-    // Only move the stage while the candidate is under review. Never clobber CHANGES_REQUESTED or CONVERTED.
+    // Only move the stage while the candidate is under review. Never clobber CHANGES_REQUESTED.
     if (j.stage !== "SUBMITTED" && j.stage !== "READY") return null
     if (decision === "reject") {
       // Rejecting opens the form again so the candidate can re-upload, and the link needs to work.
@@ -267,8 +289,11 @@ export async function decideDoc(actor: Actor, id: string, slot: string, decision
     await tx.joiner.update({ where: { id }, data: { stage: ready ? "READY" : "SUBMITTED" } })
     return null
   })
-  if (sendTo) await emailLink(sendTo.email, sendTo.name, `${appUrl()}/onboard/${sendTo.token}`)
-  return decision === "verify" ? "Document verified" : "Change requested — the candidate can re-upload this document"
+  if (decision === "verify") return "Document verified"
+  if (!sendTo) return "Change requested. Send the candidate the pre-onboarding link so they can re-upload this document."
+  const link = `${appUrl()}/onboard/${sendTo.token}`
+  const sent = await emailLink(sendTo.email, sendTo.name, link)
+  return linkResult(sent, link, "Change requested — the candidate can re-upload this document")
 }
 
 export async function requestChanges(actor: Actor, id: string, note: string): Promise<string> {
@@ -428,7 +453,16 @@ export async function runDueConversions(now: Date = new Date()): Promise<{ due: 
       const allVerified = requiredSlots(j).every((d) => j.documents.find((x) => x.slot === d.slot)?.status === "VERIFIED")
       if (!j.submittedAt || !allVerified) continue
       const org = await unscopedPrisma.organization.findUnique({ where: { id: j.orgId }, select: { slug: true } })
-      await performConversion(j, j.createdById, org?.slug ?? "")
+      const { code, mailed, tempPassword } = await performConversion(j, j.createdById, org?.slug ?? "")
+      // When email is off or failed, the temp password would otherwise be lost. Tell the HR who set up
+      // the candidate, so they can pass the sign-in details on by hand.
+      if (!mailed) {
+        await notifyUser({
+          orgId: j.orgId, userId: j.createdById, title: "Candidate converted — sign-in details inside",
+          body: `${nameOf(j)} is now employee #${code}. Email is not set up, so give them this temporary password to sign in: ${tempPassword}`,
+          type: "onboarding", link: `/${org?.slug ?? ""}/onboarding`,
+        }).catch(() => {})
+      }
       converted++
     } catch (e) {
       console.error("[joiners] scheduled conversion failed", e)
@@ -438,14 +472,16 @@ export async function runDueConversions(now: Date = new Date()): Promise<{ due: 
 }
 
 export async function undoConvert(actor: Actor, id: string): Promise<string> {
-  if (!isHrManager(actor)) throw new UserError("Only an HR manager or the super admin can undo a conversion")
   await ensureCan(actor, "Undo a conversion or delete a candidate")
   const j = await unscopedPrisma.joiner.findFirst({ where: { id, orgId: actor.orgId } })
   if (!j || j.stage !== "CONVERTED" || !j.convertedEmployeeId) throw new UserError("This candidate is not converted")
   await unscopedPrisma.$transaction(async (tx) => {
     const emp = await tx.employee.findFirst({ where: { id: j.convertedEmployeeId!, orgId: actor.orgId }, select: { userId: true } })
     if (emp) {
-      await tx.employee.delete({ where: { id: j.convertedEmployeeId! } }) // cascades its rows
+      // employee_documents has a RESTRICT foreign key, so clear those rows first or the delete fails.
+      // The files themselves stay in storage — they are shared with the candidate's own documents.
+      await tx.employeeDocument.deleteMany({ where: { employeeId: j.convertedEmployeeId! } })
+      await tx.employee.delete({ where: { id: j.convertedEmployeeId! } }) // cascades its other rows
       await tx.user.delete({ where: { id: emp.userId } })
     }
     await tx.joiner.update({ where: { id }, data: { stage: "READY", convertedEmployeeId: null, convertedAt: null } })
@@ -454,7 +490,6 @@ export async function undoConvert(actor: Actor, id: string): Promise<string> {
 }
 
 export async function deleteJoiner(actor: Actor, id: string): Promise<string> {
-  if (!isHrManager(actor)) throw new UserError("Only an HR manager or the super admin can delete a candidate")
   await ensureCan(actor, "Undo a conversion or delete a candidate")
   const j = await unscopedPrisma.joiner.findFirst({ where: { id, orgId: actor.orgId }, select: { stage: true } })
   if (!j) throw new UserError("This candidate was already removed")
