@@ -1,0 +1,39 @@
+# Full demo stack: Postgres (seeded on first boot) + the Next.js app, both in Docker.
+#   docker compose up --build        # start everything
+#   docker compose down              # stop (keeps the data volume)
+#   docker compose down -v           # stop and wipe the seeded data
+# App: http://localhost:3000  ·  Postgres on host port 54339 (optional, for tools)
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: hrms
+      POSTGRES_PASSWORD: hrms_local
+      POSTGRES_DB: hrms_full
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+      # Loaded only on the first boot (empty volume): the seeded demo database.
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "54339:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hrms -d hrms_full"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  app:
+    build: .
+    env_file: .env.docker
+    ports:
+      - "3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      # Uploaded documents and saved emails persist here.
+      - appdata:/data
+
+volumes:
+  dbdata:
+  appdata:
