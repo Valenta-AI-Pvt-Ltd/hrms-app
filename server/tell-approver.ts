@@ -2,7 +2,7 @@ import "server-only"
 import type { Actor } from "@/lib/access"
 import { notifyEmployee, notifyHr } from "@/lib/notify"
 import { unscopedPrisma } from "@/lib/prisma"
-import { approverFor, loadRouting } from "@/server/approvals"
+import { approverFor, loadRouting, needsNoApproval } from "@/server/approvals"
 
 /**
  * Tells the person who has to decide on a request of `actor`, or HR when nobody is routed. Same
@@ -17,6 +17,7 @@ export async function tellApprover(actor: Actor, title: string, asked: string, p
       unscopedPrisma.employee.findFirstOrThrow({ where: { id: employeeId, orgId: actor.orgId }, select: { firstName: true, lastName: true, displayName: true } }),
     ])
     const notice = { orgId: actor.orgId, title, body: `${me.displayName ?? `${me.firstName} ${me.lastName}`} ${asked}`, type: "approval", link: `/${actor.orgSlug}/leave/${page}` }
+    if (needsNoApproval(routing, employeeId)) return // approved at once: nothing waits for anyone
     const approver = approverFor(routing, "leave", employeeId)
     if (approver) await notifyEmployee({ ...notice, employeeId: approver })
     else await notifyHr({ ...notice, exceptUserId: actor.userId })

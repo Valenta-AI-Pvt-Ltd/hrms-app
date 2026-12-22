@@ -2,6 +2,7 @@ import { SHORT_DATE } from "@/lib/display"
 import { getDisplay } from "@/lib/preferences"
 import Link from "next/link"
 import { redirect } from "next/navigation"
+import { after } from "next/server"
 import { Users, CalendarOff, ClipboardCheck, Briefcase } from "lucide-react"
 import { auth } from "@/lib/auth"
 import { getOrg } from "@/lib/tenant"
@@ -12,6 +13,7 @@ import { messagesFor, recentConversations } from "@/lib/agent/conversations"
 import { getOrgSettings } from "@/lib/settings"
 import { orgHour, orgToday, DAY_MS } from "@/lib/dates"
 import { getHomeData } from "@/server/home"
+import { attendanceAlertsSoon } from "@/server/attendance-alerts"
 import { MyDay, Attention, TodayCelebrations } from "@/components/home/home-blocks"
 import { getMySpace } from "@/server/my-space"
 import { ProfileCard } from "@/components/home/profile-card"
@@ -101,6 +103,8 @@ export default async function OrgHomePage({
   if (!org) redirect("/login")
 
   const actor = await requireActor(orgSlug)
+  // Tells managers about missed check-ins and check-outs, after the page is sent. Also runs on a schedule.
+  after(() => attendanceAlertsSoon(org.id))
   const isHR = HR_ROLES.includes(actor.role)
   const view = sp.view === "dashboard" || sp.view === "calendar" ? sp.view : "overview"
   const { timezone, currency, ai } = await getOrgSettings(org.id)

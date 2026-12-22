@@ -10,8 +10,9 @@ import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
 import { BREAK, clockMinutes, clockOf, DAY_MINUTES, duration, momentAt, overlaps, WEEKS_BACK } from "@/lib/time-log"
-import { approvalsFor, approverFor, canAct, loadRouting } from "@/server/approvals"
+import { approvalsFor, approverFor, canAct, loadRouting, needsNoApproval, approvedOnSend } from "@/server/approvals"
 import { me } from "@/server/run"
+import { canAddProjects, projectChoices, projectNotes, type ProjectNote } from "@/server/projects"
 import { withJob } from "@/server/time-logs"
 import { lockOpenDay, SENT } from "@/server/timesheet-lock"
 
@@ -28,8 +29,16 @@ const nameOf = (e: { firstName: string; lastName: string; displayName: string | 
 const person = { firstName: true, lastName: true, displayName: true } as const
 const SHORT_DAY = { weekday: "short", day: "numeric", month: "short" } as const
 
+
+// A Super Admin with no reporting manager: nobody approves their requests
+export const NO_APPROVER = "Not needed"
+const NO_APPROVER_NOTE = "Approved when sent: a Super Admin with no reporting manager"
+
 export type DayState = "none" | "draft" | "sent_back" | "submitted" | "approved"
-export type EntryRow = { id: string; client: string; project: string; task: string; billable: boolean; from: string | null; to: string | null; minutes: number }
+export type EntryRow = {
+  id: string; client: string; project: string; task: string; billable: boolean; from: string | null; to: string | null; minutes: number
+  projectNote: ProjectNote | null // who added the project and whether it is approved
+}
 export type SheetEvent = { id: string; action: string; by: string; at: string; note: string | null }
 
 type Log = { id: string; client: string | null; project: string; task: string | null; billable: boolean; startedAt: Date | null; minutes: number | null }
@@ -37,11 +46,17 @@ const minutesOf = (list: { minutes: number | null }[]) => list.reduce((a, l) => 
 function toRow(l: Log, timeZone: string): EntryRow {
   const start = l.startedAt && Math.floor(l.startedAt.getTime() / 60000) * 60000
   return {
-    id: l.id, client: l.client ?? "", project: l.project, task: l.task ?? "", billable: l.billable, minutes: l.minutes ?? 0,
+    id: l.id, client: l.client ?? "", project: l.project, task: l.task ?? "", billable: l.billable, minutes: l.minutes ?? 0, projectNote: null,
     from: start === null ? null : clockOf(new Date(start), timeZone),
     to: start === null ? null : clockOf(new Date(start + (l.minutes ?? 0) * 60000), timeZone),
   }
 }
+/** Adds to each entry who added its project and whether the project is approved. */
+async function withNotes(orgId: string, rows: EntryRow[]): Promise<EntryRow[]> {
+  const notes = await projectNotes(orgId, rows.map((r) => r.project))
+  return rows.map((r) => ({ ...r, projectNote: notes.get(r.project.toLowerCase()) ?? null }))
+}
+
 // In the order the day went; typed hours without a start come last
 const NEVER = Number.MAX_SAFE_INTEGER
 const inOrder = (a: Log, b: Log) => (a.startedAt?.getTime() ?? NEVER) - (b.startedAt?.getTime() ?? NEVER) || a.id.localeCompare(b.id)
@@ -67,7 +82,9 @@ export type MyWeek = {
   days: { date: string; minutes: number; billable: number; state: DayState; holiday: string | null; weekend: boolean; future: boolean }[]
   day: { date: string; state: DayState; note: string; canEdit: boolean; running: boolean; entries: EntryRow[]; events: SheetEvent[] }
   clients: string[]
-  projects: string[]
+  projects: string[] // the project list and the person's open jobs
+  waiting: string[] // of those, their own project requests that are not approved yet
+  canAddProjects: boolean // a new project is added straight away, without a request
   old: { status: string; hours: number; rows: { id: string; project: string; date: string; hours: number }[] } | null
 }
 
@@ -84,14 +101,13 @@ export async function myWeek(actor: Actor, asked: { week?: string; day?: string 
   const sunday = plus(monday, 6)
   const own = { orgId, employeeId }
 
-  const [logs, sheets, calendar, routing, jobs, clients, projects] = await Promise.all([
+  const [logs, sheets, calendar, routing, choices, clients] = await Promise.all([
     unscopedPrisma.timeLog.findMany({ where: { ...own, date: { gte: monday, lte: sunday } } }),
     unscopedPrisma.timesheet.findMany({ where: { ...own, weekStart: monday }, include: { entries: { orderBy: { date: "asc" } }, events: { orderBy: { createdAt: "desc" }, take: 1 } } }),
     employeeContext(orgId, employeeId, monday, sunday),
     loadRouting(unscopedPrisma, orgId),
-    unscopedPrisma.workJob.findMany({ where: { orgId, done: false, members: { some: { employeeId } } }, select: { name: true }, orderBy: { name: "asc" } }),
+    projectChoices(actor),
     unscopedPrisma.timeLog.findMany({ where: { ...own, date: { gte: first }, client: { not: null } }, select: { client: true }, distinct: ["client"], take: 50 }),
-    unscopedPrisma.timeLog.findMany({ where: { ...own, date: { gte: first }, project: { not: BREAK } }, select: { project: true }, distinct: ["project"], take: 50 }),
   ])
   const to = approverFor(routing, "timesheet", employeeId)
   const approver = to && (await unscopedPrisma.employee.findFirst({ where: { id: to, orgId }, select: person }))
@@ -118,17 +134,19 @@ export async function myWeek(actor: Actor, asked: { week?: string; day?: string 
     prev: monday > first ? isoDay(plus(monday, -7)) : null,
     next: monday < last ? isoDay(plus(monday, 7)) : null,
     today: isoDay(today),
-    approver: approver ? nameOf(approver) : "HR",
+    approver: approver ? nameOf(approver) : needsNoApproval(routing, employeeId) ? NO_APPROVER : "HR",
     days,
     day: {
       date: open.date, state: open.state, note: sheet?.note ?? "",
       canEdit: !SENT.includes(open.state) && !(week && SENT.includes(week.status)),
       running: ofDay.some((l) => l.minutes === null),
-      entries: ofDay.filter((l) => l.minutes !== null).map((l) => toRow(l, timezone)),
+      entries: await withNotes(orgId, ofDay.filter((l) => l.minutes !== null).map((l) => toRow(l, timezone))),
       events: sheet ? await eventRows(orgId, sheet.id) : [],
     },
     clients: clients.map((c) => c.client!),
-    projects: [...new Set([...jobs.map((j) => j.name), ...projects.map((p) => p.project)])],
+    projects: choices.map((c) => c.name),
+    waiting: choices.filter((c) => c.waiting).map((c) => c.name),
+    canAddProjects: await canAddProjects(actor),
     old: week?.entries.length
       ? { status: week.status, hours: week.totalHours, rows: week.entries.map((e) => ({ id: e.id, project: e.project ?? "Other", date: isoDay(e.date), hours: e.hours })) }
       : null,
@@ -176,9 +194,57 @@ export async function saveEntry(actor: Actor, iso: string, input: EntryInput, id
     }
     if (minutesOf(others) + span.minutes > DAY_MINUTES) throw new UserError("A day cannot have more than 24 hours")
     if (!id && logs.length >= maxRows) throw new UserError(`A day can have up to ${maxRows} entries`)
-    const data = { ...(await withJob(tx, orgId, employeeId, what)), ...span }
+    const data = { ...(await withJob(tx, orgId, employeeId, what, logs.find((l) => l.id === id)?.project)), ...span }
     if (id) await tx.timeLog.update({ where: { id }, data })
     else await tx.timeLog.create({ data: { orgId, employeeId, date: day, ...data } })
+  })
+}
+
+export type BlockInput = { from: string; to: string; lines: { project: string; task: string; billable: boolean; minutes: number }[] }
+export const MAX_LINES = 6
+
+/**
+ * One block of time shared by several projects, for work on more than one project at the same time.
+ * The block is split into entries one after another, in the order of the lines, so no time is
+ * counted twice: 09:00 – 13:00 with two lines of 2 hours becomes 09:00 – 11:00 and 11:00 – 13:00.
+ */
+export async function saveBlock(actor: Actor, iso: string, input: BlockInput) {
+  const employeeId = me(actor)
+  const { orgId } = actor
+  const { day, timezone, maxRows } = await openDay(actor, iso)
+  const from = clockMinutes(input.from)
+  const to = clockMinutes(input.to)
+  if (from === null || to === null) throw new UserError("Enter when it started and ended")
+  const end = to === 0 ? DAY_MINUTES : to
+  if (end <= from) throw new UserError("The end must be after the start. For work past midnight, add the rest to the next day.")
+  const { lines } = input
+  if (!lines.length) throw new UserError("Add at least one project")
+  if (lines.length > MAX_LINES) throw new UserError(`Add up to ${MAX_LINES} projects at once`)
+  if (lines.some((l) => !l.project)) throw new UserError("Choose a project on every line")
+  if (new Set(lines.map((l) => l.project.toLowerCase())).size !== lines.length) throw new UserError("The same project is there twice. Put its time on one line.")
+  if (lines.length === 1) lines[0].minutes = end - from
+  if (lines.some((l) => !Number.isInteger(l.minutes) || l.minutes < 1)) throw new UserError("Give every project some time")
+  const shared = lines.reduce((n, l) => n + l.minutes, 0)
+  if (shared !== end - from) throw new UserError(`The projects add up to ${duration(shared)}, but ${input.from} – ${input.to} is ${duration(end - from)}. Share out all of it.`)
+  const span = { startedAt: momentAt(day, from, timezone), minutes: end - from }
+
+  await unscopedPrisma.$transaction(async (tx) => {
+    await lockOpenDay(tx, orgId, employeeId, day)
+    const logs = await tx.timeLog.findMany({ where: { orgId, employeeId, date: day } })
+    const clash = logs.find((l) => overlaps(span, l, new Date()))
+    if (clash) {
+      if (clash.minutes === null) throw new UserError(`This overlaps with your running timer, started at ${clockOf(clash.startedAt!, timezone)}. Stop it first.`)
+      const c = toRow(clash, timezone)
+      throw new UserError(`This overlaps with ${c.project}, ${c.from} – ${c.to}`)
+    }
+    if (minutesOf(logs) + span.minutes > DAY_MINUTES) throw new UserError("A day cannot have more than 24 hours")
+    if (logs.length + lines.length > maxRows) throw new UserError(`A day can have up to ${maxRows} entries`)
+    let at = from
+    for (const l of lines) {
+      const what = await withJob(tx, orgId, employeeId, { client: null, project: l.project, task: l.task || null, billable: l.billable })
+      await tx.timeLog.create({ data: { orgId, employeeId, date: day, ...what, startedAt: momentAt(day, at, timezone), minutes: l.minutes } })
+      at += l.minutes
+    }
   })
 }
 
@@ -197,19 +263,23 @@ export async function submitDay(actor: Actor, iso: string, text: string) {
   const { orgId, userId } = actor
   const { day } = await openDay(actor, iso)
   const note = text || null
-  const minutes = await unscopedPrisma.$transaction(async (tx) => {
+  const { minutes, atOnce } = await unscopedPrisma.$transaction(async (tx) => {
     const sheet = await lockOpenDay(tx, orgId, employeeId, day)
     const logs = await tx.timeLog.findMany({ where: { orgId, employeeId, date: day }, select: { minutes: true } })
     if (logs.some((l) => l.minutes === null)) throw new UserError("A timer is running on this day. Stop it first.")
     const total = minutesOf(logs)
     if (!total) throw new UserError("Add your time before you submit")
     const number = sheet.number ?? (await nextNumber(tx, orgId))
+    // A Super Admin with no reporting manager has no approver: the day is approved as it is sent
+    const atOnce = await approvedOnSend(tx, orgId, employeeId)
     // A day sent back and submitted again waits afresh, so it can remind again
-    await tx.timesheet.update({ where: { id: sheet.id }, data: { status: "submitted", totalHours: total / 60, note, number, remindedAt: null } })
+    await tx.timesheet.update({ where: { id: sheet.id }, data: { status: atOnce ? "approved" : "submitted", totalHours: total / 60, note, number, remindedAt: null } })
     await tx.timesheetEvent.create({ data: { orgId, timesheetId: sheet.id, action: "submitted", byId: userId, note } })
-    return total
+    if (atOnce) await tx.timesheetEvent.create({ data: { orgId, timesheetId: sheet.id, action: "approved", byId: userId, note: NO_APPROVER_NOTE } })
+    return { minutes: total, atOnce }
   })
-  await tellApprover(actor, employeeId, day, minutes)
+  if (!atOnce) await tellApprover(actor, employeeId, day, minutes)
+  return { approved: atOnce }
 }
 
 // Two people sending at the same moment wait for each other here, so no number is given twice
@@ -231,6 +301,7 @@ async function tellApprover(actor: Actor, employeeId: string, day: Date, minutes
       orgId: actor.orgId, title: "Timesheet to approve", type: "approval", link: `/${actor.orgSlug}/timesheets?tab=approvals`,
       body: `${nameOf(who)} sent ${duration(minutes)} hours for ${show.day(day, SHORT_DATE)}.`,
     }
+    if (needsNoApproval(routing, employeeId)) return // approved at once
     const approver = approverFor(routing, "timesheet", employeeId)
     if (approver) await notifyEmployee({ ...notice, employeeId: approver })
     else await notifyHr({ ...notice, exceptUserId: actor.userId })
@@ -309,8 +380,8 @@ export async function teamApprovals(actor: Actor, openId?: string): Promise<{ wa
     eventRows(orgId, s.id),
   ])
   const entries: EntryRow[] = s.day
-    ? logs.sort(inOrder).map((l) => toRow(l, timezone))
-    : s.entries.map((e) => ({ id: e.id, client: e.project ?? "Other", project: show.day(e.date, SHORT_DAY), task: e.task ?? "", billable: true, from: null, to: null, minutes: Math.round(e.hours * 60) }))
+    ? await withNotes(orgId, logs.sort(inOrder).map((l) => toRow(l, timezone)))
+    : s.entries.map((e) => ({ id: e.id, client: e.project ?? "Other", project: show.day(e.date, SHORT_DAY), task: e.task ?? "", billable: true, from: null, to: null, minutes: Math.round(e.hours * 60), projectNote: null }))
   const main = s.day && entries.filter((e) => e.project !== BREAK).sort((a, b) => b.minutes - a.minutes)[0]
   return {
     waiting,

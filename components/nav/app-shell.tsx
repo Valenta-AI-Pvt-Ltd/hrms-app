@@ -19,7 +19,7 @@ type Props = {
 
 /**
  * The frame around every signed-in page.
- * Desktop (lg+): fixed sidebar on the left.
+ * Desktop (lg+): fixed sidebar on the left, always open.
  * Phone / tablet: sidebar hidden, opened from the menu button in the top bar.
  */
 export function AppShell({ children, unread, ...user }: Props) {
@@ -47,7 +47,7 @@ export function AppShell({ children, unread, ...user }: Props) {
 
   return (
     <div className="min-h-screen bg-white">
-      <Sidebar {...user} unread={unread} open={menuOpen} onClose={() => setMenuOpen(false)} />
+      <Sidebar orgSlug={user.orgSlug} orgName={user.orgName} plan={user.plan} role={user.role} open={menuOpen} onClose={() => setMenuOpen(false)} />
 
       {menuOpen && (
         <div
@@ -60,6 +60,8 @@ export function AppShell({ children, unread, ...user }: Props) {
       <Topbar
         orgSlug={user.orgSlug}
         orgName={user.orgName}
+        userName={user.userName}
+        userImage={user.userImage}
         role={user.role}
         unread={unread}
         menuOpen={menuOpen}

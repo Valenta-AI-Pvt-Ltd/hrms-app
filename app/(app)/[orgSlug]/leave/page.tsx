@@ -10,6 +10,8 @@ import { getOrgSettings } from "@/lib/settings"
 import { orgYear } from "@/lib/dates"
 import { ensureBalances } from "@/lib/leave-balances"
 import { loadCalendar } from "@/lib/holidays"
+import { detailLines, halvesNote, leaveKind, type Details } from "@/lib/leave-fields"
+import { applyHelp, certificateState } from "@/server/leave-apply"
 
 export const metadata = { title: "Leave" }
 
@@ -71,7 +73,7 @@ export default async function LeavePage({
 
     unscopedPrisma.leaveRequest.findMany({
       where: { orgId, employeeId: employee.id },
-      include: { leaveType: { select: { name: true, code: true } } },
+      include: { leaveType: { select: { name: true, code: true, madeByApp: true } } },
       orderBy: { createdAt: "desc" },
       take: 20,
     }),
@@ -79,6 +81,16 @@ export default async function LeavePage({
     calendarRange,
     myCredits(actor),
   ])
+  const help = await applyHelp(actor)
+  const requests = await Promise.all(
+    myRequests.map(async (r) => ({
+      id: r.id, fromDate: r.fromDate, toDate: r.toDate, days: r.days, reason: r.reason, status: r.status, leaveType: r.leaveType,
+      note: halvesNote(r),
+      lines: detailLines(leaveKind(r.leaveType), r.details as Details | null),
+      fileName: r.fileUrl ? (r.fileName ?? "Certificate") : null,
+      certificate: await certificateState(orgId, r),
+    }))
+  )
 
   // Comp off shows only to people who have some
   const balances = allBalances.filter((b) => !b.leaveType.madeByApp || entitled(b) > 0)
@@ -95,7 +107,8 @@ export default async function LeavePage({
       employeeId={employee.id}
       leaveTypes={leaveTypes}
       leaveBalances={leaveBalances}
-      myRequests={myRequests}
+      myRequests={requests}
+      help={help}
       calendar={calendar}
       locationId={employee.locationId}
       extraCount={credits.filter((c) => c.status === "PENDING").length}

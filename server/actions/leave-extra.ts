@@ -40,7 +40,7 @@ const compOff = z.object({ workedOn: day("the day you worked"), days: z.union([z
 export async function requestCompOff(orgSlug: string, input: z.input<typeof compOff>): Promise<RunResult> {
   return run(orgSlug, "comp-off", async (actor) => {
     const c = valid(compOff, input)
-    await askCompOff(actor, c)
+    if ((await askCompOff(actor, c)).approved) return "Comp off approved: you have no approver"
     await tellApprover(actor, "Comp off request", `asked for ${daysText(c.days)} of comp off for working on ${await dateText(c.workedOn)}.`, "team?tab=comp-off")
     return "Sent for approval"
   })
@@ -70,7 +70,8 @@ const wfh = z.object({ from: day("the first day"), to: day("the last day"), reas
 export async function requestWfh(orgSlug: string, input: z.input<typeof wfh>): Promise<RunResult> {
   return run(orgSlug, "wfh", async (actor) => {
     const w = valid(wfh, input)
-    const days = await askWfh(actor, w)
+    const { days, approved } = await askWfh(actor, w)
+    if (approved) return "Work from home approved: you have no approver"
     await tellApprover(actor, "Work from home request", `asked to work from home for ${daysText(days)} from ${await dateText(w.from)}.`, "work-from-home?view=team")
     return "Sent for approval"
   })

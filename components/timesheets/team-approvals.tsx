@@ -55,13 +55,14 @@ export function TeamApprovals({ orgSlug, waiting, open }: { orgSlug: string; wai
       </nav>
       <div className="min-w-0 space-y-3">
         <RunMessage message={message} />
-        <ReviewCard key={open.id + open.seen} r={open} pending={pending} decide={decide} />
+        <ReviewCard key={open.id + open.seen} r={open} pending={pending} decide={decide} projectsHref={`/${orgSlug}/timesheets?tab=projects`} />
       </div>
     </div>
   )
 }
 
-function ReviewCard({ r, pending, decide }: { r: Review; pending: boolean; decide: (r: Review, approve: boolean, comment: string) => void }) {
+function ReviewCard({ r, pending, decide, projectsHref }: { r: Review; pending: boolean; decide: (r: Review, approve: boolean, comment: string) => void; projectsHref: string }) {
+  const notApproved = [...new Set(r.entries.filter((e) => e.projectNote && (e.projectNote.state === "waiting" || e.projectNote.state === "rejected")).map((e) => e.project))]
   const [checked, setChecked] = useState(() => new Set(r.entries.map((e) => e.id)))
   const [comment, setComment] = useState("")
   const [history, setHistory] = useState(false)
@@ -99,6 +100,12 @@ function ReviewCard({ r, pending, decide }: { r: Review; pending: boolean; decid
         ))}
       </dl>
       {r.note && <p className="break-words border-b border-line bg-page/50 px-4 py-3 text-sm text-ink sm:px-5"><strong>Note:</strong> {r.note}</p>}
+      {notApproved.length > 0 && (
+        <p role="note" className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:px-5">
+          Work was done on {notApproved.length === 1 ? "a project" : "projects"} that {notApproved.length === 1 ? "is" : "are"} not approved: <strong>{notApproved.join(", ")}</strong>.{" "}
+          <Link href={projectsHref} className="font-semibold underline underline-offset-2">Approve or reject it in Projects</Link>.
+        </p>
+      )}
       <EntriesTable
         rows={r.entries}
         first={{
