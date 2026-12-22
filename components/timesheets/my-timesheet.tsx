@@ -9,10 +9,9 @@ import { useRun } from "@/components/use-run"
 import { BREAK, clockMinutes, DAY_MINUTES, duration } from "@/lib/time-log"
 import { cn } from "@/lib/utils"
 import { deleteTimeLog } from "@/server/actions/time-logs"
-import { saveTimesheetBlock, saveTimesheetDraft, saveTimesheetEntry, submitTimesheet } from "@/server/actions/timesheets"
+import { saveTimesheetDraft, saveTimesheetEntry, submitTimesheet } from "@/server/actions/timesheets"
 import type { DayState, EntryRow, MyWeek } from "@/server/timesheets"
 import { EntriesTable } from "./entries-table"
-import { ProjectPicker, type NewProject } from "./project-picker"
 import { History } from "./history"
 
 const STATE: Record<DayState, { label: string; cls: string }> = {
@@ -109,8 +108,7 @@ export function MyTimesheet({ orgSlug, data }: { orgSlug: string; data: MyWeek }
           {editing && day.canEdit && (
             <EntryForm
               key={editing === "new" ? "new" : editing.id}
-              orgSlug={orgSlug} date={day.date} entry={editing === "new" ? null : editing} clients={data.clients} projects={data.projects} waiting={data.waiting}
-              ask={{ orgSlug, canAdd: data.canAddProjects, approver: data.approver === "Not needed" ? null : data.approver }}
+              orgSlug={orgSlug} date={day.date} entry={editing === "new" ? null : editing} clients={data.clients} projects={data.projects}
               start={editing === "new" ? (day.entries.findLast((e) => e.to)?.to ?? "") : ""}
               onClose={() => setEditing(null)}
             />
@@ -165,134 +163,55 @@ export function MyTimesheet({ orgSlug, data }: { orgSlug: string; data: MyWeek }
   )
 }
 
-type Line = { project: string; task: string; billable: boolean; time: string } // time: "1:30"
-
-/** "1:30", "1.5" or "90m" → minutes. Anything else is null. */
-function minutesOf(text: string): number | null {
-  const t = text.trim()
-  let m = /^(\d{1,2}):([0-5]\d)$/.exec(t)
-  if (m) return Number(m[1]) * 60 + Number(m[2])
-  m = /^(\d{1,4})m$/i.exec(t)
-  if (m) return Number(m[1])
-  return /^\d{1,2}(\.\d+)?$/.test(t) ? Math.round(Number(t) * 60) : null
-}
-
-/** Splits a length over the lines: whole minutes, the rest on the first lines. */
-const split = (total: number, n: number) => Array.from({ length: n }, (_, i) => duration(Math.floor(total / n) + (i < total % n ? 1 : 0)))
-
-/**
- * A new block of time, or a change to one entry. A new block can be shared by several projects worked
- * on at the same time; they are saved one after another within the block.
- */
-function EntryForm({ orgSlug, date, entry, clients, projects, waiting, ask, start, onClose }: {
-  orgSlug: string; date: string; entry: EntryRow | null; clients: string[]; projects: string[]; waiting: string[]; ask: NewProject; start: string; onClose: () => void
+function EntryForm({ orgSlug, date, entry, clients, projects, start, onClose }: {
+  orgSlug: string; date: string; entry: EntryRow | null; clients: string[]; projects: string[]; start: string; onClose: () => void
 }) {
   const isBreak = entry?.project === BREAK
-  const [f, setF] = useState({ client: entry?.client ?? "", isBreak, task: isBreak ? (entry?.task ?? "") : "", from: entry?.from ?? start, to: entry?.to ?? "" })
-  // An old entry keeps its project even when it is not in the list any more
-  const choices = entry && !isBreak && !projects.some((p) => p.toLowerCase() === entry.project.toLowerCase()) ? [entry.project, ...projects] : projects
-  const [lines, setLines] = useState<Line[]>(entry ? [{ project: isBreak ? "" : entry.project, task: isBreak ? "" : entry.task, billable: entry.billable, time: "" }] : [])
+  const [f, setF] = useState({
+    client: entry?.client ?? "", project: isBreak ? "" : (entry?.project ?? ""), task: entry?.task ?? "",
+    type: isBreak ? "break" : entry && !entry.billable ? "non" : "billable", from: entry?.from ?? start, to: entry?.to ?? "",
+  })
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
   const { pending, message, run } = useRun()
   const [from, to] = [clockMinutes(f.from), clockMinutes(f.to)]
   const length = from !== null && to !== null ? (to || DAY_MINUTES) - from : 0
-  const many = lines.length > 1
-  const shared = lines.reduce((n, l) => n + (minutesOf(l.time) ?? 0), 0)
-  const setLine = (i: number, v: Partial<Line>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...v } : l)))
-  const reshare = (next: Line[]) => {
-    const times = length > 0 ? split(length, next.length) : next.map(() => "")
-    setLines(next.map((l, i) => ({ ...l, time: times[i] })))
-  }
-  // Ticking a project in the list adds its line; unticking takes it away. The time is shared again.
-  const pick = (chosen: string[]) =>
-    reshare(chosen.map((p) => lines.find((l) => l.project === p) ?? { project: p, task: "", billable: true, time: "" }))
-  const [noPick, setNoPick] = useState(false)
   const save = (e: React.FormEvent) => {
     e.preventDefault()
-    if (entry || f.isBreak) {
-      const l = lines[0] ?? { project: "", task: "", billable: true, time: "" }
-      return run(() => saveTimesheetEntry(orgSlug, date, { client: f.client, project: l.project, task: f.isBreak ? f.task : l.task, billable: l.billable, isBreak: f.isBreak, from: f.from, to: f.to }, entry?.id), onClose)
-    }
-    if (lines.length === 0) return setNoPick(true)
-    run(() => saveTimesheetBlock(orgSlug, date, { from: f.from, to: f.to, lines: lines.map((l) => ({ project: l.project, task: l.task, billable: l.billable, minutes: many ? (minutesOf(l.time) ?? 0) : 0 })) }), onClose)
+    run(() => saveTimesheetEntry(orgSlug, date, { client: f.client, project: f.project, task: f.task, billable: f.type === "billable", isBreak: f.type === "break", from: f.from, to: f.to }, entry?.id), onClose)
   }
   const label = "mb-1.5 block text-xs font-medium text-muted"
   return (
-    <form onSubmit={save} aria-label={entry ? "Change entry" : "New entry"} className="space-y-3 border-t border-line bg-page/50 px-4 py-4 sm:px-5">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <label className="col-span-2 sm:col-span-1"><span className={label}>Kind</span>
-          <select value={f.isBreak ? "break" : "work"} onChange={(e) => setF({ ...f, isBreak: e.target.value === "break" })} disabled={!!entry} className={field}>
-            <option value="work">Work</option>
+    <form onSubmit={save} aria-label={entry ? "Change entry" : "New entry"} className="border-t border-line bg-page/50 px-4 py-4 sm:px-5">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+        <label className="col-span-2 lg:col-span-1"><span className={label}>Type</span>
+          <select value={f.type} onChange={set("type")} className={field}>
+            <option value="billable">Billable</option>
+            <option value="non">Non-billable</option>
             <option value="break">Break</option>
           </select>
         </label>
-        <label><span className={label}>From</span><input type="time" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} required className={field} /></label>
-        <label><span className={label}>To</span><input type="time" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} required className={field} /></label>
-        <p className="col-span-2 self-end pb-2.5 text-sm tabular-nums text-muted sm:col-span-1">{length > 0 ? `${duration(length)} hours` : ""}</p>
-      </div>
-
-      {f.isBreak ? (
-        <label className="block"><span className={label}>Note</span>
-          <input value={f.task} onChange={(e) => setF({ ...f, task: e.target.value })} maxLength={120} placeholder="e.g. Lunch break" className={field} />
-        </label>
-      ) : (
-        <fieldset className="space-y-2">
-          <legend className={label}>{entry ? "Project" : "Projects (pick one or more)"}</legend>
-          {!entry && (
-            <ProjectPicker
-              choices={choices}
-              waiting={waiting}
-              chosen={lines.map((l) => l.project)}
-              onChange={(c) => { setNoPick(false); pick(c) }}
-              ask={ask}
-            />
-          )}
-          {noPick && <p role="alert" className="text-sm font-semibold text-red-700">Choose at least one project.</p>}
-          {lines.map((l, i) => (
-            <div key={entry ? i : l.project} className="grid grid-cols-2 gap-2 rounded-lg border border-line bg-white p-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1.5fr)_9rem_auto_auto] sm:items-center">
-              {entry ? (
-                <select aria-label="Project" required value={l.project} onChange={(e) => setLine(i, { project: e.target.value })} className={cn(field, "col-span-2 sm:col-span-1")}>
-                  <option value="">Choose a project</option>
-                  {choices.map((p) => <option key={p} value={p}>{p}</option>)}
-                </select>
-              ) : (
-                <p className="col-span-2 min-w-0 px-1 text-sm font-semibold text-ink sm:col-span-1" title={l.project}>
-                  <span className="block truncate">{l.project}</span>
-                  {waiting.includes(l.project) && <span className="block text-[11px] font-semibold text-amber-800">Project not approved yet</span>}
-                </p>
-              )}
-              <input aria-label={entry ? "Task" : `Task for ${l.project}`} value={l.task} onChange={(e) => setLine(i, { task: e.target.value })} maxLength={120} placeholder="What did you work on?" className={cn(field, "col-span-2 sm:col-span-1")} />
-              <select aria-label={entry ? "Type" : `Type for ${l.project}`} value={l.billable ? "billable" : "non"} onChange={(e) => setLine(i, { billable: e.target.value === "billable" })} className={field}>
-                <option value="billable">Billable</option>
-                <option value="non">Non-billable</option>
-              </select>
-              {many ? (
-                <input aria-label={`Hours on ${l.project}`} value={l.time} onChange={(e) => setLine(i, { time: e.target.value })} placeholder="1:30" className={cn(field, "w-20 text-center tabular-nums")} />
-              ) : <span className="hidden sm:block" />}
-              {many ? (
-                <button type="button" aria-label={`Remove ${l.project}`} onClick={() => reshare(lines.filter((_, j) => j !== i))} className="flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-page hover:text-red-700"><Trash2 className="h-4 w-4" aria-hidden /></button>
-              ) : <span className="hidden sm:block" />}
-            </div>
-          ))}
-          {!entry && (
-            <div className="flex flex-wrap items-center gap-3 text-sm">
-              {many && length > 0 && (
-                <span className={cn("tabular-nums", shared === length ? "text-muted" : "font-semibold text-amber-800")}>
-                  {shared === length ? "All the time is shared out." : `${duration(Math.abs(length - shared))} ${shared < length ? "left to share" : "too much"}`}
-                </span>
-              )}
-            </div>
-          )}
-          {entry && !isBreak && (
-            <label className="block"><span className={label}>Client (optional)</span>
-              <input list="ts-clients" value={f.client} onChange={(e) => setF({ ...f, client: e.target.value })} maxLength={80} className={field} />
+        {f.type !== "break" && (
+          <>
+            <label className="col-span-2 sm:col-span-1 lg:col-span-2"><span className={label}>Client (optional)</span>
+              <input list="ts-clients" value={f.client} onChange={set("client")} maxLength={80} className={field} />
               <datalist id="ts-clients">{clients.map((c) => <option key={c} value={c} />)}</datalist>
             </label>
-          )}
-        </fieldset>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
+            <label className="col-span-2 sm:col-span-1 lg:col-span-3"><span className={label}>Project</span>
+              <input list="ts-projects" value={f.project} onChange={set("project")} maxLength={80} required className={field} />
+              <datalist id="ts-projects">{projects.map((p) => <option key={p} value={p} />)}</datalist>
+            </label>
+          </>
+        )}
+        <label className={cn("col-span-2", f.type === "break" ? "lg:col-span-5" : "lg:col-span-4")}><span className={label}>Task</span>
+          <input value={f.task} onChange={set("task")} maxLength={120} placeholder={f.type === "break" ? "e.g. Lunch break" : "What did you work on?"} className={field} />
+        </label>
+        <label><span className={label}>From</span><input type="time" value={f.from} onChange={set("from")} required className={field} /></label>
+        <label><span className={label}>To</span><input type="time" value={f.to} onChange={set("to")} required className={field} /></label>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         <button type="submit" disabled={pending} className={cn(primary, "h-9")}>{pending ? "Saving…" : entry ? "Save entry" : "Add"}</button>
         <button type="button" onClick={onClose} className={cn(secondary, "h-9")}>Cancel</button>
+        {length > 0 && <span className="text-sm tabular-nums text-muted">{duration(length)} hours</span>}
         <RunMessage message={message} onlyErrors />
       </div>
     </form>

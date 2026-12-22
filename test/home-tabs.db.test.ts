@@ -42,7 +42,6 @@ const iso = (d: Date) => d.toISOString().slice(0, 10)
 describe.skipIf(!enabled)("Home tabs", () => {
   beforeAll(async () => {
     for (const n of ["a", "b"]) orgs.push(await db.organization.create({ data: { name: n, slug: `vitest-tabs-${n}-${stamp}` } }))
-    await db.project.createMany({ data: ["Website", "Alpha", "Beta", "Gamma"].map((name) => ({ orgId: orgs[0].id, name })) })
     const dept = async (name: string) => (await db.department.create({ data: { orgId: orgs[0].id, name, code: name } })).id
     const [sales, it_] = [await dept("Sales"), await dept("IT")]
     const add = async (k: string, org: number, role: Role, departmentId: string | null, manager?: string) => {
@@ -64,7 +63,7 @@ describe.skipIf(!enabled)("Home tabs", () => {
   })
   afterAll(async () => {
     const w = { where: { orgId: { in: orgs.map((o) => o.id) } } }
-    for (const t of [db.feedPost, db.recognition, db.notification, db.timeLog, db.workJob, db.timesheetEntry, db.timesheet, db.leaveRequest, db.leaveType, db.auditLog, db.project]) await (t as typeof db.feedPost).deleteMany(w as never)
+    for (const t of [db.feedPost, db.recognition, db.notification, db.timeLog, db.workJob, db.timesheetEntry, db.timesheet, db.leaveRequest, db.leaveType, db.auditLog]) await (t as typeof db.feedPost).deleteMany(w as never)
     await db.employee.updateMany({ ...w, data: { managerId: null } })
     await db.employee.deleteMany(w)
     await db.department.deleteMany(w)

@@ -133,9 +133,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   )
 }
 
-export type ManagerOption = { email: string; label: string }
-
-function AddForm({ orgSlug, departments, locations, managers }: { orgSlug: string; departments: string[]; locations: string[]; managers: ManagerOption[] }) {
+function AddForm({ orgSlug, departments, locations }: { orgSlug: string; departments: string[]; locations: string[] }) {
   const router = useRouter()
   const [form, setForm] = useState<NewEmployee>(EMPTY)
   const [more, setMore] = useState(false)
@@ -179,12 +177,7 @@ function AddForm({ orgSlug, departments, locations, managers }: { orgSlug: strin
         <Field label="Location *">
           <input className={inputCls} list="loc-list" value={form.location} onChange={set("location")} placeholder="Pick or type a new one" required />
         </Field>
-        <Field label="Reporting manager">
-          <select className={inputCls} value={form.managerEmail} onChange={set("managerEmail")}>
-            <option value="">No manager</option>
-            {managers.map((m) => <option key={m.email} value={m.email}>{m.label}</option>)}
-          </select>
-        </Field>
+        <Field label="Manager (email or employee ID)"><input className={inputCls} value={form.managerEmail} onChange={set("managerEmail")} /></Field>
         <Field label="Join date *"><input type="date" className={inputCls} value={form.joinDate} onChange={set("joinDate")} required /></Field>
         <Field label="Date of birth"><input type="date" className={inputCls} value={form.dateOfBirth} onChange={set("dateOfBirth")} /></Field>
         <Field label="Phone"><input type="tel" className={inputCls} value={form.phone} onChange={set("phone")} /></Field>
@@ -392,13 +385,11 @@ export function AddEmployees({
   orgSlug,
   departments,
   locations,
-  managers,
   initialOpen = null,
 }: {
   orgSlug: string
   departments: string[]
   locations: string[]
-  managers: ManagerOption[]
   /** Open a form straight away, e.g. when Home links here with ?add=1 */
   initialOpen?: null | "add" | "import"
 }) {
@@ -424,7 +415,7 @@ export function AddEmployees({
 
       {open === "add" && (
         <Modal title="Add employee" onClose={() => setOpen(null)}>
-          <AddForm orgSlug={orgSlug} departments={departments} locations={locations} managers={managers} />
+          <AddForm orgSlug={orgSlug} departments={departments} locations={locations} />
         </Modal>
       )}
       {open === "import" && (

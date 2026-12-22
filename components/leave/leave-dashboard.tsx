@@ -2,21 +2,17 @@
 
 import { SHORT_DATE } from "@/lib/display"
 import { useDisplay } from "@/components/display-provider"
-import { useRef, useState, useTransition } from "react"
-import { useRouter } from "next/navigation"
-import { ApplyForm, type ApplyHelp } from "@/components/leave/apply-form"
-import { CERTIFICATE_ACCEPT, MAX_CERTIFICATE_BYTES } from "@/lib/leave-fields"
-import { Calendar, CheckCircle, XCircle, Clock, Plus, AlertTriangle, Inbox, Paperclip } from "lucide-react"
+import { useMemo, useState, useTransition } from "react"
+import { Calendar, CheckCircle, XCircle, Clock, Plus, AlertTriangle, Inbox } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { available as daysLeft, entitled } from "@/lib/leave-math"
-import type { CalendarData } from "@/lib/calendar"
-import { cancelLeave } from "@/server/actions/leave"
+import { contextFor, dayOff, workingDays, type CalendarData } from "@/lib/calendar"
+import { applyLeave, cancelLeave } from "@/server/actions/leave"
 
 type LeaveType = {
   id: string
   name: string
   code: string
-  madeByApp: boolean
   daysAllowed: number
   isPaid: boolean
   isActive?: boolean
@@ -42,10 +38,6 @@ type LeaveRequest = {
   reason: string | null
   status: string
   leaveType: { name: string; code: string }
-  note: string // "from the second half", or ""
-  lines: string[] // the extra fields
-  fileName: string | null
-  certificate: { need: "none" | "optional" | "required"; due: string | null }
 }
 
 type Props = {
@@ -59,7 +51,6 @@ type Props = {
   locationId: string | null
   extra: React.ReactNode // comp off and granted days
   extraCount: number // comp off requests that wait
-  help: ApplyHelp
 }
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
@@ -88,7 +79,7 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.
 type Tab = "balances" | "apply" | "history" | "extra"
 
 export function LeaveDashboard({
-  orgId, orgSlug, leaveTypes, leaveBalances, myRequests, calendar, locationId, extra, extraCount, help,
+  orgId, orgSlug, employeeId, leaveTypes, leaveBalances, myRequests, calendar, locationId, extra, extraCount,
 }: Props) {
   const show = useDisplay()
   const [tab, setTab] = useState<Tab>("balances")
@@ -96,10 +87,57 @@ export function LeaveDashboard({
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
 
+  const [form, setForm] = useState({
+    leaveTypeId: leaveTypes[0]?.id ?? "",
+    fromDate: "",
+    toDate: "",
+    reason: "",
+  })
+
+  const selectedBalance = leaveBalances.find((b) => b.leaveType.id === form.leaveTypeId)
+  const available = selectedBalance
+    ? daysLeft(selectedBalance)
+    : 0
+
+  const dayCtx = useMemo(() => contextFor(calendar, locationId), [calendar, locationId])
+  const { requestedDays, holidaysInRange } = (() => {
+    const none = { requestedDays: 0, holidaysInRange: [] as string[] }
+    if (!form.fromDate || !form.toDate) return none
+    const start = new Date(form.fromDate + "T00:00:00Z")
+    const end = new Date(form.toDate + "T00:00:00Z")
+    if (isNaN(start.getTime()) || isNaN(end.getTime()) || end < start) return none
+    if (end.getTime() - start.getTime() > 366 * 86400000) return none
+    const names: string[] = []
+    for (let t = start.getTime(); t <= end.getTime(); t += 86400000) {
+      const off = dayOff(dayCtx, new Date(t))
+      if (off?.kind === "holiday") names.push(off.name)
+    }
+    return { requestedDays: workingDays(dayCtx, start, end), holidaysInRange: names }
+  })()
+
   function showMessage(type: "success" | "error", msg: string) {
     if (type === "success") { setSuccess(msg); setError(null) }
     else { setError(msg); setSuccess(null) }
     setTimeout(() => { setSuccess(null); setError(null) }, 6000)
+  }
+
+  function handleApply(e: React.FormEvent) {
+    e.preventDefault()
+    setError(null)
+    startTransition(async () => {
+      const result = await applyLeave({
+        employeeId, leaveTypeId: form.leaveTypeId,
+        fromDate: form.fromDate, toDate: form.toDate,
+        reason: form.reason, orgId, orgSlug,
+      })
+      if (!result.ok) {
+        showMessage("error", result.message ?? "Failed to apply")
+        return
+      }
+      showMessage("success", "Leave applied for " + (result.days ?? 0) + " days. Pending approval.")
+      setForm((p) => ({ ...p, fromDate: "", toDate: "", reason: "" }))
+      setTab("history")
+    })
   }
 
   function handleCancel(requestId: string) {
@@ -324,19 +362,144 @@ export function LeaveDashboard({
       )}
 
       {tab === "apply" && (
-        <ApplyForm
-          orgSlug={orgSlug}
-          types={leaveTypes}
-          balances={leaveBalances}
-          calendar={calendar}
-          locationId={locationId}
-          help={help}
-          onCancel={() => setTab("balances")}
-          onDone={(text) => {
-            showMessage("success", text)
-            setTab("history")
-          }}
-        />
+        <form onSubmit={handleApply} className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
+          {/* Form */}
+          <div className="xl:col-span-2 space-y-5 rounded-xl border border-line bg-white p-5 sm:p-6">
+            <fieldset>
+              <legend className="text-sm font-semibold text-ink">Leave type</legend>
+              <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                {leaveTypes.map((lt) => {
+                  const bal = leaveBalances.find((b) => b.leaveType.id === lt.id)
+                  const avail = bal ? daysLeft(bal) : 0
+                  const on = form.leaveTypeId === lt.id
+                  return (
+                    <button
+                      key={lt.id}
+                      type="button"
+                      onClick={() => setForm((p) => ({ ...p, leaveTypeId: lt.id }))}
+                      aria-pressed={on}
+                      className={cn(
+                        "rounded-xl border p-3 text-left transition-colors",
+                        on ? "border-brand bg-brand-tint ring-2 ring-brand/20" : "border-line bg-white hover:border-brand/40"
+                      )}
+                    >
+                      <span className="flex items-center justify-between gap-2">
+                        <span className={cn("truncate text-sm font-semibold", on ? "text-brand" : "text-ink")}>{lt.name}</span>
+                        {on && <CheckCircle className="h-4 w-4 flex-shrink-0 text-brand" aria-hidden />}
+                      </span>
+                      <span className="mt-0.5 block text-xs text-muted">
+                        <span className="font-semibold text-ink tabular-nums">{avail}</span> days left
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </fieldset>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="leave-from" className="block mb-1.5 text-sm font-semibold text-ink">From</label>
+                <input
+                  id="leave-from"
+                  type="date"
+                  value={form.fromDate}
+                  onChange={(e) => setForm((p) => ({ ...p, fromDate: e.target.value }))}
+                  required
+                  className="h-11 w-full px-3 rounded-lg border border-gray-300 text-sm text-ink focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+                />
+              </div>
+              <div>
+                <label htmlFor="leave-to" className="block mb-1.5 text-sm font-semibold text-ink">To</label>
+                <input
+                  id="leave-to"
+                  type="date"
+                  value={form.toDate}
+                  min={form.fromDate}
+                  onChange={(e) => setForm((p) => ({ ...p, toDate: e.target.value }))}
+                  required
+                  className="h-11 w-full px-3 rounded-lg border border-gray-300 text-sm text-ink focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="leave-reason" className="block mb-1.5 text-sm font-semibold text-ink">
+                Reason <span className="font-normal text-muted">(optional)</span>
+              </label>
+              <textarea
+                id="leave-reason"
+                value={form.reason}
+                onChange={(e) => setForm((p) => ({ ...p, reason: e.target.value }))}
+                rows={4}
+                placeholder="A short note for your manager"
+                className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-ink focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 resize-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-2 border-t border-line pt-5">
+              <button
+                type="submit"
+                disabled={isPending || requestedDays === 0 || requestedDays > available}
+                className="h-11 px-5 inline-flex items-center gap-2 rounded-lg bg-brand text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
+              >
+                {isPending ? "Submitting…" : "Submit leave request"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("balances")}
+                className="h-11 px-4 rounded-lg border border-gray-300 text-sm font-semibold text-ink hover:bg-page"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+
+          {/* Live summary */}
+          <aside aria-label="Request summary" className="rounded-xl border border-line bg-white p-5 sm:p-6">
+            <h2 className="text-[15px] font-semibold text-ink">Summary</h2>
+            <dl className="mt-4 space-y-3 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted">Leave type</dt>
+                <dd className="font-semibold text-ink truncate">{selectedBalance?.leaveType.name ?? leaveTypes.find((t) => t.id === form.leaveTypeId)?.name ?? "Pick one"}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted">Available now</dt>
+                <dd className="font-semibold text-ink tabular-nums">{available} days</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted">Working days asked</dt>
+                <dd className="font-semibold text-ink tabular-nums">{requestedDays || "—"}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
+                <dt className="text-muted">Left after this</dt>
+                <dd className={cn("font-semibold tabular-nums", requestedDays > available ? "text-red-600" : "text-ink")}>
+                  {requestedDays > 0 ? `${available - requestedDays} days` : "—"}
+                </dd>
+              </div>
+            </dl>
+
+            {requestedDays > 0 && (
+              <p
+                className={cn(
+                  "mt-4 flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm",
+                  requestedDays > available ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"
+                )}
+              >
+                {requestedDays > available ? (
+                  <><AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden /> Not enough days left. Pick fewer days or another leave type.</>
+                ) : (
+                  <><CheckCircle className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden /> You have enough days for this request.</>
+                )}
+              </p>
+            )}
+            {holidaysInRange.length > 0 && (
+              <p className="mt-3 text-xs text-muted">
+                Not counted: {holidaysInRange.join(", ")} (holiday{holidaysInRange.length > 1 ? "s" : ""}).
+              </p>
+            )}
+            <p className="mt-4 text-xs text-muted">Weekends and holidays are not counted. The person who approves it is told as soon as you submit.</p>
+          </aside>
+        </form>
       )}
 
       {tab === "extra" && extra}
@@ -371,12 +534,9 @@ export function LeaveDashboard({
                         <td className="px-4 py-3">
                           <p className="font-semibold text-ink">{req.leaveType.name}</p>
                           {req.reason && <p className="mt-0.5 max-w-xs truncate text-xs text-muted">{req.reason}</p>}
-                          {req.lines.map((x) => <p key={x} className="max-w-xs truncate text-xs text-muted">{x}</p>)}
-                          <Certificate orgSlug={orgSlug} req={req} />
                         </td>
                         <td className="px-4 py-3 text-ink whitespace-nowrap">
                           {show.range(req.fromDate, req.toDate)}
-                          {req.note && <span className="block text-xs text-muted">{req.note}</span>}
                         </td>
                         <td className="px-4 py-3 font-semibold text-ink tabular-nums">{req.days}</td>
                         <td className="px-4 py-3">
@@ -404,49 +564,6 @@ export function LeaveDashboard({
           )}
         </div>
       )}
-    </div>
-  )
-}
-/** The file of a request, or a button to add it. Shown when this kind of leave asks for one. */
-function Certificate({ orgSlug, req }: { orgSlug: string; req: LeaveRequest }) {
-  const show = useDisplay()
-  const router = useRouter()
-  const input = useRef<HTMLInputElement>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const open = ["PENDING", "APPROVED", "AUTO_APPROVED"].includes(req.status)
-  if (req.fileName)
-    return (
-      <a href={`/api/leave-requests/${req.id}`} target="_blank" rel="noreferrer" className="mt-1 inline-flex max-w-xs items-center gap-1 truncate text-xs font-semibold text-brand underline underline-offset-2">
-        <Paperclip className="h-3.5 w-3.5 flex-shrink-0" aria-hidden /> {req.fileName}
-      </a>
-    )
-  if (req.certificate.need === "none" || !open) return null
-  async function send(file: File | undefined) {
-    if (!file) return
-    setError(null)
-    if (file.size > MAX_CERTIFICATE_BYTES) return setError("The file is larger than 5 MB")
-    setBusy(true)
-    const form = new FormData()
-    form.set("orgSlug", orgSlug)
-    form.set("file", file)
-    const r = await fetch(`/api/leave-requests/${req.id}`, { method: "POST", body: form }).then((x) => x.json()).catch(() => ({ ok: false, message: "Could not reach the server." }))
-    setBusy(false)
-    if (!r.ok) return setError(r.message ?? "Not saved")
-    router.refresh()
-  }
-  const late = req.certificate.due && req.certificate.due < new Date().toISOString().slice(0, 10)
-  return (
-    <div className="mt-1">
-      <p className={cn("text-xs font-semibold", req.certificate.need === "required" ? (late ? "text-red-700" : "text-amber-800") : "text-muted")}>
-        {req.certificate.need === "required" ? "Certificate missing" : "No certificate"}
-        {req.certificate.due && req.certificate.need === "required" && `, ${late ? "was due" : "add it by"} ${show.day(req.certificate.due, SHORT_DATE)}`}
-      </p>
-      <button type="button" disabled={busy} onClick={() => input.current?.click()} className="mt-1 inline-flex h-7 items-center gap-1 rounded-md border border-gray-300 px-2 text-xs font-semibold text-ink hover:bg-page disabled:opacity-50">
-        <Paperclip className="h-3.5 w-3.5" aria-hidden /> {busy ? "Adding…" : "Add certificate"}
-      </button>
-      <input ref={input} type="file" accept={CERTIFICATE_ACCEPT} hidden aria-label={`Certificate for ${req.leaveType.name}`} onChange={(e) => send(e.target.files?.[0])} />
-      {error && <p role="alert" className="mt-1 text-xs text-red-700">{error}</p>}
     </div>
   )
 }

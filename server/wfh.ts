@@ -9,7 +9,7 @@ import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
 import { withRetry } from "@/lib/retry"
 import { getOrgSettings } from "@/lib/settings"
-import { canAct, loadRouting, approvedOnSend } from "@/server/approvals"
+import { canAct, loadRouting } from "@/server/approvals"
 import { leaveApprovals, person, toPerson, type RequestRow } from "@/server/leave-team"
 import { lockPerson } from "@/server/leave-settle"
 import { me } from "@/server/run"
@@ -60,8 +60,6 @@ export async function wfhTeamRows(actor: Actor, state: "waiting" | "approved" | 
       late: false,
       decided: r.decidedAt ? show.on(r.decidedAt) + (by ? ` by ${by.displayName ?? `${by.firstName} ${by.lastName}`.trim()}` : "") : null,
       answer: r.note,
-      lines: [],
-      certificate: null,
     }
   })
 }
@@ -99,15 +97,12 @@ export async function askWfh(actor: Actor, w: { from: Date; to: Date; reason: st
   if (!days) throw new UserError("The selected dates have no working days")
   const overlap = { orgId, employeeId, fromDate: { lte: w.to }, toDate: { gte: w.from }, status: { in: [...OPEN] } }
   // Serializable like applyLeave, so the same days cannot be asked for twice, as leave or as work from home
-  const approved = await withRetry(() => unscopedPrisma.$transaction(async (tx) => {
+  await withRetry(() => unscopedPrisma.$transaction(async (tx) => {
     if (await tx.wfhRequest.count({ where: overlap })) throw new UserError("You already asked to work from home on some of these days")
     if (await tx.leaveRequest.count({ where: overlap })) throw new UserError("You have leave on some of these days")
-    // A Super Admin with no reporting manager has no approver: approved as it is sent
-    const atOnce = await approvedOnSend(tx, orgId, employeeId)
-    await tx.wfhRequest.create({ data: { orgId, employeeId, fromDate: w.from, toDate: w.to, days, reason: w.reason, ...(atOnce ? { status: "APPROVED" as const, decidedAt: new Date() } : {}) } })
-    return atOnce
+    await tx.wfhRequest.create({ data: { orgId, employeeId, fromDate: w.from, toDate: w.to, days, reason: w.reason } })
   }, { isolationLevel: "Serializable" }))
-  return { days, approved }
+  return days
 }
 
 /**

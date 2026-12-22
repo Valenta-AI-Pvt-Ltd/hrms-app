@@ -6,7 +6,6 @@ import { requireActor } from "@/lib/access"
 import { auth } from "@/lib/auth"
 import { getOrg } from "@/lib/tenant"
 import { getOrgSettings } from "@/lib/settings"
-import { unscopedPrisma } from "@/lib/prisma"
 import { messagesFor, recentConversations } from "@/lib/agent/conversations"
 import { notFound } from "next/navigation"
 
@@ -37,16 +36,6 @@ export default async function EmployeesDashboardPage({
   // The same HR assistant as Home: on or off for this person, their quick prompts and saved chats.
   // ?chat=<id> reopens a conversation after a reload; someone else's id shows a new chat.
   const [session, org, { ai }] = await Promise.all([auth(), getOrg(orgSlug), getOrgSettings(actor.orgId)])
-  // People who can be picked as the new person's manager: everyone still working here
-  const managers = ADMIN_ROLES.includes(actor.role)
-    ? (
-        await unscopedPrisma.employee.findMany({
-          where: { orgId: actor.orgId, status: { not: "SEPARATED" } },
-          select: { firstName: true, lastName: true, employeeCode: true, designation: true, user: { select: { email: true } } },
-          orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
-        })
-      ).map((e) => ({ email: e.user.email, label: `${e.firstName} ${e.lastName} (#${e.employeeCode})${e.designation ? `, ${e.designation}` : ""}` }))
-    : []
   const aiOn = ai.enabled && ai.roles.includes(actor.role)
   const [recentChats, openChat] = aiOn
     ? await Promise.all([
@@ -84,7 +73,6 @@ export default async function EmployeesDashboardPage({
             orgSlug={orgSlug}
             departments={data.departments}
             locations={data.locations}
-            managers={managers}
             initialOpen={sp.add === "1" ? "add" : null}
           />
         )}

@@ -309,13 +309,6 @@ model Employee {
   jobs              WorkJobMember[]
   timeLogs          TimeLog[]
   securityChecks    SecurityCheck[]
-  hrRequests        HrRequest[]
-  attendanceAlerts  AttendanceAlert[]
-  leaveDraft        LeaveDraft?
-  projectsAsked     Project[]
-  checklist         OnboardingChecklist?
-  clearances        Clearance[]
-  clearanceSigner   ClearanceSigner[]
 
   @@unique([orgId, employeeCode])
   @@index([orgId, status])
@@ -564,15 +557,7 @@ model LeaveRequest {
   approverId    String?
   approvedAt    DateTime?
   rejectionNote String?
-  isHalfDay     Boolean     @default(false) // one day, half of it; see fromHalf
-  fromHalf      String? // "first" or "second": the half of the first day, empty for a full day
-  toHalf        String? // "first": the last day ends after its first half; only for more than one day
-  details       Json? // what this kind of leave asks for, see lib/leave-fields.ts
-  fileUrl       String? // the medical certificate or other proof, see lib/storage
-  fileName      String?
-  fileType      String?
-  fileSize      Int?
-  fileAddedAt   DateTime?
+  isHalfDay     Boolean     @default(false)
   remindedAt    DateTime?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
@@ -600,24 +585,6 @@ model AttendanceRecord {
   @@unique([employeeId, date])
   @@index([orgId, date])
   @@map("attendance_records")
-}
-
-// One alert about a day of attendance: no check-in, or no check-out. One per person, day and kind,
-// so the reporting manager is told once however often the check runs. See server/attendance-alerts.ts.
-model AttendanceAlert {
-  id         String    @id @default(cuid())
-  orgId      String
-  employeeId String
-  date       DateTime  @db.Date
-  kind       String // "no_check_in" | "no_check_out"
-  managerId  String? // the employee who was told; null when there is no reporting manager
-  createdAt  DateTime  @default(now())
-  emailedAt  DateTime? // when the email to the manager was sent
-  employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-
-  @@unique([employeeId, date, kind])
-  @@index([orgId, date])
-  @@map("attendance_alerts")
 }
 
 // One day of work, sent for approval. What was done is in TimeLog, by employee and date.
@@ -676,45 +643,6 @@ model TimesheetEntry {
 }
 
 // Work that time is logged against. Not a vacancy: that is JobPosting.
-/// A leave request that was saved but not sent. One per person; the file is not kept.
-model LeaveDraft {
-  id         String   @id @default(cuid())
-  orgId      String
-  employeeId String   @unique
-  data       Json // the fields of the form
-  updatedAt  DateTime @updatedAt
-  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-
-  @@map("leave_drafts")
-}
-
-enum ProjectStatus {
-  PENDING // asked for by a team member, waiting for the manager
-  APPROVED
-  REJECTED
-  CLOSED // no new time can be logged on it
-}
-
-/// The projects people can choose when they log time. Managers and HR add them; others ask for one.
-model Project {
-  id            String        @id @default(cuid())
-  orgId         String
-  name          String
-  client        String?
-  status        ProjectStatus @default(APPROVED)
-  note          String? // why it was asked for, or why it was rejected
-  requestedById String? // the employee who asked for it; empty when it was added directly
-  createdById   String? // user id; empty for the projects made from time logged before the list existed
-  decidedById   String? // user id
-  decidedAt     DateTime?
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  requestedBy   Employee?     @relation(fields: [requestedById], references: [id], onDelete: SetNull)
-
-  @@index([orgId, status])
-  @@map("projects")
-}
-
 model WorkJob {
   id             String          @id @default(cuid())
   orgId          String
@@ -760,7 +688,6 @@ model TimeLog {
   startedAt  DateTime? // empty: the hours were typed in
   minutes    Int? // empty: the timer is running
   runningFor String?   @unique // the employee id while the timer runs, so there is only one
-  sharedWith String[]  @default([]) // while the timer runs: the other projects it is shared with, split evenly when it stops
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
@@ -804,105 +731,6 @@ model SecurityCheck {
   @@unique([reviewId, employeeId])
   @@index([employeeId])
   @@map("security_checks")
-}
-
-// A question or issue somebody raised with HR. Not a help desk ticket: managers can see the requests
-// of their people, except the private ones.
-model HrRequest {
-  id               String          @id @default(cuid())
-  orgId            String
-  employeeId       String // whom it is about
-  createdById      String // user id; HR can raise one for somebody else
-  raisedAt         DateTime // chosen on the form; createdAt is when it reached HR
-  category         String // see lib/hr-desk.ts
-  priority         String? // "High", "Medium" or "Low"; empty: not set
-  description      String
-  proposedSolution String?
-  isPrivate        Boolean         @default(false) // only HR and the person
-  status           HrRequestStatus @default(OPEN)
-  respondedById    String? // user id
-  resolution       String?
-  rating           Int? // 1 to 5, by the person, once it is completed
-  fileUrl          String? // where the file is, see lib/storage
-  fileName         String?
-  fileType         String?
-  fileSize         Int?
-  createdAt        DateTime        @default(now())
-  updatedAt        DateTime        @updatedAt
-  employee         Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-
-  @@index([orgId, raisedAt])
-  @@index([employeeId])
-  @@map("hr_requests")
-}
-
-// The onboarding checklist of a new joiner. The items are fixed, see lib/onboarding.ts.
-model OnboardingChecklist {
-  id          String    @id @default(cuid())
-  orgId       String
-  employeeId  String    @unique
-  done        String[]  @default([]) // keys of the items that are ticked
-  note        String? // a comment by HR, the new joiner or a manager above
-  createdById String // user ids
-  changedById String?
-  changedAt   DateTime?
-  createdAt   DateTime  @default(now())
-  employee    Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-
-  @@index([orgId, createdAt])
-  @@map("onboarding_checklists")
-}
-
-// The exit of one person: five sign-offs in a fixed order, see lib/clearance.ts.
-// A person who was hired again can leave again, so there can be more than one.
-model Clearance {
-  id            String          @id @default(cuid())
-  orgId         String
-  employeeId    String
-  relievingDate DateTime        @db.Date
-  createdById   String // user id
-  clearedAt     DateTime? // when the last sign-off was given
-  createdAt     DateTime        @default(now())
-  employee      Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  steps         ClearanceStep[]
-
-  @@index([orgId, relievingDate])
-  @@index([employeeId])
-  @@map("clearances")
-}
-
-model ClearanceStep {
-  id          String    @id @default(cuid())
-  orgId       String
-  clearanceId String
-  step        String // "manager", "it", "admin", "finance" or "hr"
-  items       Json // name, status, date and remarks of each item
-  signedById  String? // user id
-  signedAt    DateTime?
-  updatedAt   DateTime  @updatedAt
-  clearance   Clearance @relation(fields: [clearanceId], references: [id], onDelete: Cascade)
-
-  @@unique([clearanceId, step])
-  @@map("clearance_steps")
-}
-
-// Who signs for IT, Admin and Finance. HR chooses them.
-model ClearanceSigner {
-  id         String   @id @default(cuid())
-  orgId      String
-  step       String
-  employeeId String
-  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-
-  @@unique([orgId, step, employeeId])
-  @@index([employeeId])
-  @@map("clearance_signers")
-}
-
-enum HrRequestStatus {
-  OPEN
-  IN_PROGRESS
-  COMPLETED
 }
 
 // The company feed on Home

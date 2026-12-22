@@ -8,9 +8,7 @@ import { onLeaveTodayWhere } from "@/lib/leave-today"
 import type { ApproverMode } from "@/lib/settings-schema"
 import {
   HR_APPROVER_ROLES,
-  approvedAtOnce,
   canActOn,
-  ownManagerOnly,
   isHrApprover,
   routeApprover,
   type ApprovalKind,
@@ -42,7 +40,7 @@ export async function loadRouting(db: Db, orgId: string, now: Date = new Date())
   const [people, offToday] = await Promise.all([
     db.employee.findMany({
       where: { orgId },
-      select: { id: true, managerId: true, status: true, userId: true, user: { select: { isActive: true, role: true } } },
+      select: { id: true, managerId: true, status: true, userId: true, user: { select: { isActive: true } } },
     }),
     db.leaveRequest.findMany({ where: onLeaveTodayWhere(orgId, today), select: { employeeId: true } }),
   ])
@@ -56,8 +54,6 @@ export async function loadRouting(db: Db, orgId: string, now: Date = new Date())
         {
           managerId: p.managerId,
           userId: p.userId,
-          role: p.user.role,
-          employed: CAN_ACT_STATUSES.includes(p.status) && p.user.isActive,
           available: CAN_ACT_STATUSES.includes(p.status) && p.user.isActive && !off.has(p.id),
         },
       ])
@@ -65,32 +61,14 @@ export async function loadRouting(db: Db, orgId: string, now: Date = new Date())
   }
 }
 
-/** The employee a request is routed to, or null when it is with HR (or, see needsNoApproval, with nobody). */
+/** The employee a request is routed to, or null when it is with HR. */
 export function approverFor(r: Routing, kind: ApprovalKind, requesterId: string): string | null {
   return routeApprover(r.graph, requesterId, r.modes[kind])
 }
 
 /** May this person approve or reject a request of this kind from this requester? */
 export function canAct(r: Routing, who: Who, kind: ApprovalKind, requesterId: string): boolean {
-  return canActOn(who, requesterId, approverFor(r, kind, requesterId), ownManagerOnly(r.graph, requesterId))
-}
-
-/** A Super Admin with no reporting manager: their requests are approved as soon as they are sent. */
-export function needsNoApproval(r: Routing, requesterId: string): boolean {
-  return approvedAtOnce(r.graph, requesterId)
-}
-
-/**
- * The same answer as needsNoApproval, from two rows: the requester and their manager. For use
- * inside a Serializable transaction, where reading every employee would clash with other
- * requests sent at the same moment.
- */
-export async function approvedOnSend(db: Db, orgId: string, requesterId: string): Promise<boolean> {
-  const me = await db.employee.findFirst({ where: { id: requesterId, orgId }, select: { managerId: true, user: { select: { role: true } } } })
-  if (me?.user.role !== "SUPER_ADMIN") return false
-  if (!me.managerId || me.managerId === requesterId) return true
-  const manager = await db.employee.findFirst({ where: { id: me.managerId, orgId }, select: { status: true, user: { select: { isActive: true } } } })
-  return !(manager && CAN_ACT_STATUSES.includes(manager.status) && manager.user.isActive)
+  return canActOn(who, requesterId, approverFor(r, kind, requesterId))
 }
 
 /** Whether the Approvals page is for this person: HR roles, and anyone with direct reports. */

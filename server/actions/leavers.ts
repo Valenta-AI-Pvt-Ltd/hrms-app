@@ -8,8 +8,7 @@ import { requireActor, type Actor } from "@/lib/access"
 import { audit, AUDIT_ACTIONS } from "@/lib/audit"
 import { getOrgSettings } from "@/lib/settings"
 import { orgToday } from "@/lib/dates"
-import { employeeContext } from "@/lib/holidays"
-import { leaveLength } from "@/lib/leave-fields"
+import { employeeContext, workingDays } from "@/lib/holidays"
 import { seatUsage } from "@/lib/seats"
 import { notifyEmployee } from "@/lib/notify"
 import { syncCredits } from "@/lib/leave-balances"
@@ -145,7 +144,7 @@ async function leaveToSettle(db: Tx | typeof unscopedPrisma, orgId: string, empl
         { status: { in: ["APPROVED", "AUTO_APPROVED"] }, toDate: { gt: exit } },
       ],
     },
-    select: { id: true, leaveTypeId: true, fromDate: true, toDate: true, days: true, status: true, fromHalf: true, toHalf: true, isHalfDay: true },
+    select: { id: true, leaveTypeId: true, fromDate: true, toDate: true, days: true, status: true },
   })
   return {
     pending: rows.filter((r) => r.status === "PENDING"),
@@ -285,10 +284,8 @@ export async function offboardEmployee(
         await giveBack(tx, actor.orgId, emp.id, r.leaveTypeId, r.fromDate, "used", r.days)
       }
       for (const r of leave.shortened) {
-        // The last day is now a whole day; a first day taken from its second half stays a half
-        const cut = { ...r, toDate: exit, toHalf: null }
-        const kept = leaveLength(calendar, cut)
-        await tx.leaveRequest.update({ where: { id: r.id }, data: { toDate: exit, toHalf: null, days: kept, isHalfDay: r.fromDate.getTime() === exit.getTime() && !!r.fromHalf } })
+        const kept = workingDays(calendar, r.fromDate, exit)
+        await tx.leaveRequest.update({ where: { id: r.id }, data: { toDate: exit, days: kept } })
         await giveBack(tx, actor.orgId, emp.id, r.leaveTypeId, r.fromDate, "used", r.days - kept)
       }
       await syncCredits(tx, actor.orgId, [emp.id])

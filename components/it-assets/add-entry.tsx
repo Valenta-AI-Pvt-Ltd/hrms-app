@@ -4,7 +4,6 @@ import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
-import { ASSET_NAMES } from "@/lib/it-assets"
 import { DOCUMENT_ACCEPT, MAX_DOCUMENT_BYTES, TOO_LARGE } from "@/lib/document-types"
 import { addAgreement } from "@/server/actions/it-assets"
 import { saveRelatedForm } from "@/server/actions/related-forms"
@@ -16,7 +15,7 @@ const areaCls = `${fieldCls} h-auto py-2`
 const NOBODY = { ok: false, message: "Choose the employee from the list" }
 
 function AssetField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const [kind, setKind] = useState((ASSET_NAMES as readonly string[]).includes(value) ? value : "Other")
+  const [kind, setKind] = useState(value)
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <Field label="Asset">
@@ -28,7 +27,7 @@ function AssetField({ value, onChange }: { value: string; onChange: (v: string) 
           }}
           className={fieldCls}
         >
-          {ASSET_NAMES.map((k) => (
+          {["Laptop", "Headphones", "Other"].map((k) => (
             <option key={k}>{k}</option>
           ))}
         </select>

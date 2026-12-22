@@ -3,7 +3,6 @@ import type { Actor } from "@/lib/access"
 import { attendanceDay, readPeriod, type AttendanceRow, type Period } from "@/lib/attendance"
 import { DAY_MS, isoDay, orgToday } from "@/lib/dates"
 import { dayOff, employeeContext } from "@/lib/holidays"
-import { partOn } from "@/lib/leave-fields"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
 import { parseShift, type Shift } from "@/lib/shift"
@@ -27,7 +26,7 @@ export async function myAttendance(actor: Actor, asked: { from?: string; to?: st
     unscopedPrisma.attendanceRecord.findMany({ where: { ...own, date: { gte: from, lte: to } } }),
     unscopedPrisma.leaveRequest.findMany({
       where: { ...own, status: { in: ["APPROVED", "AUTO_APPROVED"] }, fromDate: { lte: to }, toDate: { gte: from } },
-      select: { fromDate: true, toDate: true, isHalfDay: true, fromHalf: true, toHalf: true, leaveType: { select: { name: true, isPaid: true } } },
+      select: { fromDate: true, toDate: true, isHalfDay: true, leaveType: { select: { name: true, isPaid: true } } },
       orderBy: { createdAt: "asc" },
     }),
     employeeContext(orgId, employeeId, from, to),
@@ -39,7 +38,7 @@ export async function myAttendance(actor: Actor, asked: { from?: string; to?: st
     const covering = leaves.filter((x) => x.fromDate <= date && x.toDate >= date)
     return attendanceDay({
       date, today, off: dayOff(calendar, date), optional: calendar.optional.get(isoDay(date)), record: byDate.get(date.getTime()),
-      leaves: covering.map((l) => ({ name: l.leaveType.name, isPaid: l.leaveType.isPaid, half: partOn(l, date) !== "full" })), joined: me.joinDate, left: me.exitDate,
+      leaves: covering.map((l) => ({ name: l.leaveType.name, isPaid: l.leaveType.isPaid, half: l.isHalfDay })), joined: me.joinDate, left: me.exitDate,
     })
   }
   const length = Math.round((last.getTime() - first.getTime()) / DAY_MS) + 1

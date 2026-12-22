@@ -56,7 +56,7 @@ export const fieldCls = "mt-1.5 h-10 w-full rounded-lg border border-gray-300 bg
 export const mainBtn = "inline-flex h-10 items-center justify-center rounded-full bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60"
 export const plainBtn = "inline-flex h-10 items-center justify-center gap-2 rounded-full border border-gray-300 bg-white px-5 text-sm font-semibold text-ink hover:bg-page disabled:opacity-60"
 
-export function Field({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
+export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block text-[13px] font-semibold text-ink">
       {label}

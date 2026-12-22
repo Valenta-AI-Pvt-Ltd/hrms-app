@@ -143,7 +143,7 @@ describe.skipIf(!enabled)("Leave tracker, team", () => {
     expect(await ask("emp")).toMatchObject({ ok: true, days: 1 })
     const told = await db.notification.findMany(inOrgs())
     expect(told.map((n) => [n.userId, n.type, n.link])).toEqual([[people.lead.userId, "approval", `/${orgs[0].slug}/leave/team?tab=requests`]])
-    expect(told[0].body).toContain("emp Test asked for 1 day of annual leave")
+    expect(told[0].body).toContain("emp Test asked for 1 day of leave")
     expect((await ask("solo")).ok).toBe(true)
     expect(await db.notification.count({ where: { userId: people.hr.userId } })).toBe(1)
     expect(await db.notification.count(inOrgs())).toBe(2)

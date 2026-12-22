@@ -6,7 +6,7 @@ import { isoDay, orgToday } from "@/lib/dates"
 import { UserError } from "@/lib/employee-edit"
 import {
   agreementState, assetKind, endsSoon, everyoneUnder, inRange, inView, longInactive, matches, termPassed, timeLeft,
-  type Filters,
+  type AssetPage, type Filters,
 } from "@/lib/it-assets"
 import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
@@ -22,10 +22,8 @@ export type FilterLists = { companies: string[]; departments: string[]; location
 
 const unique = (list: (string | null | undefined)[]) => [...new Set(list.filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b))
 
-export type PeopleFilters = Pick<Filters, "showing" | "employee" | "manager" | "status" | "company" | "department" | "location">
-
 /** The people a page is about: the choice of "Showing" and every filter on the person, but not the search. */
-export async function loadPeople(actor: Actor, mayShowAll: boolean, f: PeopleFilters) {
+async function loadPeople(actor: Actor, page: AssetPage, f: Filters) {
   const all = await unscopedPrisma.employee.findMany({
     where: { orgId: actor.orgId },
     select: {
@@ -35,8 +33,8 @@ export async function loadPeople(actor: Actor, mayShowAll: boolean, f: PeopleFil
       user: { select: { email: true, image: true } },
     },
   })
-  // Reading the address already refuses "all" where it is not allowed; this is the second lock
-  const allowed = inView(!mayShowAll && f.showing === "all" ? "team_me" : f.showing, actor.employeeId, all)
+  // readFilters() already refuses "all" on the other pages; this is the second lock
+  const allowed = inView(page !== "takeHome" && f.showing === "all" ? "team_me" : f.showing, actor.employeeId, all)
   const team = f.manager ? everyoneUnder(all, f.manager) : null
   const nameOf = (p: (typeof all)[number]) => `${p.firstName} ${p.lastName}`.trim()
   const people = new Map<string, PersonLine & { active: boolean }>()
@@ -61,7 +59,7 @@ export async function loadPeople(actor: Actor, mayShowAll: boolean, f: PeopleFil
   return { people, lists }
 }
 
-export async function userNames(orgId: string, ids: (string | null)[]) {
+async function userNames(orgId: string, ids: (string | null)[]) {
   const users = await unscopedPrisma.user.findMany({
     where: { orgId, id: { in: [...new Set(ids.filter((x) => x !== null))] } },
     select: { id: true, name: true, email: true },
@@ -74,7 +72,7 @@ export async function userNames(orgId: string, ids: (string | null)[]) {
 
 export async function agreementsPage(actor: Actor, f: Filters) {
   const { orgId } = actor
-  const [{ people, lists }, today, show] = await Promise.all([loadPeople(actor, false, f), todayOf(orgId), getDisplay()])
+  const [{ people, lists }, today, show] = await Promise.all([loadPeople(actor, "agreements", f), todayOf(orgId), getDisplay()])
   const forms = await unscopedPrisma.employeeForm.findMany({
     where: { orgId, form: "asset", employeeId: { in: [...people.keys()] } },
     orderBy: { createdAt: "desc" },
@@ -122,7 +120,7 @@ export async function agreementsPage(actor: Actor, f: Filters) {
 
 export async function takeHomePage(actor: Actor, f: Filters) {
   const { orgId } = actor
-  const [{ people, lists }, show] = await Promise.all([loadPeople(actor, true, f), getDisplay()])
+  const [{ people, lists }, show] = await Promise.all([loadPeople(actor, "takeHome", f), getDisplay()])
   const forms = await unscopedPrisma.employeeForm.findMany({
     // A request that HR refused or the person took back is not a pass
     where: { orgId, form: "assetTakeHome", employeeId: { in: [...people.keys()] }, OR: [{ status: null }, { status: { in: ["PENDING", "APPROVED"] } }] },
@@ -154,7 +152,7 @@ export async function takeHomePage(actor: Actor, f: Filters) {
     figures: {
       total: rows.length,
       laptops: rows.filter((r) => r.kind === "Laptop").length,
-      headphones: rows.filter((r) => r.kind === "Headphones" || r.kind === "Headset").length,
+      headphones: rows.filter((r) => r.kind === "Headphones").length,
       noDate: rows.filter((r) => !r.day).length,
     },
   }
@@ -162,35 +160,39 @@ export async function takeHomePage(actor: Actor, f: Filters) {
 
 /* ---------------- Security hygiene ---------------- */
 
-/**
- * Every result of the people in view, newest review first, each with its date and who ran it. The
- * figures count each person once, with their newest result.
- */
+export const REVIEWS_SHOWN = 8
+
 export async function securityPage(actor: Actor, f: Filters) {
   const { orgId } = actor
-  const [{ people, lists }, show] = await Promise.all([loadPeople(actor, false, f), getDisplay()])
+  const [{ people, lists }, show] = await Promise.all([loadPeople(actor, "security", f), getDisplay()])
+  const mine = { employeeId: { in: [...people.keys()] } }
   const date = f.from || f.to ? { ...(f.from && { gte: new Date(f.from) }), ...(f.to && { lte: new Date(f.to) }) } : undefined
-  const checks = await unscopedPrisma.securityCheck.findMany({
-    where: { orgId, employeeId: { in: [...people.keys()] }, review: { date } },
-    include: { review: { select: { date: true, runById: true } } },
-    orderBy: [{ review: { date: "desc" } }, { issuesFound: "desc" }, { createdAt: "asc" }],
+  // Only the reviews that have somebody in this view
+  const reviews = await unscopedPrisma.securityReview.findMany({
+    where: { orgId, date, checks: { some: mine } },
+    orderBy: { date: "desc" },
+    take: REVIEWS_SHOWN,
   })
-  const by = await userNames(orgId, checks.map((c) => c.review.runById))
+  const chosen = reviews.find((r) => isoDay(r.date) === f.review) ?? reviews[0]
+  const [checks, by] = await Promise.all([
+    chosen ? unscopedPrisma.securityCheck.findMany({ where: { orgId, reviewId: chosen.id, ...mine }, orderBy: [{ issuesFound: "asc" }, { createdAt: "asc" }] }) : [],
+    userNames(orgId, [chosen?.runById ?? null]),
+  ])
   const rows = checks
-    .map(({ review, ...c }) => ({ ...c, person: people.get(c.employeeId)!, reviewDate: isoDay(review.date), reviewOn: show.day(review.date), reviewBy: by(review.runById) }))
-    .filter((r) => matches(f.q, r.person.name, r.person.code, r.person.email, r.actionDone ? "Done" : "Pending", r.reviewOn, r.reviewBy))
-  // The list is newest first, so the first row of a person is their newest
-  const latest = rows.filter((r, i) => rows.findIndex((x) => x.employeeId === r.employeeId) === i)
-  const sum = (of: (r: (typeof rows)[number]) => number) => latest.reduce((n, r) => n + of(r), 0)
+    .map((c) => ({ ...c, person: people.get(c.employeeId)! }))
+    .filter((r) => matches(f.q, r.person.name, r.person.code, r.person.email, r.actionDone ? "Done" : "Pending"))
+  const sum = (of: (r: (typeof rows)[number]) => number) => rows.reduce((n, r) => n + of(r), 0)
   return {
     lists,
+    reviews: reviews.map((r) => ({ date: isoDay(r.date), label: show.day(r.date), on: r.id === chosen?.id })),
+    runBy: chosen ? by(chosen.runById) : null,
     rows: rows.slice(0, f.show),
     total: rows.length,
     figures: {
-      people: latest.length,
+      people: rows.length,
       issues: sum((r) => r.issuesFound),
-      average: latest.length ? Math.round(sum((r) => r.score) / latest.length) : null,
-      inactive: latest.filter((r) => longInactive(r.daysSinceLogin)).length,
+      average: rows.length ? Math.round(sum((r) => r.score) / rows.length) : null,
+      inactive: rows.filter((r) => longInactive(r.daysSinceLogin)).length,
     },
   }
 }

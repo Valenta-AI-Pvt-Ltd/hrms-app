@@ -9,10 +9,8 @@ import { cn } from "@/lib/utils"
 import { hms, useNow } from "@/components/attendance/attendance-time"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
-import { addTimeLogs, deleteTimeLog, startTimeLog, stopTimeLog } from "@/server/actions/time-logs"
+import { addTimeLog, deleteTimeLog, startTimeLog, stopTimeLog } from "@/server/actions/time-logs"
 import type { TimeLogData, TimeLogRow } from "@/server/time-logs"
-import { ProjectNoteLine } from "./project-note"
-import { ProjectPicker } from "./project-picker"
 import { DAY, PROJECT_TONES, byProject, hhmm, isoOf, utc } from "./shared"
 
 type Props = {
@@ -34,31 +32,26 @@ export function TimeLogs(p: Props) {
   const router = useRouter()
   const now = useNow(1000)
   const [view, setView] = useState(p.initialView)
-  const [chosen, setChosen] = useState<string[]>([])
+  const [project, setProject] = useState("")
   const [item, setItem] = useState("")
   const [billable, setBillable] = useState(true)
   const [manual, setManual] = useState(false)
-  const [manualHours, setManualHours] = useState<Record<string, string>>({})
+  const [manualHours, setManualHours] = useState("")
   const { pending, message, run } = useRun()
 
   const lengthOf = (l: TimeLogRow) => (l.minutes !== null ? l.minutes / 60 : now && l.startedAt ? Math.max(0, now.getTime() - Date.parse(l.startedAt)) / 3600000 : 0)
   const total = logs.reduce((a, l) => a + lengthOf(l), 0)
   const billableTotal = logs.filter((l) => l.billable).reduce((a, l) => a + lengthOf(l), 0)
 
-  const many = chosen.length > 1
-  const startTimer = () =>
-    run(() => startTimeLog(orgSlug, { project: chosen[0] ?? "", task: item, billable }, chosen.slice(1)), () => {
-      setChosen([])
-      if (day !== today) router.push(p.base, { scroll: false })
-    })
+  const work = { project, task: item, billable }
+  const startTimer = () => run(() => startTimeLog(orgSlug, work), () => day !== today && router.push(p.base, { scroll: false }))
   const stop = () => run(() => stopTimeLog(orgSlug))
   const resume = (l: TimeLogRow) => run(() => startTimeLog(orgSlug, { client: l.client, project: l.project, task: l.task, billable: l.billable }), () => day !== today && router.push(p.base, { scroll: false }))
   const addManual = () =>
-    run(() => addTimeLogs(orgSlug, day, chosen.map((x) => ({ project: x, hours: Number(manualHours[x] ?? "") })), { task: item, billable }), () => {
+    run(() => addTimeLog(orgSlug, day, Number(manualHours), work), () => {
       setManual(false)
-      setManualHours({})
+      setManualHours("")
       setItem("")
-      setChosen([])
     })
   const dayHref = (n: number) => {
     const d = isoOf(utc(day).getTime() + n * DAY)
@@ -108,17 +101,11 @@ export function TimeLogs(p: Props) {
           {/* Log form */}
           <section aria-label="Log time" className="@container rounded-xl border border-line bg-white p-4 sm:p-5">
             <div className="grid grid-cols-1 gap-3 @lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_9rem] @lg:items-end @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_10rem_auto]">
-              <div className="block">
-                <span id="log-projects" className="mb-1.5 block text-xs font-medium text-muted">Projects or jobs (pick one or more)</span>
-                <ProjectPicker
-                  choices={data.projects}
-                  waiting={data.waiting}
-                  chosen={chosen}
-                  onChange={setChosen}
-                  disabled={!!running}
-                  ask={{ orgSlug, canAdd: data.canAddProjects, approver: data.approver }}
-                />
-              </div>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-muted">Project or job</span>
+                <input list="ts-projects" value={project} onChange={(e) => setProject(e.target.value)} maxLength={80} placeholder="Choose or type a project" className={field} disabled={!!running} />
+                <datalist id="ts-projects">{data.projects.map((x) => <option key={x} value={x} />)}</datalist>
+              </label>
               <label className="block">
                 <span className="mb-1.5 block text-xs font-medium text-muted">What are you working on?</span>
                 <input value={item} onChange={(e) => setItem(e.target.value)} maxLength={120} placeholder="e.g. HRMS UI work" className={field} disabled={!!running} />
@@ -144,22 +131,18 @@ export function TimeLogs(p: Props) {
                   </div>
                 ) : manual ? (
                   <>
-                    {(chosen.length ? chosen : [""]).map((x, i) => (
-                      <input
-                        key={x || "none"}
-                        type="number"
-                        min={0.25}
-                        max={24}
-                        step={0.25}
-                        value={manualHours[x] ?? ""}
-                        onChange={(e) => setManualHours({ ...manualHours, [x]: e.target.value })}
-                        placeholder={many ? `Hours: ${x}` : "Hours"}
-                        aria-label={many ? `Hours on ${x}` : "Hours"}
-                        title={many ? x : undefined}
-                        autoFocus={i === 0}
-                        className={cn(field, many ? "w-32 text-center" : "w-24 text-center")}
-                      />
-                    ))}
+                    <input
+                      type="number"
+                      min={0.25}
+                      max={24}
+                      step={0.25}
+                      value={manualHours}
+                      onChange={(e) => setManualHours(e.target.value)}
+                      placeholder="Hours"
+                      aria-label="Hours"
+                      autoFocus
+                      className={cn(field, "w-24 text-center")}
+                    />
                     <button type="button" disabled={pending} onClick={addManual} className="h-10 rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark">Add</button>
                     <button type="button" onClick={() => setManual(false)} className="flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-page" aria-label="Cancel">
                       <X className="h-4 w-4" aria-hidden />
@@ -167,7 +150,7 @@ export function TimeLogs(p: Props) {
                   </>
                 ) : (
                   <>
-                    <button type="button" disabled={pending} onClick={startTimer} title={many ? "The time is split evenly between the projects when you stop it" : undefined} className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50">
+                    <button type="button" disabled={pending} onClick={startTimer} className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark">
                       <Play className="h-4 w-4 fill-current" aria-hidden /> Start timer
                     </button>
                     <button type="button" onClick={() => setManual(true)} className="inline-flex h-10 items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-ink hover:bg-page">
@@ -177,13 +160,7 @@ export function TimeLogs(p: Props) {
                 )}
               </div>
             </div>
-            {!running && (
-              <p className="mt-3 text-xs text-muted">
-                {many ? "With several projects, a timer's time is split evenly between them when you stop it; Add time lets you give the hours of each. " : ""}
-                Project not in the list? Ask for it at the bottom of the list{data.approver && !data.canAddProjects ? <>: <strong className="text-ink">{data.approver}</strong> approves it</> : ""}. See all in <Link href={p.base.replace("tab=logs", "tab=projects")} className="font-semibold text-brand hover:underline">Projects</Link>.
-              </p>
-            )}
-            {running && <p className="mt-3 text-sm text-muted">Timer running: <strong className="text-ink">{[running.project, ...running.sharedWith].join(" + ")}</strong>{running.task && `, ${running.task}`}{running.sharedWith.length > 0 && <span className="block text-xs">The time is split evenly between them when you stop it.</span>}</p>}
+            {running && <p className="mt-3 text-sm text-muted">Timer running: <strong className="text-ink">{running.project}</strong>{running.task && `, ${running.task}`}</p>}
             {message && <div className="mt-3"><RunMessage message={message} /></div>}
           </section>
 
@@ -219,7 +196,7 @@ export function TimeLogs(p: Props) {
                       const live = l.minutes === null
                       return (
                         <tr key={l.id} className={cn(live ? "bg-emerald-50/50" : "hover:bg-page/60")}>
-                          <td className="px-5 py-3 font-medium text-ink">{[l.project, ...l.sharedWith].join(" + ")}{l.client && <span className="block text-xs font-normal text-muted">{l.client}</span>}<ProjectNoteLine note={l.projectNote} /></td>
+                          <td className="px-5 py-3 font-medium text-ink">{l.project}{l.client && <span className="block text-xs font-normal text-muted">{l.client}</span>}</td>
                           <td className="px-3 py-3 text-ink">{l.task || <span className="text-gray-300">—</span>}</td>
                           <td className="px-3 py-3">
                             <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", l.billable ? "bg-emerald-50 text-emerald-700" : "bg-page text-muted")}>

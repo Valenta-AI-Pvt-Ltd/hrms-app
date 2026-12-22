@@ -1,7 +1,6 @@
 "use client"
 
 import { Fragment } from "react"
-import { Paperclip } from "lucide-react"
 import { useDecide } from "@/components/leave/decide"
 import { Avatar } from "@/components/ui/avatar"
 import type { RequestState } from "@/lib/request-state"
@@ -62,16 +61,6 @@ export function TeamRequests({ rows, state, kind, orgSlug }: { rows: RequestRow[
                       <td className={cn(td, "max-w-64")}>
                         <p className="text-ink">{r.type}</p>
                         {r.reason && <p className="break-words text-xs text-muted">{r.reason}</p>}
-                        {r.lines.map((x) => <p key={x} className="break-words text-xs text-muted">{x}</p>)}
-                        {r.certificate && ("href" in r.certificate ? (
-                          <a href={r.certificate.href} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-brand underline underline-offset-2 hover:text-brand-dark">
-                            <Paperclip className="h-3.5 w-3.5" aria-hidden /> {r.certificate.name}
-                          </a>
-                        ) : (
-                          <p className={cn("mt-1 text-xs font-semibold", r.certificate.required ? "text-amber-800" : "text-muted")}>
-                            {r.certificate.required ? "Certificate missing" : "No certificate"}{r.certificate.due && `, can be added until ${r.certificate.due}`}
-                          </p>
-                        ))}
                       </td>
                       <td className={td}>
                         <p className="whitespace-nowrap text-ink">{r.when}</p>

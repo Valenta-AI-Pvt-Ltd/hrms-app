@@ -1,7 +1,6 @@
 import { cn } from "@/lib/utils"
 import { duration } from "@/lib/time-log"
 import type { EntryRow } from "@/server/timesheets"
-import { ProjectNoteLine } from "./project-note"
 
 const th = "px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-muted"
 
@@ -30,7 +29,6 @@ export function EntriesTable({ rows, first, last }: { rows: EntryRow[]; first?: 
               <td className={cn("max-w-[14rem] px-3 py-3.5", !first && "pl-4 sm:pl-5")}>
                 <span className="block break-words font-semibold text-ink">{r.client || r.project}</span>
                 <span className="block break-words text-xs text-muted">{r.client ? r.project : "—"}</span>
-                <ProjectNoteLine note={r.projectNote} />
               </td>
               <td className="max-w-[20rem] break-words px-3 py-3.5 text-ink">{r.task || "—"}</td>
               <td className="px-3 py-3.5">
