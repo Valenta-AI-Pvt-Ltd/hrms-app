@@ -376,6 +376,7 @@ model EmployeeProfile {
   emergencyContactName   String?
   emergencyContactPhone  String?
   fathersName            String?
+  bloodGroup             String?
   weddingDay             DateTime?
   passportNumber         String?
   passportExpiry         DateTime?
@@ -2010,4 +2011,175 @@ model TravelExpense {
   @@index([employeeId])
   @@index([requestId])
   @@map("travel_expenses")
+}
+
+// ---------------- Onboarding: joiners (pre-onboarding candidates) ----------------
+// Everyone who accepted an offer, from the first email to their first day. HR adds the basics and
+// job details; the joiner fills everything else from a private link; HR verifies the documents and
+// converts them to an employee. Named "Joiner" because a recruitment "Candidate" already exists.
+// Kept self-contained: the manager and location are snapshots, and the employee made on conversion
+// is linked by id, so the big Employee model is untouched.
+
+enum OnboardingStage {
+  INVITE_NOT_SENT // HR added them, no link sent yet
+  INVITED // link sent, not opened / not started
+  FILLING_IN // joiner is filling the form
+  SUBMITTED // joiner submitted, waiting for HR review
+  CHANGES_REQUESTED // HR asked for changes
+  READY // all required documents verified, ready to convert
+  CONVERTED // became an employee
+}
+
+enum DocStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+model Joiner {
+  id            String          @id @default(cuid())
+  orgId         String
+  firstName     String
+  lastName      String
+  personalEmail String // the pre-onboarding link and first sign-in go here
+  mobile        String?
+  // Job details (HR only, hidden from the joiner)
+  designation          String?
+  joiningDate          DateTime? @db.Date
+  location             String?
+  reportingManagerId   String? // an employee id, snapshot
+  reportingManagerName String?
+  level                String?
+  employeeType         String?
+  serviceLine          String?
+  serviceRegion        String?
+  wfhCategory          String?
+  officialEmail        String? // blank until IT adds it after conversion
+  // About you (joiner)
+  dateOfBirth     DateTime? @db.Date
+  fatherName      String?
+  gender          String?
+  bloodGroup      String?
+  maritalStatus   String?
+  weddingDate     DateTime? @db.Date
+  emergencyName   String?
+  emergencyNumber String?
+  aboutMe         String?
+  // Address (joiner)
+  curStreet   String?
+  curArea     String?
+  curCity     String?
+  curState    String?
+  curPin      String?
+  curCountry  String?
+  permSame    Boolean @default(false)
+  permStreet  String?
+  permCity    String?
+  permState   String?
+  permPin     String?
+  permCountry String?
+  skills       String[] @default([])
+  isFresher    Boolean  @default(false)
+  noDependents Boolean  @default(false)
+  passportNumber String?
+  passportExpiry DateTime? @db.Date
+  declaredAt   DateTime?
+  sectionsDone String[] @default([]) // the step keys the joiner has completed
+  stage        OnboardingStage @default(INVITE_NOT_SENT)
+  changesNote  String?
+  linkSentAt   DateTime?
+  submittedAt  DateTime?
+  token        String?   @unique
+  tokenExpiry  DateTime?
+  otpHash      String?
+  otpExpiry    DateTime?
+  otpAttempts  Int       @default(0) // wrong codes since the last one was sent; the code is dropped after too many
+  convertedEmployeeId String?
+  convertedAt         DateTime?
+  scheduledConvertAt  DateTime?
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  documents  JoinerDocument[]
+  education  JoinerEducation[]
+  experience JoinerExperience[]
+  dependents JoinerDependent[]
+
+  @@index([orgId, stage])
+  @@index([orgId, joiningDate])
+  @@map("joiners")
+}
+
+model JoinerDocument {
+  id            String    @id @default(cuid())
+  orgId         String
+  joinerId      String
+  slot          String // resume, offer, relieving, aadhaar, pan, photo, passport, payslip_1..3, degree_<eduId>
+  name          String
+  fileUrl       String // see lib/storage
+  contentType   String?
+  fileSize      Int?
+  status        DocStatus @default(PENDING)
+  rejectionNote String?
+  uploadedAt    DateTime  @default(now())
+  joiner        Joiner    @relation(fields: [joinerId], references: [id], onDelete: Cascade)
+
+  @@unique([joinerId, slot])
+  @@index([orgId, joinerId])
+  @@map("joiner_documents")
+}
+
+model JoinerEducation {
+  id         String @id @default(cuid())
+  joinerId   String
+  school     String?
+  degree     String?
+  field      String?
+  completion String?
+  interests  String?
+  notes      String?
+  order      Int    @default(0)
+  joiner     Joiner @relation(fields: [joinerId], references: [id], onDelete: Cascade)
+
+  @@index([joinerId])
+  @@map("joiner_education")
+}
+
+model JoinerExperience {
+  id          String @id @default(cuid())
+  joinerId    String
+  company     String?
+  jobTitle    String?
+  current     String?
+  fromDate    String?
+  toDate      String?
+  description String?
+  order       Int    @default(0)
+  joiner      Joiner @relation(fields: [joinerId], references: [id], onDelete: Cascade)
+
+  @@index([joinerId])
+  @@map("joiner_experience")
+}
+
+model JoinerDependent {
+  id           String @id @default(cuid())
+  joinerId     String
+  name         String?
+  relationship String?
+  dateOfBirth  String?
+  order        Int    @default(0)
+  joiner       Joiner @relation(fields: [joinerId], references: [id], onDelete: Cascade)
+
+  @@index([joinerId])
+  @@map("joiner_dependents")
+}
+
+model OnboardingAccess {
+  orgId     String   @id
+  policy    Json
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+
+  @@map("onboarding_access")
 }

@@ -1,0 +1,358 @@
+"use client"
+
+import { useMemo, useState } from "react"
+import { Check, CheckCircle2, ChevronLeft, ChevronRight, Loader2, Plus, Trash2, Upload, X } from "lucide-react"
+import { fieldCls, mainBtn, plainBtn } from "@/components/it-assets/panel"
+import { RunMessage } from "@/components/ui/run-message"
+import { useRun } from "@/components/use-run"
+import { STEPS, type StepKey } from "@/lib/joiners"
+import type { FormView } from "@/server/joiner-form"
+import {
+  saveDependentsAction, saveEducationAction, saveExperienceAction, saveSkillsAction, saveStepAction, submitFormAction,
+} from "@/server/actions/joiner-form"
+import { cn } from "@/lib/utils"
+
+type Fields = FormView["fields"]
+type Edu = FormView["education"][number]
+type Exp = FormView["experience"][number]
+type Dep = FormView["dependents"][number]
+type Doc = FormView["docs"][number]
+
+export function Wizard({ data }: { data: FormView }) {
+  const { pending, message, run } = useRun()
+  const [step, setStep] = useState<number>(() => Math.max(0, data.sectionsDone.length < 9 ? firstUndone(data) : 8))
+  const [fields, setFields] = useState<Fields>(data.fields)
+  const [skills, setSkills] = useState<string[]>(data.skills)
+  const [edu, setEdu] = useState<Edu[]>(data.education.length ? data.education : [blankEdu()])
+  const [exp, setExp] = useState<Exp[]>(data.experience.length ? data.experience : [blankExp()])
+  const [deps, setDeps] = useState<Dep[]>(data.dependents.length ? data.dependents : [blankDep()])
+  const [isFresher, setFresher] = useState(data.isFresher)
+  const [noDependents, setNoDep] = useState(data.noDependents)
+  const [permSame, setPermSame] = useState(data.permSame)
+  const [docs, setDocs] = useState<Record<string, Doc>>(() => Object.fromEntries(data.docs.map((d) => [d.slot, d])))
+  const [saved, setSaved] = useState(false)
+  const [done, setDone] = useState(!!data.submittedAt && data.stage !== "CHANGES_REQUESTED")
+
+  const key = STEPS[step].key
+  const set = (k: keyof Fields) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setFields((p) => ({ ...p, [k]: e.target.value }))
+
+  const completed = useMemo(() => completedSet({ fields, edu, exp, deps, isFresher, noDependents, docs }), [fields, edu, exp, deps, isFresher, noDependents, docs])
+
+  async function persist(k: StepKey): Promise<{ ok: boolean; message?: string }> {
+    setSaved(false)
+    const results: { ok: boolean; message?: string }[] = []
+    if (k === "about") results.push(await saveStepAction("about", fields))
+    else if (k === "address") results.push(await saveStepAction("address", { ...fields, permSame }))
+    else if (k === "id") results.push(await saveStepAction("id", fields))
+    else if (k === "education") results.push(await saveEducationAction(edu))
+    else if (k === "experience") { results.push(await saveStepAction("experience", { isFresher }), await saveSkillsAction(skills)); if (!isFresher) results.push(await saveExperienceAction(exp)) }
+    else if (k === "dependents") { results.push(await saveStepAction("dependents", { noDependents })); if (!noDependents) results.push(await saveDependentsAction(deps)) }
+    const failed = results.find((r) => !r.ok)
+    if (failed) return failed // don't move on and don't say "Saved" when a save failed
+    setSaved(true)
+    return { ok: true }
+  }
+
+  const go = (to: number) => run(() => persist(key), () => setStep(to))
+
+  if (done) return <Submitted name={data.firstName} />
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[15rem_1fr]">
+      {/* Stepper */}
+      <aside className="lg:sticky lg:top-6 lg:self-start">
+        <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">{completed.size} of 9 sections done</p>
+        <ol className="space-y-1">
+          {STEPS.map((s, i) => (
+            <li key={s.key}>
+              <button type="button" onClick={() => go(i)} aria-current={i === step ? "step" : undefined} className={cn("flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm", i === step ? "bg-ink text-white" : "text-muted hover:bg-white hover:text-ink")}>
+                <span className={cn("flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full text-[11px]", completed.has(s.key) ? "bg-emerald-500 text-white" : i === step ? "bg-white/20 text-white" : "bg-gray-200 text-gray-500")}>{completed.has(s.key) ? <Check className="h-3 w-3" aria-hidden /> : i + 1}</span>
+                <span className="truncate">{s.label}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </aside>
+
+      {/* Step body */}
+      <section className="rounded-2xl border border-line bg-white p-6">
+        <div className="mb-5 flex items-center justify-between gap-3">
+          <h1 className="text-lg font-semibold text-ink">{STEPS[step].label}</h1>
+          <span className={cn("inline-flex items-center gap-1 text-xs", saved ? "text-emerald-700" : "text-muted")}>{pending ? <><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Saving…</> : saved ? <><Check className="h-3.5 w-3.5" aria-hidden /> Saved automatically</> : "Saved automatically"}</span>
+        </div>
+
+        {data.changesNote && data.stage === "CHANGES_REQUESTED" && <p className="mb-5 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"><strong>HR asked for changes:</strong> {data.changesNote}</p>}
+
+        {key === "about" && <About fields={fields} set={set} />}
+        {key === "address" && <Address fields={fields} set={set} permSame={permSame} setPermSame={setPermSame} />}
+        {key === "joining" && <Docs docs={docs} setDocs={setDocs} category="Joining documents" slots={data.docs} />}
+        {key === "education" && <Education rows={edu} setRows={setEdu} docs={docs} setDocs={setDocs} slots={data.docs} />}
+        {key === "experience" && <Experience rows={exp} setRows={setExp} skills={skills} setSkills={setSkills} isFresher={isFresher} setFresher={setFresher} />}
+        {key === "id" && <IdDocs fields={fields} set={set} docs={docs} setDocs={setDocs} slots={data.docs} />}
+        {key === "payslips" && <Payslips isFresher={isFresher} docs={docs} setDocs={setDocs} slots={data.docs} />}
+        {key === "dependents" && <Dependents rows={deps} setRows={setDeps} noDependents={noDependents} setNoDep={setNoDep} />}
+        {key === "review" && <Review completed={completed} onSubmit={() => run(() => submitFormAction(), () => setDone(true))} pending={pending} />}
+
+        <div className="mt-6"><RunMessage message={message} onlyErrors /></div>
+
+        {key !== "review" && (
+          <div className="mt-6 flex justify-between border-t border-line pt-5">
+            <button type="button" disabled={pending || step === 0} onClick={() => go(step - 1)} className={plainBtn}><ChevronLeft className="h-4 w-4" aria-hidden /> Back</button>
+            <button type="button" disabled={pending} onClick={() => go(step + 1)} className={mainBtn}>Save & continue <ChevronRight className="h-4 w-4" aria-hidden /></button>
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
+/* ---------------- Steps ---------------- */
+
+const GENDERS = ["Male", "Female", "Other", "Prefer not to say"]
+const BLOOD = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+const MARITAL = ["Single", "Married", "Divorced", "Widowed"]
+
+function L({ label, children }: { label: string; children: React.ReactNode }) {
+  return <label className="block text-[13px] font-semibold text-ink">{label}{children}</label>
+}
+function Sel({ value, onChange, options }: { value: string | null; onChange: (e: React.ChangeEvent<HTMLSelectElement>) => void; options: string[] }) {
+  return <select value={value ?? ""} onChange={onChange} className={fieldCls}><option value="">Choose…</option>{options.map((o) => <option key={o} value={o}>{o}</option>)}</select>
+}
+
+function About({ fields, set }: { fields: Fields; set: (k: keyof Fields) => React.ChangeEventHandler<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement> }) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <L label="Date of birth"><input type="date" value={fields.dateOfBirth ?? ""} onChange={set("dateOfBirth")} className={fieldCls} /></L>
+      <L label="Father's name"><input value={fields.fatherName ?? ""} onChange={set("fatherName")} className={fieldCls} /></L>
+      <L label="Gender"><Sel value={fields.gender} onChange={set("gender")} options={GENDERS} /></L>
+      <L label="Blood group"><Sel value={fields.bloodGroup} onChange={set("bloodGroup")} options={BLOOD} /></L>
+      <L label="Marital status"><Sel value={fields.maritalStatus} onChange={set("maritalStatus")} options={MARITAL} /></L>
+      <L label="Wedding date (if married)"><input type="date" value={fields.weddingDate ?? ""} onChange={set("weddingDate")} className={fieldCls} /></L>
+      <L label="Mobile"><input value={fields.mobile ?? ""} onChange={set("mobile")} className={fieldCls} /></L>
+      <L label="Emergency contact name"><input value={fields.emergencyName ?? ""} onChange={set("emergencyName")} className={fieldCls} /></L>
+      <L label="Emergency contact number"><input value={fields.emergencyNumber ?? ""} onChange={set("emergencyNumber")} className={fieldCls} /></L>
+      <label className="block text-[13px] font-semibold text-ink sm:col-span-2">About you (optional)<textarea value={fields.aboutMe ?? ""} onChange={set("aboutMe")} rows={3} className={cn(fieldCls, "h-auto py-2")} /></label>
+    </div>
+  )
+}
+
+function Address({ fields, set, permSame, setPermSame }: { fields: Fields; set: (k: keyof Fields) => React.ChangeEventHandler<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>; permSame: boolean; setPermSame: (v: boolean) => void }) {
+  return (
+    <div className="space-y-5">
+      <fieldset className="grid gap-4 sm:grid-cols-2">
+        <legend className="mb-1 text-sm font-semibold text-ink">Current address</legend>
+        <label className="block text-[13px] font-semibold text-ink sm:col-span-2">Street<input value={fields.curStreet ?? ""} onChange={set("curStreet")} className={fieldCls} /></label>
+        <L label="Area"><input value={fields.curArea ?? ""} onChange={set("curArea")} className={fieldCls} /></L>
+        <L label="City"><input value={fields.curCity ?? ""} onChange={set("curCity")} className={fieldCls} /></L>
+        <L label="State"><input value={fields.curState ?? ""} onChange={set("curState")} className={fieldCls} /></L>
+        <L label="PIN"><input value={fields.curPin ?? ""} onChange={set("curPin")} className={fieldCls} /></L>
+        <L label="Country"><input value={fields.curCountry ?? ""} onChange={set("curCountry")} className={fieldCls} /></L>
+      </fieldset>
+      <label className="flex items-center gap-2 text-sm font-semibold text-ink"><input type="checkbox" checked={permSame} onChange={(e) => setPermSame(e.target.checked)} className="h-4 w-4 rounded border-gray-300" /> Permanent address is the same as current</label>
+      {!permSame && (
+        <fieldset className="grid gap-4 sm:grid-cols-2">
+          <legend className="mb-1 text-sm font-semibold text-ink">Permanent address</legend>
+          <label className="block text-[13px] font-semibold text-ink sm:col-span-2">Street<input value={fields.permStreet ?? ""} onChange={set("permStreet")} className={fieldCls} /></label>
+          <L label="City"><input value={fields.permCity ?? ""} onChange={set("permCity")} className={fieldCls} /></L>
+          <L label="State"><input value={fields.permState ?? ""} onChange={set("permState")} className={fieldCls} /></L>
+          <L label="PIN"><input value={fields.permPin ?? ""} onChange={set("permPin")} className={fieldCls} /></L>
+          <L label="Country"><input value={fields.permCountry ?? ""} onChange={set("permCountry")} className={fieldCls} /></L>
+        </fieldset>
+      )}
+    </div>
+  )
+}
+
+function Education({ rows, setRows, docs, setDocs, slots }: { rows: Edu[]; setRows: (r: Edu[]) => void; docs: Record<string, Doc>; setDocs: React.Dispatch<React.SetStateAction<Record<string, Doc>>>; slots: Doc[] }) {
+  const upd = (i: number, k: keyof Edu, v: string) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
+  return (
+    <div className="space-y-4">
+      {rows.map((r, i) => (
+        <div key={i} className="grid gap-3 rounded-xl border border-line p-4 sm:grid-cols-2">
+          <label className="block text-[13px] font-semibold text-ink sm:col-span-2">School / University<input value={r.school ?? ""} onChange={(e) => upd(i, "school", e.target.value)} className={fieldCls} /></label>
+          <L label="Degree"><input value={r.degree ?? ""} onChange={(e) => upd(i, "degree", e.target.value)} className={fieldCls} /></L>
+          <L label="Field of study"><input value={r.field ?? ""} onChange={(e) => upd(i, "field", e.target.value)} className={fieldCls} /></L>
+          <L label="Year completed"><input value={r.completion ?? ""} onChange={(e) => upd(i, "completion", e.target.value)} className={fieldCls} /></L>
+          <L label="Interests (optional)"><input value={r.interests ?? ""} onChange={(e) => upd(i, "interests", e.target.value)} className={fieldCls} /></L>
+          {rows.length > 1 && <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))} className="justify-self-start text-sm font-semibold text-red-600 hover:underline"><Trash2 className="mr-1 inline h-4 w-4" aria-hidden />Remove</button>}
+        </div>
+      ))}
+      <button type="button" onClick={() => setRows([...rows, blankEdu()])} className={plainBtn}><Plus className="h-4 w-4" aria-hidden /> Add another</button>
+      <Docs docs={docs} setDocs={setDocs} category="Education" slots={slots} />
+    </div>
+  )
+}
+
+function Experience({ rows, setRows, skills, setSkills, isFresher, setFresher }: { rows: Exp[]; setRows: (r: Exp[]) => void; skills: string[]; setSkills: (s: string[]) => void; isFresher: boolean; setFresher: (v: boolean) => void }) {
+  const upd = (i: number, k: keyof Exp, v: string | boolean) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
+  const [skillInput, setSkillInput] = useState("")
+  const addSkill = () => { const s = skillInput.trim(); if (s && !skills.includes(s)) setSkills([...skills, s]); setSkillInput("") }
+  return (
+    <div className="space-y-5">
+      <label className="flex items-center gap-2 text-sm font-semibold text-ink"><input type="checkbox" checked={isFresher} onChange={(e) => setFresher(e.target.checked)} className="h-4 w-4 rounded border-gray-300" /> I&apos;m a fresher (no past jobs)</label>
+      {!isFresher && rows.map((r, i) => (
+        <div key={i} className="grid gap-3 rounded-xl border border-line p-4 sm:grid-cols-2">
+          <L label="Company"><input value={r.company ?? ""} onChange={(e) => upd(i, "company", e.target.value)} className={fieldCls} /></L>
+          <L label="Job title"><input value={r.jobTitle ?? ""} onChange={(e) => upd(i, "jobTitle", e.target.value)} className={fieldCls} /></L>
+          <L label="From"><input type="month" value={r.fromDate ?? ""} onChange={(e) => upd(i, "fromDate", e.target.value)} className={fieldCls} /></L>
+          <L label="To"><input type="month" value={r.toDate ?? ""} disabled={r.current} onChange={(e) => upd(i, "toDate", e.target.value)} className={cn(fieldCls, r.current && "opacity-50")} /></L>
+          <label className="flex items-center gap-2 text-sm text-ink"><input type="checkbox" checked={r.current} onChange={(e) => upd(i, "current", e.target.checked)} className="h-4 w-4 rounded border-gray-300" /> I work here now</label>
+          {rows.length > 1 && <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))} className="justify-self-end text-sm font-semibold text-red-600 hover:underline"><Trash2 className="mr-1 inline h-4 w-4" aria-hidden />Remove</button>}
+        </div>
+      ))}
+      {!isFresher && <button type="button" onClick={() => setRows([...rows, blankExp()])} className={plainBtn}><Plus className="h-4 w-4" aria-hidden /> Add another</button>}
+      <div>
+        <p className="mb-2 text-[13px] font-semibold text-ink">Skills</p>
+        <div className="mb-2 flex flex-wrap gap-2">
+          {skills.map((s) => <span key={s} className="inline-flex items-center gap-1 rounded-full bg-brand-tint px-2.5 py-1 text-xs font-semibold text-brand-dark">{s}<button type="button" onClick={() => setSkills(skills.filter((x) => x !== s))} aria-label={`Remove ${s}`}><X className="h-3 w-3" aria-hidden /></button></span>)}
+        </div>
+        <div className="flex gap-2">
+          <input value={skillInput} onChange={(e) => setSkillInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addSkill() } }} placeholder="Type a skill and press Enter" className={cn(fieldCls, "max-w-xs")} />
+          <button type="button" onClick={addSkill} className={plainBtn}>Add</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function IdDocs({ fields, set, docs, setDocs, slots }: { fields: Fields; set: (k: keyof Fields) => React.ChangeEventHandler<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>; docs: Record<string, Doc>; setDocs: React.Dispatch<React.SetStateAction<Record<string, Doc>>>; slots: Doc[] }) {
+  return (
+    <div className="space-y-5">
+      <Docs docs={docs} setDocs={setDocs} category="ID documents" slots={slots} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <L label="Passport number (if any)"><input value={fields.passportNumber ?? ""} onChange={set("passportNumber")} className={fieldCls} /></L>
+        <L label="Passport expiry"><input type="date" value={fields.passportExpiry ?? ""} onChange={set("passportExpiry")} className={fieldCls} /></L>
+      </div>
+    </div>
+  )
+}
+
+function Payslips({ isFresher, docs, setDocs, slots }: { isFresher: boolean; docs: Record<string, Doc>; setDocs: React.Dispatch<React.SetStateAction<Record<string, Doc>>>; slots: Doc[] }) {
+  if (isFresher) return <p className="rounded-lg bg-page px-4 py-3 text-sm text-muted">You told us you&apos;re a fresher, so payslips aren&apos;t needed. Continue to the next step.</p>
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted">Upload your last three payslips. Only the HR manager can see these.</p>
+      <Docs docs={docs} setDocs={setDocs} category="Last 3 payslips" slots={slots} />
+    </div>
+  )
+}
+
+function Dependents({ rows, setRows, noDependents, setNoDep }: { rows: Dep[]; setRows: (r: Dep[]) => void; noDependents: boolean; setNoDep: (v: boolean) => void }) {
+  const upd = (i: number, k: keyof Dep, v: string) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
+  return (
+    <div className="space-y-4">
+      <label className="flex items-center gap-2 text-sm font-semibold text-ink"><input type="checkbox" checked={noDependents} onChange={(e) => setNoDep(e.target.checked)} className="h-4 w-4 rounded border-gray-300" /> I have no dependents</label>
+      {!noDependents && rows.map((r, i) => (
+        <div key={i} className="grid gap-3 rounded-xl border border-line p-4 sm:grid-cols-3">
+          <L label="Name"><input value={r.name ?? ""} onChange={(e) => upd(i, "name", e.target.value)} className={fieldCls} /></L>
+          <L label="Relationship"><input value={r.relationship ?? ""} onChange={(e) => upd(i, "relationship", e.target.value)} className={fieldCls} /></L>
+          <L label="Date of birth"><input type="date" value={r.dateOfBirth ?? ""} onChange={(e) => upd(i, "dateOfBirth", e.target.value)} className={fieldCls} /></L>
+          {rows.length > 1 && <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))} className="justify-self-start text-sm font-semibold text-red-600 hover:underline sm:col-span-3"><Trash2 className="mr-1 inline h-4 w-4" aria-hidden />Remove</button>}
+        </div>
+      ))}
+      {!noDependents && <button type="button" onClick={() => setRows([...rows, blankDep()])} className={plainBtn}><Plus className="h-4 w-4" aria-hidden /> Add another</button>}
+    </div>
+  )
+}
+
+function Review({ completed, onSubmit, pending }: { completed: Set<string>; onSubmit: () => void; pending: boolean }) {
+  const [agree, setAgree] = useState(false)
+  const missing = STEPS.filter((s) => s.key !== "review" && !completed.has(s.key))
+  return (
+    <div className="space-y-5">
+      <p className="text-sm text-muted">Check that every section is done, then submit. HR will review your details and documents.</p>
+      <ul className="space-y-2">
+        {STEPS.filter((s) => s.key !== "review").map((s) => (
+          <li key={s.key} className="flex items-center gap-2 text-sm"><span className={cn("flex h-5 w-5 items-center justify-center rounded-full", completed.has(s.key) ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700")}>{completed.has(s.key) ? <Check className="h-3.5 w-3.5" aria-hidden /> : <X className="h-3 w-3" aria-hidden />}</span><span className={completed.has(s.key) ? "text-ink" : "text-amber-800"}>{s.label}</span></li>
+        ))}
+      </ul>
+      {missing.length > 0 && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Finish these first: {missing.map((s) => s.label).join(", ")}.</p>}
+      <label className="flex items-start gap-2 text-sm text-ink"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-0.5 h-4 w-4 rounded border-gray-300" /> I confirm the information and documents I have given are true and correct.</label>
+      <button type="button" disabled={pending || !agree || missing.length > 0} onClick={onSubmit} className={mainBtn}>{pending ? "Submitting…" : "Submit to HR"}</button>
+    </div>
+  )
+}
+
+function Submitted({ name }: { name: string }) {
+  return (
+    <div className="mx-auto max-w-md rounded-2xl border border-line bg-white p-8 text-center">
+      <CheckCircle2 className="mx-auto mb-3 h-12 w-12 text-emerald-500" aria-hidden />
+      <h1 className="text-lg font-semibold text-ink">Thank you, {name}!</h1>
+      <p className="mt-2 text-sm text-muted">Your pre-onboarding is submitted. HR will review it and get in touch. You can close this page.</p>
+    </div>
+  )
+}
+
+/* ---------------- Documents uploader ---------------- */
+
+function Docs({ docs, setDocs, category, slots }: { docs: Record<string, Doc>; setDocs: React.Dispatch<React.SetStateAction<Record<string, Doc>>>; category: string; slots: Doc[] }) {
+  const here = slots.filter((d) => d.category === category)
+  return (
+    <ul className="space-y-2.5">
+      {here.map((d) => <UploadRow key={d.slot} doc={docs[d.slot] ?? d} setDocs={setDocs} />)}
+    </ul>
+  )
+}
+
+function UploadRow({ doc, setDocs }: { doc: Doc; setDocs: React.Dispatch<React.SetStateAction<Record<string, Doc>>> }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  async function upload(file: File) {
+    setErr(null); setBusy(true)
+    try {
+      const body = new FormData()
+      body.set("slot", doc.slot); body.set("file", file)
+      const res = await fetch("/api/onboard/upload", { method: "POST", body })
+      const json = await res.json().catch(() => ({ ok: false }))
+      if (!res.ok || !json.ok) setErr(json.message ?? "Upload failed")
+      else setDocs((p) => ({ ...p, [doc.slot]: { ...doc, uploaded: true, name: file.name, status: "PENDING", rejectionNote: null } }))
+    } catch {
+      setErr("Upload failed")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <li className="flex items-center justify-between gap-3 rounded-xl border border-line px-3 py-2.5">
+      <div className="min-w-0">
+        <span className="block text-sm font-semibold text-ink">{doc.label}{doc.optional && <span className="ml-2 text-xs font-normal text-muted">Optional</span>}</span>
+        <span className="block truncate text-xs text-muted">
+          {doc.status === "VERIFIED" ? <span className="text-emerald-700">Verified</span> : doc.status === "REJECTED" ? <span className="text-red-600">Rejected{doc.rejectionNote ? `: ${doc.rejectionNote}` : ""} — please re-upload</span> : doc.uploaded ? (doc.name ?? "Uploaded") : "Not uploaded"}
+          {err && <span className="text-red-600"> · {err}</span>}
+        </span>
+      </div>
+      <label className={cn("inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-gray-300 px-3 text-xs font-semibold text-ink hover:bg-page", busy && "opacity-60")}>
+        {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : doc.uploaded ? <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden /> : <Upload className="h-3.5 w-3.5" aria-hidden />}
+        {doc.uploaded ? "Replace" : "Upload"}
+        <input type="file" className="sr-only" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = "" }} />
+      </label>
+    </li>
+  )
+}
+
+/* ---------------- helpers ---------------- */
+
+const blankEdu = (): Edu => ({ id: "", school: "", degree: "", field: "", completion: "", interests: "", notes: "" })
+const blankExp = (): Exp => ({ id: "", company: "", jobTitle: "", current: false, fromDate: "", toDate: "", description: "" })
+const blankDep = (): Dep => ({ id: "", name: "", relationship: "", dateOfBirth: "" })
+
+function firstUndone(data: FormView): number {
+  const i = STEPS.findIndex((s) => s.key !== "review" && !data.sectionsDone.includes(s.key))
+  return i < 0 ? 0 : i
+}
+
+function completedSet(s: { fields: Fields; edu: Edu[]; exp: Exp[]; deps: Dep[]; isFresher: boolean; noDependents: boolean; docs: Record<string, Doc> }): Set<string> {
+  const up = (slot: string) => !!s.docs[slot]?.uploaded
+  const done = new Set<string>()
+  if (s.fields.dateOfBirth && s.fields.emergencyNumber) done.add("about")
+  if (s.fields.curStreet && s.fields.curCity) done.add("address")
+  if (up("resume") && up("offer") && (s.isFresher || up("relieving"))) done.add("joining")
+  if (s.edu.some((e) => e.school?.trim()) && up("degree")) done.add("education")
+  if (s.isFresher || s.exp.some((e) => e.company?.trim())) done.add("experience")
+  if (up("aadhaar") && up("pan") && up("photo")) done.add("id")
+  if (s.isFresher || (up("payslip_1") && up("payslip_2") && up("payslip_3"))) done.add("payslips")
+  if (s.noDependents || s.deps.some((d) => d.name?.trim())) done.add("dependents")
+  return done
+}
