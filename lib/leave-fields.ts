@@ -2,7 +2,7 @@
 // server, so both say the same thing. No database access here.
 import { isWorkingDay, workingDays, type DayContext } from "@/lib/calendar"
 
-export type LeaveKind = "sick" | "casual" | "annual" | "maternity" | "paternity" | "bereavement" | "marriage" | "compoff" | "unpaid" | "other"
+export type LeaveKind = "sick" | "casual" | "earned" | "maternity" | "paternity" | "bereavement" | "marriage" | "compoff" | "unpaid" | "other"
 
 /** The kind is read from the type's name and code, so HR does not have to set anything up. */
 export function leaveKind(t: { name: string; code: string; madeByApp?: boolean }): LeaveKind {
@@ -17,8 +17,7 @@ export function leaveKind(t: { name: string; code: string; madeByApp?: boolean }
   if (has(/unpaid|without pay|\blwp\b|\blop\b/)) return "unpaid"
   if (has(/sick|medical|\bsl\b/)) return "sick"
   if (has(/casual|\bcl\b/)) return "casual"
-  // "Earned Leave" (EL) that older companies still have keeps the Annual form, so its phone field is not lost
-  if (has(/earned|annual|privilege|vacation|\bel\b|\bpl\b|\bal\b/)) return "annual"
+  if (has(/earned|annual|privilege|vacation|\bel\b|\bpl\b|\bal\b/)) return "earned"
   return "other"
 }
 
@@ -51,9 +50,9 @@ export const LEAVE_FORMS: Record<LeaveKind, LeaveForm> = {
     reason: "required", reasonHint: "What it is for, in a few words", fields: [handover], halfDays: true, certificate: "none",
     goodToKnow: "Casual leave is for short personal needs. Ask for it before the day when you can.",
   },
-  annual: {
+  earned: {
     reason: "optional", reasonHint: "A short note for your manager", fields: [handover, contact], halfDays: true, certificate: "none",
-    goodToKnow: "Plan annual leave early, so your work can be covered. Say who covers it, so your manager knows.",
+    goodToKnow: "Plan earned leave early, so your work can be covered. Say who covers it, so your manager knows.",
   },
   maternity: {
     reason: "optional", reasonHint: "Anything your manager should know", halfDays: false, certificate: "required",
@@ -142,23 +141,14 @@ export function readDetails(kind: LeaveKind, sent: Record<string, unknown>, peop
   return { details }
 }
 
-// Labels used when a stored detail is not in the type's current form, so a request keeps showing
-// what it was saved with even after the leave type was renamed or re-coded (for example an old
-// "Earned Leave" request that now reads as a plain type).
-const DETAIL_LABEL: Record<DetailKey, string> = { handover: "Covers the work", contact: "Phone while you are away", relation: "Relation to you", eventDate: "Date" }
-const DETAIL_ORDER: DetailKey[] = ["eventDate", "relation", "handover", "contact"]
-
 /** The extra fields as lines for the person who approves, for example "Covers the work: Ravi Kumar". */
 export function detailLines(kind: LeaveKind, d: Details | null | undefined): string[] {
   if (!d) return []
-  // Prefer the labels of the current form, but print every stored detail so nothing saved is hidden.
-  const formLabel = new Map(LEAVE_FORMS[kind].fields.map((f) => [f.key, f.key === "handover" ? "Covers the work" : f.label] as const))
   const out: string[] = []
-  for (const key of DETAIL_ORDER) {
-    const v = d[key]
+  for (const f of LEAVE_FORMS[kind].fields) {
+    const v = d[f.key]
     if (!v) continue
-    const label = formLabel.get(key) ?? DETAIL_LABEL[key]
-    out.push(`${label}: ${key === "eventDate" ? new Date(`${v}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : v}`)
+    out.push(`${f.key === "handover" ? "Covers the work" : f.label}: ${f.type === "date" ? new Date(`${v}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : v}`)
   }
   return out
 }

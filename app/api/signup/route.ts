@@ -103,8 +103,9 @@ export async function POST(req: Request) {
 
           await tx.leaveType.createMany({
             data: [
-              { orgId: organization.id, name: "Annual Leave", code: "AL", daysAllowed: 18, carryForward: true, isPaid: true },
+              { orgId: organization.id, name: "Casual Leave", code: "CL", daysAllowed: 12, isPaid: true },
               { orgId: organization.id, name: "Sick Leave", code: "SL", daysAllowed: 12, isPaid: true },
+              { orgId: organization.id, name: "Earned Leave", code: "EL", daysAllowed: 18, carryForward: true, isPaid: true },
             ],
           })
 

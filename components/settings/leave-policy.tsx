@@ -101,11 +101,11 @@ function TypeForm({
       <div className="grid grid-cols-1 gap-4 px-5 py-5 sm:grid-cols-2 sm:px-6">
         <label className="text-xs font-medium text-muted">
           Name <span className="text-red-500">*</span>
-          <input required maxLength={60} value={f.name} onChange={(e) => set("name", e.target.value)} className={input} placeholder="Annual Leave" />
+          <input required maxLength={60} value={f.name} onChange={(e) => set("name", e.target.value)} className={input} placeholder="Casual Leave" />
         </label>
         <label className="text-xs font-medium text-muted">
           Code (short, unique) <span className="text-red-500">*</span>
-          <input required maxLength={10} value={f.code} onChange={(e) => set("code", e.target.value.toUpperCase())} className={input} placeholder="AL" />
+          <input required maxLength={10} value={f.code} onChange={(e) => set("code", e.target.value.toUpperCase())} className={input} placeholder="CL" />
         </label>
         <label className="text-xs font-medium text-muted">
           Days per year <span className="text-red-500">*</span>

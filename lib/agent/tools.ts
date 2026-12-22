@@ -68,7 +68,7 @@ export const AGENT_TOOLS: AgentTool[] = [
   },
   {
     name: "get_leave_balances",
-    description: "Get leave balance for an employee — how many annual, sick and other leave days they have left. HR can look up anyone. Managers can look up themselves and their direct reports. Employees can only look up themselves. With no name given, it returns the current user's own balance. For someone who has not applied for leave yet, the default allowance is returned.",
+    description: "Get leave balance for an employee — how many casual, sick, earned leave days they have left. HR can look up anyone. Managers can look up themselves and their direct reports. Employees can only look up themselves. With no name given, it returns the current user's own balance. For someone who has not applied for leave yet, the default allowance is returned.",
     input_schema: {
       type: "object",
       properties: {
