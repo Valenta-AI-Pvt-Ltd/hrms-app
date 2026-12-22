@@ -6,7 +6,9 @@ const { auth } = NextAuth(authConfig)
 
 const PUBLIC_ROUTES = [
   "/", "/pricing", "/login", "/signup", "/forgot-password", "/reset-password", "/invite",
+  "/onboard", // candidate pre-onboarding link: no account, guarded by its own token + one-time code
   "/api/auth", "/api/billing/webhook", "/api/signup",
+  "/api/onboard", // candidate document upload during pre-onboarding (uses the joiner cookie)
   "/api/cron", // checks CRON_SECRET itself
 ]
 

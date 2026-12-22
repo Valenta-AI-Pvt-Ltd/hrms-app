@@ -184,7 +184,12 @@ export async function issueLink(actor: Actor, id: string, resend: boolean): Prom
 
 /** Sends the link email. Returns true only when it actually went out, so callers can tell HR otherwise. */
 async function emailLink(to: string, name: string, link: string): Promise<boolean> {
-  if (!mailIsOn()) return false
+  if (!mailIsOn()) {
+    // No mailer here: print the link to the server console so the flow can be followed while testing
+    // locally. Gated to non-production so a real deployment never logs the link.
+    if (process.env.NODE_ENV !== "production") console.log(`[onboarding] pre-onboarding link for ${to}: ${link}`)
+    return false
+  }
   try {
     await sendMail({
       to, subject: "Your Valenta pre-onboarding",
@@ -415,6 +420,8 @@ async function performConversion(j: JoinerToConvert, actingUserId: string, orgSl
       console.error("[joiners] welcome email failed", e)
     }
   }
+  // No mailer: print the sign-in details to the server console for local testing. Never in production.
+  if (!mailed && process.env.NODE_ENV !== "production") console.log(`[onboarding] ${j.personalEmail} sign-in — temporary password: ${tempPassword}`)
   if (j.reportingManagerId) {
     const mgr = await unscopedPrisma.employee.findFirst({ where: { id: j.reportingManagerId, orgId: j.orgId }, select: { userId: true } })
     if (mgr) await notifyUser({ orgId: j.orgId, userId: mgr.userId, title: "New joiner starting", body: `${nameOf(j)} joins as ${j.designation ?? "a new team member"}. Plan their first week.`, type: "onboarding", link: `/${orgSlug}/onboarding` }).catch(() => {})

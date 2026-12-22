@@ -54,7 +54,10 @@ export async function startOtp(token: string): Promise<string> {
   }
   // Only on a developer machine with no mailer do we surface the code, so the flow can be tested.
   // In production this must never happen: without email the code stays secret.
-  if (process.env.NODE_ENV !== "production") return `Dev: your code is ${code}`
+  if (process.env.NODE_ENV !== "production") {
+    console.log(`[onboarding] one-time code for ${j.personalEmail}: ${code}`)
+    return `Dev: your code is ${code}`
+  }
   console.error("[joiner-form] no mailer configured in production; one-time code could not be delivered")
   return "A code was sent to your email"
 }
