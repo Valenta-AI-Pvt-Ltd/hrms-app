@@ -219,6 +219,10 @@ export async function updateFolder(actor: Actor, folderId: string, patch: { name
     } else {
       team = null // leaving the team-only option clears the saved team
     }
+  } else if (folder.scope === "TEAM" && patch.team !== undefined) {
+    // A Team folder belongs to a department; let HR fix a mistyped team name so access can be corrected.
+    team = patch.team?.trim() || null
+    if (!team) throw new UserError("Enter the team this folder belongs to")
   }
 
   await unscopedPrisma.fileFolder.update({
@@ -293,8 +297,14 @@ export async function moveFile(actor: Actor, fileId: string, toFolderId: string)
   if (!canManageFolder(actor, f.folder, dept) && f.uploadedById !== actor.userId) throw new UserError("You cannot move this file")
   const dest = await unscopedPrisma.fileFolder.findFirst({ where: { id: toFolderId, orgId: actor.orgId } })
   if (!dest) throw new UserError("Choose a folder to move it to")
+  // The destination is held to the same rule as a fresh upload: you can only move a file into a folder
+  // you can see (by id or not) and whose upload rule allows you, so a hidden folder id is never a way in.
   const mayManageDest = canManageFolder(actor, dest, dept)
-  if (!mayManageDest && !canUploadTo(actor.role, dest.uploader as FileUploader, dest.scope as FileScope, dest.ownerId === actor.userId)) throw new UserError("You cannot add files to that folder")
+  if (!mayManageDest) {
+    const visible = await unscopedPrisma.fileFolder.findFirst({ where: { id: toFolderId, orgId: actor.orgId, ...visibleWhere(actor, dest.scope as FileScope, dept) }, select: { id: true } })
+    if (!visible) throw new UserError("You cannot add files to that folder")
+    if (!canUploadTo(actor.role, dest.uploader as FileUploader, dest.scope as FileScope, dest.ownerId === actor.userId)) throw new UserError("You cannot add files to that folder")
+  }
   await unscopedPrisma.orgFile.update({ where: { id: fileId }, data: { folderId: toFolderId, readRequired: f.readRequired && mayManageDest } })
   return "File moved"
 }

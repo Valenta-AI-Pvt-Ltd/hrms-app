@@ -6,8 +6,9 @@ describe("file kinds", () => {
     expect(fileKind("application/pdf")).toBe("PDF")
     expect(fileKind(null, "handbook.PDF")).toBe("PDF")
     expect(fileKind("image/png")).toBe("IMG")
-    expect(fileKind(null, "report.xlsx")).toBe("XLS")
     expect(fileKind("application/vnd.openxmlformats-officedocument.wordprocessingml.document")).toBe("DOC")
+    // A spreadsheet can no longer be uploaded, so it has no special kind.
+    expect(fileKind(null, "report.xlsx")).toBe("FILE")
     expect(fileKind(null, "notes.txt")).toBe("FILE")
   })
 })

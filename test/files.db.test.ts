@@ -102,6 +102,16 @@ describe.skipIf(!enabled)("Company file library", () => {
     await expect(m.addFile(as("emp"), f.id, { name: "x.pdf", data: new Uint8Array([1]), contentType: "application/pdf" }, false)).rejects.toThrow()
   })
 
+  it("a file cannot be moved into a folder the person cannot see, even if anyone may upload there", async () => {
+    const m = await srv()
+    const open = await orgFolder({ name: "Open", uploader: "EVERYONE" })
+    const file = await db.orgFile.create({ data: { orgId: people.hr.orgId, folderId: open.id, name: "note.pdf", fileUrl: "local:x", contentType: "application/pdf", uploadedById: people.emp.userId, uploadedByLabel: "emp Test" } })
+    // Anyone may upload here, but it is only visible to the Finance team, which emp is not on.
+    const hidden = await orgFolder({ name: "Finance", visibility: "TEAM", team: "Finance", uploader: "EVERYONE" })
+    await expect(m.moveFile(as("emp"), file.id, hidden.id)).rejects.toThrow()
+    expect((await db.orgFile.findUnique({ where: { id: file.id } }))?.folderId).toBe(open.id) // stays put
+  })
+
   it("acknowledgement percentage counts eligible employees, and acknowledging updates it", async () => {
     const m = await srv()
     const f = await orgFolder()

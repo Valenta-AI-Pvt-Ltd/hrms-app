@@ -28,7 +28,7 @@ export function EditFolder({ orgSlug, folder, role, onClose, onSaved }: { orgSlu
         {admin && (
           <>
             <label className="block text-[13px] font-semibold text-ink">Visible to<select value={f.visibility} onChange={set("visibility")} className={fieldCls}>{VISIBILITY.map((v) => <option key={v} value={v}>{VISIBILITY_LABEL[v]}</option>)}</select></label>
-            {folder.scope === "ORG" && f.visibility === "TEAM" && <label className="block text-[13px] font-semibold text-ink">Which team<input value={f.team} onChange={set("team")} placeholder="e.g. Finance" className={fieldCls} /></label>}
+            {((folder.scope === "ORG" && f.visibility === "TEAM") || folder.scope === "TEAM") && <label className="block text-[13px] font-semibold text-ink">Which team<input value={f.team} onChange={set("team")} placeholder="e.g. Finance" className={fieldCls} /><span className="mt-1 block text-[11px] font-normal text-muted">Must match the department name exactly.</span></label>}
             <label className="block text-[13px] font-semibold text-ink">Who can upload<select value={f.uploader} onChange={set("uploader")} className={fieldCls}>{UPLOADERS.map((u) => <option key={u} value={u}>{UPLOADER_LABEL[u]}</option>)}</select></label>
             <div className="grid grid-cols-2 gap-3">
               <label className="block text-[13px] font-semibold text-ink">Badge<input value={f.badge} onChange={set("badge")} placeholder="e.g. Current" className={fieldCls} /></label>

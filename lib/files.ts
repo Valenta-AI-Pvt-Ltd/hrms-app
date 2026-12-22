@@ -55,19 +55,18 @@ export function canUploadTo(role: string, uploader: FileUploader, scope: FileSco
 
 /* ---------------- File kinds ---------------- */
 
-export type FileKind = "PDF" | "DOC" | "XLS" | "PPT" | "IMG" | "FILE"
+// Only the types uploads accept (PDF, JPG, PNG and Word) have a kind; anything else shows as a plain file.
+export type FileKind = "PDF" | "DOC" | "IMG" | "FILE"
 export function fileKind(contentType: string | null | undefined, name = ""): FileKind {
   const ct = contentType ?? ""
   const ext = name.split(".").pop()?.toLowerCase() ?? ""
   if (ct === "application/pdf" || ext === "pdf") return "PDF"
-  if (ct.startsWith("image/") || ["png", "jpg", "jpeg", "gif", "webp", "svg"].includes(ext)) return "IMG"
-  if (ct.includes("spreadsheet") || ["xls", "xlsx", "csv"].includes(ext)) return "XLS"
-  if (ct.includes("presentation") || ["ppt", "pptx"].includes(ext)) return "PPT"
+  if (ct.startsWith("image/") || ["png", "jpg", "jpeg"].includes(ext)) return "IMG"
   if (ct.includes("word") || ct === "application/msword" || ["doc", "docx"].includes(ext)) return "DOC"
   return "FILE"
 }
 export const KIND_TONE: Record<FileKind, string> = {
-  PDF: "bg-red-600", DOC: "bg-blue-600", XLS: "bg-emerald-600", PPT: "bg-orange-500", IMG: "bg-violet-600", FILE: "bg-gray-500",
+  PDF: "bg-red-600", DOC: "bg-blue-600", IMG: "bg-violet-600", FILE: "bg-gray-500",
 }
 
 /* ---------------- Numbers ---------------- */

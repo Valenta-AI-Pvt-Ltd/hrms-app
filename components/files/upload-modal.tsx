@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Loader2, UploadCloud } from "lucide-react"
 import { Panel, fieldCls, mainBtn, plainBtn } from "@/components/it-assets/panel"
+import { DOCUMENT_ACCEPT } from "@/lib/document-types"
 
 /** Upload one or more files into a folder the person can upload to. Posts to the files API route. */
 export function UploadModal({ targets, folderId, canManage, onClose, onDone }: { targets: { id: string; name: string }[]; folderId?: string; canManage: boolean; onClose: () => void; onDone: () => void }) {
@@ -48,8 +49,8 @@ export function UploadModal({ targets, folderId, canManage, onClose, onDone }: {
         <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-gray-300 bg-page px-4 py-8 text-center hover:border-brand">
           <UploadCloud className="h-7 w-7 text-gray-400" aria-hidden />
           <span className="text-sm font-semibold text-ink">{files.length ? `${files.length} file${files.length === 1 ? "" : "s"} chosen` : "Choose files"}</span>
-          <span className="text-xs text-muted">Up to 10 MB each</span>
-          <input type="file" multiple className="sr-only" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
+          <span className="text-xs text-muted">PDF, JPG, PNG or Word · up to 10 MB each</span>
+          <input type="file" multiple accept={DOCUMENT_ACCEPT} className="sr-only" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
         </label>
         {canManage && <label className="flex items-center gap-2 text-sm text-ink"><input type="checkbox" checked={readRequired} onChange={(e) => setReadRequired(e.target.checked)} className="h-4 w-4 rounded border-gray-300" /> Require employees to read and acknowledge</label>}
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
