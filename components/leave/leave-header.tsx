@@ -14,6 +14,7 @@ export function LeaveHeader({ orgSlug, name, team, waiting, wfh }: { orgSlug: st
     ...(team ? [{ label: "Team", title: "Your team", href: `${base}/team`, count: waiting }] : []),
     { label: "Holidays", title: "Holidays", href: `${base}/holidays`, count: 0 },
     { label: "Work from home", title: "Work from home", href: `${base}/work-from-home`, count: wfh },
+    { label: "Loss of pay", title: "Loss of pay", href: `${base}/loss-of-pay`, count: 0 },
   ]
   const active = items.find((i) => i.href !== base && pathname.startsWith(i.href)) ?? items[0]
   return (

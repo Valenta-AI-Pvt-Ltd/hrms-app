@@ -53,6 +53,7 @@ const typeInput = z
     description: z.string().trim().max(200).optional().transform((s) => s || null),
     daysAllowed: days,
     isPaid: z.boolean(),
+    lopWhenShort: z.boolean().optional().default(false),
     carryForward: z.boolean(),
     maxCarry: days.nullable(),
     color: z
@@ -62,7 +63,7 @@ const typeInput = z
       .optional()
       .transform((c) => c ?? null),
   })
-  .transform((t) => ({ ...t, maxCarry: t.carryForward ? t.maxCarry : null }))
+  .transform((t) => ({ ...t, maxCarry: t.carryForward ? t.maxCarry : null, lopWhenShort: t.isPaid && t.lopWhenShort }))
 
 export type LeaveTypeInput = z.input<typeof typeInput>
 
@@ -109,7 +110,7 @@ async function codeIsFree(tx: Tx, orgId: string, code: string) {
     throw new UserError(`The app already uses the code ${code} for comp off. Choose another code.`)
 }
 
-const POLICY_FIELDS = ["name", "code", "description", "daysAllowed", "isPaid", "carryForward", "maxCarry", "color", "isActive"] as const
+const POLICY_FIELDS = ["name", "code", "description", "daysAllowed", "isPaid", "lopWhenShort", "carryForward", "maxCarry", "color", "isActive"] as const
 
 function policyFields(t: { [K in (typeof POLICY_FIELDS)[number]]: string | number | boolean | null }) {
   return pickFields(t, POLICY_FIELDS)

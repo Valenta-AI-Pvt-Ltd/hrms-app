@@ -6,8 +6,9 @@ import { canAct, loadRouting, approvedOnSend } from "@/server/approvals"
 import { notifyEmployee, SENT_BACK } from "@/lib/notify"
 import { UserError } from "@/lib/employee-edit"
 import { daysFor } from "@/lib/load-credits"
+import { dayCount, lopFor } from "@/lib/loss-of-pay"
 import { withRetry } from "@/lib/retry"
-import { lockPerson, notAtHome, settleBalance } from "@/server/leave-settle"
+import { lockPerson, notAtHome, rebalanceLop, settleBalance } from "@/server/leave-settle"
 import { tellApprover } from "@/server/tell-approver"
 import { ensureBalances, syncCredits } from "@/lib/leave-balances"
 import { employeeContext } from "@/lib/holidays"
@@ -27,7 +28,7 @@ const draftSchema = z.object({
   handover: text(100), contact: text(40), relation: text(40), eventDate: text(10),
 })
 
-export type LeaveResult = { ok: boolean; message?: string; days?: number }
+export type LeaveResult = { ok: boolean; message?: string; days?: number; lopDays?: number }
 
 function fail(e: unknown): LeaveResult {
   if (e instanceof UserError) return { ok: false, message: e.message }
@@ -79,7 +80,7 @@ export async function applyLeave(data: LeaveAsk): Promise<LeaveResult & { id?: s
 
     const leaveType = await unscopedPrisma.leaveType.findFirst({
       where: { id: data.leaveTypeId, orgId: actor.orgId },
-      select: { id: true, isActive: true, name: true, code: true, madeByApp: true },
+      select: { id: true, isActive: true, name: true, code: true, madeByApp: true, isPaid: true, lopWhenShort: true },
     })
     if (!leaveType) throw new UserError("Leave type not found")
     if (!leaveType.isActive) throw new UserError("This leave type is no longer offered")
@@ -110,7 +111,7 @@ export async function applyLeave(data: LeaveAsk): Promise<LeaveResult & { id?: s
     // booked in December), with any carry forward. Shared with the profile page and the chat.
     await ensureBalances(unscopedPrisma, actor.orgId, [employeeId], year)
 
-    const { id, atOnce } = await withRetry(() => unscopedPrisma.$transaction(
+    const { id, atOnce, lopDays } = await withRetry(() => unscopedPrisma.$transaction(
       async (tx) => {
         const balance = await tx.leaveBalance.findFirst({
           where: { orgId: actor.orgId, employeeId, leaveTypeId: leaveType.id, year },
@@ -121,9 +122,12 @@ export async function applyLeave(data: LeaveAsk): Promise<LeaveResult & { id?: s
         if (!stillOffered) throw new UserError("This leave type is no longer offered")
         // Granted days and comp off have an end date, so they count only for the days they cover
         const { left, notThen, otherYear } = await daysFor(tx, actor.orgId, { employeeId, leaveTypeId: leaveType.id, days, ...span }, balance)
-        if (days > left)
+        // Unpaid leave has no balance to run out of. Paid leave that allows it books the days
+        // beyond the balance as loss of pay; otherwise they are refused.
+        const lopDays = lopFor(leaveType, days, left)
+        if (leaveType.isPaid && days - lopDays > left)
           throw new UserError(`Insufficient balance. Available: ${Math.max(0, left)} days${notThen ? `. ${notThen} extra ${notThen === 1 ? "day" : "days"} cannot be used on these dates` : ""}`)
-        if (otherYear) throw new UserError(`Your leave in ${otherYear} needs the extra days. Choose fewer days or another leave type.`)
+        if (leaveType.isPaid && otherYear) throw new UserError(`Your leave in ${otherYear} needs the extra days. Choose fewer days or another leave type.`)
 
         // Two halves of the same day can be asked for separately
         const near = await tx.leaveRequest.findMany({
@@ -156,26 +160,29 @@ export async function applyLeave(data: LeaveAsk): Promise<LeaveResult & { id?: s
             isHalfDay: from.getTime() === to.getTime() && !!halves.fromHalf,
             details: Object.keys(read.details).length ? read.details : undefined,
             reason: reason || null,
+            lopDays,
             // A Super Admin with no reporting manager has no approver: approved as it is sent
             ...(atOnce ? { status: "AUTO_APPROVED" as const, approvedAt: new Date() } : { status: "PENDING" as const }),
           },
         })
-        await tx.leaveBalance.update({
-          where: { id: balance.id },
-          data: atOnce ? { used: { increment: days } } : { pending: { increment: days } },
-        })
+        // Unpaid leave has no balance to run down, so only paid leave touches it
+        if (leaveType.isPaid)
+          await tx.leaveBalance.update({
+            where: { id: balance.id },
+            data: atOnce ? { used: { increment: days - lopDays } } : { pending: { increment: days - lopDays } },
+          })
         await syncCredits(tx, actor.orgId, [employeeId])
         // The draft was for this request
         await tx.leaveDraft.deleteMany({ where: { employeeId } })
-        return { id: created.id, atOnce }
+        return { id: created.id, atOnce, lopDays }
       },
       { isolationLevel: "Serializable" }
     ))
     const note = halvesNote(span)
-    if (!atOnce) await tellApprover(actor, "Leave request", `asked for ${days} day${days === 1 ? "" : "s"} of ${leaveType.name.toLowerCase()} from ${shortDate(from)}${note ? ` (${note})` : ""}.`, "team?tab=requests")
+    if (!atOnce) await tellApprover(actor, "Leave request", `asked for ${days} day${days === 1 ? "" : "s"} of ${leaveType.name.toLowerCase()} from ${shortDate(from)}${note ? ` (${note})` : ""}${lopDays ? `, ${dayCount(lopDays)} of it loss of pay` : ""}.`, "team?tab=requests")
 
     revalidatePath("/" + actor.orgSlug + "/leave", "layout") // the counts in the menu too
-    return { ok: true, days, id, approved: atOnce }
+    return { ok: true, days, id, approved: atOnce, lopDays }
   } catch (e) {
     return fail(e)
   }
@@ -206,6 +213,7 @@ export async function approveLeave(data: { requestId: string; orgId?: string; or
       if (res.count === 0) throw new UserError("Request not found or already handled")
 
       await settleBalance(tx, req, true)
+      await rebalanceLop(tx, req)
       out.employeeId = req.employeeId
       out.days = req.days
       out.from = req.fromDate
@@ -257,6 +265,7 @@ export async function rejectLeave(data: { requestId: string; reason: string; org
       if (res.count === 0) throw new UserError("Request not found or already handled")
 
       await settleBalance(tx, req, false)
+      await rebalanceLop(tx, req)
       out.employeeId = req.employeeId
       out.days = req.days
       out.from = req.fromDate
@@ -300,6 +309,7 @@ export async function cancelLeave(data: { requestId: string; orgId?: string; org
       if (res.count === 0) throw new UserError("Only pending requests can be cancelled")
 
       await settleBalance(tx, req, false)
+      await rebalanceLop(tx, req)
     }))
 
     revalidatePath("/" + actor.orgSlug + "/leave", "layout") // the counts in the menu too

@@ -14,7 +14,7 @@ export function leaveKind(t: { name: string; code: string; madeByApp?: boolean }
   if (has(/patern/)) return "paternity"
   if (has(/bereave|\bbl\b/)) return "bereavement"
   if (has(/marri|wedding/)) return "marriage"
-  if (has(/unpaid|without pay|\blwp\b|\blop\b/)) return "unpaid"
+  if (has(/unpaid|without pay|loss of pay|\blwp\b|\blop\b/)) return "unpaid"
   if (has(/sick|medical|\bsl\b/)) return "sick"
   if (has(/casual|\bcl\b/)) return "casual"
   // "Earned Leave" (EL) that older companies still have keeps the Annual form, so its phone field is not lost
