@@ -47,7 +47,7 @@ describe.skipIf(!enabled)("Applying for leave", () => {
     process.env.DOCUMENT_STORAGE = "local"
     process.env.DOCUMENT_LOCAL_DIR = folder
     org = await db.organization.create({ data: { name: "leave-apply", slug: `vitest-la-${stamp}` } })
-    for (const [k, name, code] of [["sick", "Sick Leave", "SL"], ["casual", "Casual Leave", "CL"], ["earned", "Earned Leave", "EL"], ["bereavement", "Bereavement leave", "BRV"]])
+    for (const [k, name, code] of [["sick", "Sick Leave", "SL"], ["annual", "Annual Leave", "AL"], ["unpaid", "Leave without pay", "LWP"], ["bereavement", "Bereavement leave", "BRV"]])
       types[k] = (await db.leaveType.create({ data: { orgId: org.id, name, code, daysAllowed: 12 } })).id
     const add = async (k: string, role: Role, manager?: string) => {
       const u = await db.user.create({ data: { orgId: org.id, email: `${k}-la-${stamp}@example.test`, name: k, role } })
@@ -74,21 +74,21 @@ describe.skipIf(!enabled)("Applying for leave", () => {
   })
 
   it("counts half days, and lets two halves of one day go together", async () => {
-    expect(await apply("emp", "earned", 0, 2, { fromHalf: "second", toHalf: "first" })).toMatchObject({ ok: true, days: 2 })
-    expect(await apply("emp", "casual", 2, 2, { fromHalf: "second", reason: "Bank work" })).toMatchObject({ ok: true, days: 0.5 })
-    expect((await apply("emp", "casual", 2, 2, { fromHalf: "first", reason: "Bank work" })).message).toMatch(/already have leave/)
-    expect((await apply("emp", "earned", 3, 4, { fromHalf: "first" })).message).toMatch(/second half only/)
+    expect(await apply("emp", "annual", 0, 2, { fromHalf: "second", toHalf: "first" })).toMatchObject({ ok: true, days: 2 })
+    expect(await apply("emp", "unpaid", 2, 2, { fromHalf: "second", reason: "Bank work" })).toMatchObject({ ok: true, days: 0.5 })
+    expect((await apply("emp", "unpaid", 2, 2, { fromHalf: "first", reason: "Bank work" })).message).toMatch(/already have leave/)
+    expect((await apply("emp", "annual", 3, 4, { fromHalf: "first" })).message).toMatch(/second half only/)
     const rows = await db.leaveRequest.findMany({ where: { employeeId: people.emp.employeeId }, orderBy: { createdAt: "asc" } })
     expect(rows.map((r) => [r.days, r.fromHalf, r.toHalf, r.isHalfDay])).toEqual([[2, "second", "first", false], [0.5, "second", null, true]])
-    expect((await db.leaveBalance.findFirstOrThrow({ where: { employeeId: people.emp.employeeId, leaveTypeId: types.earned } })).pending).toBe(2)
+    expect((await db.leaveBalance.findFirstOrThrow({ where: { employeeId: people.emp.employeeId, leaveTypeId: types.annual } })).pending).toBe(2)
   })
 
   it("asks each kind of leave for its own fields", async () => {
-    expect((await apply("emp", "casual", 0)).message).toMatch(/reason for casual leave/)
+    expect((await apply("emp", "unpaid", 0)).message).toMatch(/reason for leave without pay/)
     expect((await apply("emp", "bereavement", 0)).message).toMatch(/relation/)
     expect((await apply("emp", "bereavement", 0, 0, { fromHalf: "first", details: { relation: "Parent" } })).message).toMatch(/full days only/)
-    expect((await apply("emp", "earned", 0, 0, { details: { handover: people.far.employeeId, contact: "+91 98765 43210" } })).ok).toBe(true)
-    expect((await apply("emp", "earned", 1, 1, { details: { handover: "nobody" } })).message).toMatch(/from the list/)
+    expect((await apply("emp", "annual", 0, 0, { details: { handover: people.far.employeeId, contact: "+91 98765 43210" } })).ok).toBe(true)
+    expect((await apply("emp", "annual", 1, 1, { details: { handover: "nobody" } })).message).toMatch(/from the list/)
     const r = await db.leaveRequest.findFirstOrThrow({ where: { employeeId: people.emp.employeeId } })
     expect(r.details).toEqual({ handover: "far Test", contact: "+91 98765 43210" })
     const { waitingRequests } = await import("@/server/leave-team")
@@ -130,10 +130,10 @@ describe.skipIf(!enabled)("Applying for leave", () => {
   it("keeps one draft per person and drops it when the request is sent", async () => {
     as("emp")
     const a = await import("@/server/actions/leave")
-    expect((await a.saveLeaveDraft(org.slug, { leaveTypeId: types.earned, fromDate: day(0), reason: "Trip" })).ok).toBe(true)
-    expect((await a.saveLeaveDraft(org.slug, { leaveTypeId: types.earned, fromDate: day(1), reason: "Trip" })).ok).toBe(true)
+    expect((await a.saveLeaveDraft(org.slug, { leaveTypeId: types.annual, fromDate: day(0), reason: "Trip" })).ok).toBe(true)
+    expect((await a.saveLeaveDraft(org.slug, { leaveTypeId: types.annual, fromDate: day(1), reason: "Trip" })).ok).toBe(true)
     expect((await db.leaveDraft.findMany(inOrg())).map((d) => (d.data as { fromDate: string }).fromDate)).toEqual([day(1)])
-    await apply("emp", "earned", 1)
+    await apply("emp", "annual", 1)
     expect(await db.leaveDraft.count(inOrg())).toBe(0)
   })
 })
