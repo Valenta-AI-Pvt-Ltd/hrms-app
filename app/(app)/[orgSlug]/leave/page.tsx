@@ -84,7 +84,7 @@ export default async function LeavePage({
   const help = await applyHelp(actor)
   const requests = await Promise.all(
     myRequests.map(async (r) => ({
-      id: r.id, fromDate: r.fromDate, toDate: r.toDate, days: r.days, lopDays: r.lopDays, reason: r.reason, status: r.status, leaveType: r.leaveType,
+      id: r.id, fromDate: r.fromDate, toDate: r.toDate, days: r.days, reason: r.reason, status: r.status, leaveType: r.leaveType,
       note: halvesNote(r),
       lines: detailLines(leaveKind(r.leaveType), r.details as Details | null),
       fileName: r.fileUrl ? (r.fileName ?? "Certificate") : null,

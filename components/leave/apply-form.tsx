@@ -9,12 +9,11 @@ import { available as daysLeft, entitled, type BalanceNumbers } from "@/lib/leav
 import {
   backAt, CERTIFICATE_ACCEPT, certificateNeed, LEAVE_FORMS, leaveKind, leaveLength, MAX_CERTIFICATE_BYTES, partOn, PART_LABEL, RELATIONS, sharesTime, type DayPart,
 } from "@/lib/leave-fields"
-import { dayCount, lopFor } from "@/lib/loss-of-pay"
 import { cn } from "@/lib/utils"
 import { applyLeave, deleteLeaveDraft, saveLeaveDraft } from "@/server/actions/leave"
 import type { Teammate } from "@/server/leave-apply"
 
-type Type = { id: string; name: string; code: string; madeByApp: boolean; isPaid?: boolean; lopWhenShort?: boolean }
+type Type = { id: string; name: string; code: string; madeByApp: boolean }
 type Balance = BalanceNumbers & { leaveType: { id: string } }
 export type ApplyHelp = { team: Teammate[]; approver: string; draft: (Record<string, string> & { savedAt: string }) | null }
 
@@ -77,10 +76,6 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
       }
     : null
   const days = span ? leaveLength(ctx, span) : 0
-  // Unpaid leave has no limit. Paid leave that allows it books the days beyond the balance as loss of pay.
-  const noLimit = type?.isPaid === false
-  const lop = type ? lopFor({ isPaid: type.isPaid ?? true, lopWhenShort: type.lopWhenShort ?? false }, days, left) : 0
-  const blocked = !noLimit && days - lop > left
   const need = certificateNeed(kind, days || 1)
   const back = span && backAt(ctx, span)
   const holidays = span ? names(ctx, span.fromDate, span.toDate) : []
@@ -110,7 +105,6 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
       let text = r.approved
         ? `Leave of ${r.days} ${r.days === 1 ? "day" : "days"} approved. You have no approver, so it needs nobody's approval.`
         : `Leave applied for ${r.days} ${r.days === 1 ? "day" : "days"}. ${help.approver === "HR" ? "HR was" : `${help.approver} was`} told.`
-      if (r.lopDays) text += ` ${dayCount(r.lopDays)} of it is loss of pay.`
       if (file) {
         const sent = await sendFile(orgSlug, r.id, file)
         text += sent.ok ? " The certificate is attached." : ` But the file was not saved: ${sent.message ?? ""} Add it from My requests.`
@@ -147,7 +141,6 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
               const b = balances.find((x) => x.leaveType.id === t.id)
               const total = b ? entitled(b) : 0
               const avail = b ? daysLeft(b) : 0
-              const unpaid = t.isPaid === false
               const on = t.id === type?.id
               return (
                 <button key={t.id} type="button" aria-pressed={on} onClick={() => setF((p) => ({ ...p, leaveTypeId: t.id }))}
@@ -156,13 +149,9 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
                     <span className={cn("truncate text-sm font-semibold", on ? "text-brand" : "text-ink")}>{t.name}</span>
                     {on && <CheckCircle className="h-4 w-4 flex-shrink-0 text-brand" aria-hidden />}
                   </span>
-                  {unpaid ? (
-                    <span className="mt-0.5 block text-xs text-muted">Loss of pay, no limit</span>
-                  ) : (
-                    <span className="mt-0.5 block text-xs text-muted"><span className="font-semibold text-ink tabular-nums">{avail}</span> of {total} days left</span>
-                  )}
+                  <span className="mt-0.5 block text-xs text-muted"><span className="font-semibold text-ink tabular-nums">{avail}</span> of {total} days left</span>
                   <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-page" aria-hidden>
-                    <span className={cn("block h-full rounded-full", unpaid ? "bg-amber-400" : "bg-brand")} style={{ width: `${unpaid ? 100 : total > 0 ? Math.max(0, Math.min(1, avail / total)) * 100 : 0}%` }} />
+                    <span className="block h-full rounded-full bg-brand" style={{ width: `${total > 0 ? Math.max(0, Math.min(1, avail / total)) * 100 : 0}%` }} />
                   </span>
                 </button>
               )
@@ -278,7 +267,7 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
         {error && <p role="alert" className="flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2.5 text-sm text-red-700"><AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden />{error}</p>}
         {note && !error && <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800">{note}</p>}
         <div className="flex flex-wrap gap-2 border-t border-line pt-5">
-          <button type="submit" disabled={pending || days === 0 || blocked} className="h-11 rounded-lg bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50">{pending ? "Sending…" : "Submit request"}</button>
+          <button type="submit" disabled={pending || days === 0 || days > left} className="h-11 rounded-lg bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50">{pending ? "Sending…" : "Submit request"}</button>
           <button type="button" disabled={pending} onClick={draft} className="h-11 rounded-lg border border-gray-300 px-4 text-sm font-semibold text-ink hover:bg-page disabled:opacity-50">Save as draft</button>
           <button type="button" onClick={onCancel} className="h-11 rounded-lg px-4 text-sm font-semibold text-muted hover:bg-page hover:text-ink">Cancel</button>
         </div>
@@ -289,21 +278,12 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
           <h2 className="text-xs font-semibold uppercase tracking-wide text-white/60">Request summary</h2>
           <p className="mt-2 text-2xl font-semibold">{days || "—"} {days === 1 ? "day" : "days"} <span className="text-base font-normal text-white/70">{type?.name.toLowerCase()}</span></p>
           <dl className="mt-4 space-y-2.5 text-sm">
-            {noLimit ? (
-              <Row label="Balance" value="No limit" />
-            ) : (
-              <>
-                <Row label="Balance now" value={`${left} days`} />
-                <Row label="Balance after" value={days ? `${Math.max(0, left - (days - lop))} days` : "—"} warn={blocked} />
-              </>
-            )}
-            {(lop > 0 || (noLimit && days > 0)) && <Row label="Loss of pay" value={dayCount(noLimit ? days : lop)} warn />}
+            <Row label="Balance now" value={`${left} days`} />
+            <Row label="Balance after" value={days ? `${left - days} days` : "—"} warn={days > left} />
             <Row label="Approver" value={help.approver} />
             {need !== "none" && <Row label="Certificate" value={file ? "Added" : need === "required" ? "Missing" : "Not added"} warn={!file && need === "required"} />}
           </dl>
-          {blocked && <p className="mt-3 rounded-lg bg-red-500/20 px-3 py-2 text-sm">Not enough days left. Pick fewer days or another leave type.</p>}
-          {lop > 0 && <p className="mt-3 rounded-lg bg-amber-400/20 px-3 py-2 text-sm">{dayCount(lop)} {lop === 1 || lop === 0.5 ? "is" : "are"} beyond your balance, so {lop === 1 || lop === 0.5 ? "it is" : "they are"} loss of pay: cut from your salary.</p>}
-          {noLimit && days > 0 && <p className="mt-3 rounded-lg bg-amber-400/20 px-3 py-2 text-sm">This leave is unpaid: these days are cut from your salary.</p>}
+          {days > left && <p className="mt-3 rounded-lg bg-red-500/20 px-3 py-2 text-sm">Not enough days left. Pick fewer days or another leave type.</p>}
         </section>
 
         <section aria-label="Your team those days" className="rounded-xl border border-line bg-white p-5">

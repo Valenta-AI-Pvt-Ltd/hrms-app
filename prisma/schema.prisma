@@ -311,7 +311,6 @@ model Employee {
   securityChecks    SecurityCheck[]
   hrRequests        HrRequest[]
   attendanceAlerts  AttendanceAlert[]
-  lopAdjustments    LopAdjustment[]
   allocations       Allocation[]
   exitInterviews    ExitInterview[]
   leaveDraft        LeaveDraft?
@@ -525,7 +524,6 @@ model LeaveType {
   color        String?
   isActive     Boolean        @default(true) // archived types stay for old requests and balances
   madeByApp    Boolean        @default(false) // comp off, when HR has no type for it; not shown in Settings
-  lopWhenShort Boolean        @default(false) // paid leave: days beyond the balance are loss of pay instead of refused
   balances     LeaveBalance[]
   requests     LeaveRequest[]
   credits      LeaveCredit[]
@@ -578,7 +576,6 @@ model LeaveRequest {
   fileSize      Int?
   fileAddedAt   DateTime?
   remindedAt    DateTime?
-  lopDays       Float       @default(0) // the last days of paid leave that the balance did not cover: loss of pay
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
   employee      Employee    @relation(fields: [employeeId], references: [id])
@@ -623,22 +620,6 @@ model AttendanceAlert {
   @@unique([employeeId, date, kind])
   @@index([orgId, date])
   @@map("attendance_alerts")
-}
-
-// HR's change to a month's loss of pay: more days (above 0) or days given back (below 0).
-model LopAdjustment {
-  id          String   @id @default(cuid())
-  orgId       String
-  employeeId  String
-  month       DateTime @db.Date // the first day of the month
-  days        Float
-  reason      String
-  createdById String? // the employee who made it
-  createdAt   DateTime @default(now())
-  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-
-  @@index([orgId, month])
-  @@map("lop_adjustments")
 }
 
 // One day of work, sent for approval. What was done is in TimeLog, by employee and date.

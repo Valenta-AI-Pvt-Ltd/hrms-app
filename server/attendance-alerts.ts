@@ -3,7 +3,7 @@ import { attendanceDay } from "@/lib/attendance"
 import { alertFor, alertText, type AlertKind } from "@/lib/attendance-alerts"
 import { contextFor, dayOff, loadCalendar } from "@/lib/holidays"
 import { DAY_MS, formatTime, isoDay, orgToday, zonedParts } from "@/lib/dates"
-import { leaveOnDay } from "@/lib/loss-of-pay"
+import { partOn } from "@/lib/leave-fields"
 import { esc, sendMail } from "@/lib/mail"
 import { notifyEmployee } from "@/lib/notify"
 import { unscopedPrisma } from "@/lib/prisma"
@@ -54,7 +54,7 @@ export async function runAttendanceAlerts(orgId: string, now: Date = new Date())
     unscopedPrisma.attendanceRecord.findMany({ where: { orgId, employeeId: { in: ids }, date: span } }),
     unscopedPrisma.leaveRequest.findMany({
       where: { orgId, employeeId: { in: ids }, status: { in: ["APPROVED", "AUTO_APPROVED"] }, fromDate: { lte: today }, toDate: { gte: yesterday } },
-      select: { employeeId: true, fromDate: true, toDate: true, isHalfDay: true, fromHalf: true, toHalf: true, lopDays: true, leaveType: { select: { name: true, isPaid: true } } },
+      select: { employeeId: true, fromDate: true, toDate: true, isHalfDay: true, fromHalf: true, toHalf: true, leaveType: { select: { name: true, isPaid: true } } },
     }),
     loadCalendar(orgId, yesterday, today),
     unscopedPrisma.attendanceAlert.findMany({ where: { orgId, date: span }, select: { employeeId: true, date: true, kind: true } }),
@@ -70,7 +70,7 @@ export async function runAttendanceAlerts(orgId: string, now: Date = new Date())
       const r = record.get(`${p.id}|${date.getTime()}`)
       const row = attendanceDay({
         date, today, off: dayOff(ctx, date), optional: ctx.optional.get(isoDay(date)), record: r, joined: p.joinDate, left: p.exitDate,
-        leaves: leaves.filter((l) => l.employeeId === p.id && l.fromDate <= date && l.toDate >= date).flatMap((l) => leaveOnDay(ctx, l, date)),
+        leaves: leaves.filter((l) => l.employeeId === p.id && l.fromDate <= date && l.toDate >= date).map((l) => ({ name: l.leaveType.name, isPaid: l.leaveType.isPaid, half: partOn(l, date) !== "full" })),
       })
       const kind = alertFor(row, date.getTime() === today.getTime(), nowMin, shift)
       if (!kind || already.has(`${p.id}|${date.getTime()}|${kind}`)) continue

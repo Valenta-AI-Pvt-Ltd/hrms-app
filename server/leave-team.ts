@@ -1,5 +1,4 @@
 import "server-only"
-import { dayCount } from "@/lib/loss-of-pay"
 import { cache } from "react"
 import type { LeaveStatus, Prisma, Role } from "@prisma/client"
 import type { Actor } from "@/lib/access"
@@ -119,7 +118,7 @@ async function base(rows: Found[]) {
       type: l.leaveType.name,
       reason: l.reason || null,
       when: show.range(l.fromDate, l.toDate) + (note ? ` (${note})` : ""),
-      days: `${l.days} ${l.days === 1 ? "day" : "days"}${l.lopDays ? `, ${dayCount(l.lopDays)} loss of pay` : ""}`,
+      days: `${l.days} ${l.days === 1 ? "day" : "days"}`,
       raised: show.at(l.createdAt),
       lines: detailLines(leaveKind(l.leaveType), l.details as Details | null),
       certificate: l.fileUrl

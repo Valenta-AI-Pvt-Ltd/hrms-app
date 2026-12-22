@@ -38,7 +38,6 @@ export default async function LeavePolicyPage({ params }: { params: Promise<{ or
       description: t.description,
       daysAllowed: t.daysAllowed,
       isPaid: t.isPaid,
-      lopWhenShort: t.lopWhenShort,
       carryForward: t.carryForward,
       maxCarry: t.maxCarry,
       color: t.color,

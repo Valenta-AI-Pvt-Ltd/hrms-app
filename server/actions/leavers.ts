@@ -1,6 +1,5 @@
 "use server"
 
-import { fromBalance } from "@/lib/loss-of-pay"
 import { z } from "zod"
 import { revalidatePath } from "next/cache"
 import type { Prisma, Role } from "@prisma/client"
@@ -146,7 +145,7 @@ async function leaveToSettle(db: Tx | typeof unscopedPrisma, orgId: string, empl
         { status: { in: ["APPROVED", "AUTO_APPROVED"] }, toDate: { gt: exit } },
       ],
     },
-    select: { id: true, leaveTypeId: true, fromDate: true, toDate: true, days: true, lopDays: true, status: true, fromHalf: true, toHalf: true, isHalfDay: true },
+    select: { id: true, leaveTypeId: true, fromDate: true, toDate: true, days: true, status: true, fromHalf: true, toHalf: true, isHalfDay: true },
   })
   return {
     pending: rows.filter((r) => r.status === "PENDING"),
@@ -279,20 +278,18 @@ export async function offboardEmployee(
       const leave = await leaveToSettle(tx, actor.orgId, emp.id, exit)
       for (const r of leave.pending) {
         await tx.leaveRequest.update({ where: { id: r.id }, data: { status: "CANCELLED" } })
-        await giveBack(tx, actor.orgId, emp.id, r.leaveTypeId, r.fromDate, "pending", fromBalance(r))
+        await giveBack(tx, actor.orgId, emp.id, r.leaveTypeId, r.fromDate, "pending", r.days)
       }
       for (const r of leave.future) {
         await tx.leaveRequest.update({ where: { id: r.id }, data: { status: "CANCELLED" } })
-        await giveBack(tx, actor.orgId, emp.id, r.leaveTypeId, r.fromDate, "used", fromBalance(r))
+        await giveBack(tx, actor.orgId, emp.id, r.leaveTypeId, r.fromDate, "used", r.days)
       }
       for (const r of leave.shortened) {
         // The last day is now a whole day; a first day taken from its second half stays a half
         const cut = { ...r, toDate: exit, toHalf: null }
         const kept = leaveLength(calendar, cut)
-        // Loss of pay is the last days of the leave, so it is cut first
-        const lopDays = Math.max(0, r.lopDays - (r.days - kept))
-        await tx.leaveRequest.update({ where: { id: r.id }, data: { toDate: exit, toHalf: null, days: kept, lopDays, isHalfDay: r.fromDate.getTime() === exit.getTime() && !!r.fromHalf } })
-        await giveBack(tx, actor.orgId, emp.id, r.leaveTypeId, r.fromDate, "used", fromBalance(r) - fromBalance({ days: kept, lopDays }))
+        await tx.leaveRequest.update({ where: { id: r.id }, data: { toDate: exit, toHalf: null, days: kept, isHalfDay: r.fromDate.getTime() === exit.getTime() && !!r.fromHalf } })
+        await giveBack(tx, actor.orgId, emp.id, r.leaveTypeId, r.fromDate, "used", r.days - kept)
       }
       await syncCredits(tx, actor.orgId, [emp.id])
 
