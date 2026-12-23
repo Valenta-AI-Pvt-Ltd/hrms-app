@@ -7,7 +7,7 @@ import type { StepKey } from "@/lib/joiners"
 import { STEP_KEYS } from "@/lib/joiners"
 import type { RunResult } from "@/server/run"
 import {
-  saveDependents, saveEducation, saveExperience, saveSkills, saveStep, signOutForm, startOtp, submitForm, verifyOtp,
+  saveDependents, saveEducation, saveExperience, saveResponses, saveSkills, saveStep, signOutForm, startOtp, submitForm, verifyOtp,
 } from "@/server/joiner-form"
 
 /** Public actions for the candidate: no account, just the link and the one-time code. */
@@ -95,6 +95,16 @@ export async function saveDependentsAction(rows: z.input<typeof depRows>): Promi
   if (!r.success) return { ok: false, message: "Could not save dependents" }
   return pub(async () => {
     await saveDependents(r.data)
+    return "Saved"
+  })
+}
+
+const responseValues = z.array(z.object({ key: z.string().min(1).max(60), value: z.string().max(5000) })).max(200)
+export async function saveResponsesAction(values: z.input<typeof responseValues>): Promise<RunResult> {
+  const v = responseValues.safeParse(values)
+  if (!v.success) return { ok: false, message: "Could not save your answers" }
+  return pub(async () => {
+    await saveResponses(v.data)
     return "Saved"
   })
 }

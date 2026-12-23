@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils"
 const PAGES = {
   candidates: { path: "", label: "Candidates" },
   form: { path: "/form", label: "Candidate form" },
-  "field-map": { path: "/field-map", label: "Field map" },
+  templates: { path: "/templates", label: "Form templates" },
   access: { path: "/access", label: "Access & visibility" },
 } as const
 export type OnboardingPage = keyof typeof PAGES

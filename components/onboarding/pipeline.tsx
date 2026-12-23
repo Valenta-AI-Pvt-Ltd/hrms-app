@@ -4,7 +4,7 @@ import { useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Download, Plus, Search } from "lucide-react"
-import { AddDrawer, type ManagerChoice } from "@/components/onboarding/add-drawer"
+import { AddDrawer, type ManagerChoice, type TemplateChoice } from "@/components/onboarding/add-drawer"
 import { Bar, Figures, Table, Tag } from "@/components/it-assets/parts"
 import { mainBtn, plainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
@@ -22,7 +22,7 @@ export type Row = {
 const DAY = 24 * 60 * 60 * 1000
 const soon = (iso: string | null) => !!iso && new Date(iso).getTime() - Date.now() < 14 * DAY && new Date(iso).getTime() - Date.now() > -DAY
 
-export function Pipeline({ orgSlug, rows, counts, managers }: { orgSlug: string; rows: Row[]; counts: Record<OnboardingStage, number>; managers: ManagerChoice[] }) {
+export function Pipeline({ orgSlug, rows, counts, managers, templates }: { orgSlug: string; rows: Row[]; counts: Record<OnboardingStage, number>; managers: ManagerChoice[]; templates: TemplateChoice[] }) {
   const router = useRouter()
   const { pending, message, run } = useRun()
   const [q, setQ] = useState("")
@@ -44,9 +44,12 @@ export function Pipeline({ orgSlug, rows, counts, managers }: { orgSlug: string;
     { label: "Joining soon", value: rows.filter((r) => r.stage !== "CONVERTED" && soon(r.joining)).length, note: "In the next 14 days" },
   ]
 
+  // Dev helper: the server puts the pre-onboarding link in the result message when email is off,
+  // so log it to the browser console to make local testing easy.
+  const withLog = (label: string, p: Promise<{ ok: boolean; message?: string }>) => p.then((res) => { console.log(`[onboarding] ${label} →`, res.message); return res })
   const act = (r: Row) => {
-    if (r.next.action === "send_link") return run(() => sendLinkAction(orgSlug, r.id), () => router.refresh())
-    if (r.next.action === "resend_link") return run(() => resendLinkAction(orgSlug, r.id), () => router.refresh())
+    if (r.next.action === "send_link") return run(() => withLog("send link", sendLinkAction(orgSlug, r.id)), () => router.refresh())
+    if (r.next.action === "resend_link") return run(() => withLog("resend link", resendLinkAction(orgSlug, r.id)), () => router.refresh())
     if (r.next.action === "remind") return run(() => remindAction(orgSlug, r.id), () => router.refresh())
     router.push(`/${orgSlug}/onboarding/${r.id}`) // review / convert / view profile
   }
@@ -99,7 +102,7 @@ export function Pipeline({ orgSlug, rows, counts, managers }: { orgSlug: string;
         ))}
       </Table>
 
-      {adding && <AddDrawer orgSlug={orgSlug} managers={managers} onClose={() => setAdding(false)} onSaved={() => router.refresh()} />}
+      {adding && <AddDrawer orgSlug={orgSlug} managers={managers} templates={templates} onClose={() => setAdding(false)} onSaved={() => router.refresh()} />}
     </div>
   )
 }

@@ -84,7 +84,7 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
   const need = certificateNeed(kind, days || 1)
   const back = span && backAt(ctx, span)
   const holidays = span ? names(ctx, span.fromDate, span.toDate) : []
-  const nextHoliday = calendar.holidays.filter((h) => !h.isOptional && (!h.locationId || h.locationId === locationId) && h.date >= (f.toDate || new Date().toISOString().slice(0, 10))).sort((a, b) => a.date.localeCompare(b.date))[0]
+  const nextHoliday = calendar.holidays.filter((h) => (!h.locationId || h.locationId === locationId) && h.date >= (f.toDate || new Date().toISOString().slice(0, 10))).sort((a, b) => a.date.localeCompare(b.date))[0]
   const away = span ? help.team.map((t) => ({ ...t, off: t.away.some((a) => sharesTime({ ...a, fromDate: day(a.from), toDate: day(a.to) }, span)) })) : []
   const shownTeam = [...away].sort((a, b) => Number(b.off) - Number(a.off)).slice(0, 6)
 

@@ -1,0 +1,83 @@
+"use client"
+
+import { useState } from "react"
+import { Panel, fieldCls, mainBtn, plainBtn } from "@/components/it-assets/panel"
+import { RunMessage } from "@/components/ui/run-message"
+import { useRun } from "@/components/use-run"
+import { EMPLOYEE_TYPES, LEVELS, SERVICE_LINES, SERVICE_REGIONS, WFH_CATEGORIES } from "@/lib/joiners"
+import { editJoinerAction } from "@/server/actions/joiners"
+import type { ManagerChoice } from "@/components/onboarding/add-drawer"
+
+export type EditValues = {
+  firstName: string; lastName: string; personalEmail: string; mobile: string
+  designation: string; joiningDate: string; location: string; reportingManagerId: string
+  level: string; employeeType: string; serviceLine: string; serviceRegion: string; wfhCategory: string; officialEmail: string
+}
+
+/** Edit an existing candidate's identity and job details (HR-side). Mirrors the Add drawer, pre-filled. */
+export function EditDrawer({ orgSlug, id, managers, initial, onClose, onSaved }: { orgSlug: string; id: string; managers: ManagerChoice[]; initial: EditValues; onClose: () => void; onSaved: () => void }) {
+  const { pending, message, run } = useRun()
+  const [f, setF] = useState<EditValues>(initial)
+  const set = (k: keyof EditValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((p) => ({ ...p, [k]: e.target.value }))
+
+  return (
+    <Panel title="Edit candidate" side wide busy={pending} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); run(() => editJoinerAction(orgSlug, id, f), onSaved) }} className="space-y-5">
+        <section className="space-y-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Candidate</h3>
+          <div className="grid grid-cols-2 gap-3">
+            <L label="First name"><input required value={f.firstName} onChange={set("firstName")} className={fieldCls} /></L>
+            <L label="Last name"><input required value={f.lastName} onChange={set("lastName")} className={fieldCls} /></L>
+          </div>
+          <L label="Personal email"><input required type="email" value={f.personalEmail} onChange={set("personalEmail")} placeholder="name@gmail.com" className={fieldCls} /></L>
+          <L label="Mobile"><input value={f.mobile} onChange={set("mobile")} className={fieldCls} /></L>
+        </section>
+
+        <section className="space-y-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Job details</h3>
+          <p className="-mt-1 text-xs text-muted">Not shown to the candidate.</p>
+          <div className="grid grid-cols-2 gap-3">
+            <L label="Designation"><input value={f.designation} onChange={set("designation")} className={fieldCls} /></L>
+            <L label="Joining date"><input type="date" value={f.joiningDate} onChange={set("joiningDate")} className={fieldCls} /></L>
+          </div>
+          <L label="Location"><input value={f.location} onChange={set("location")} className={fieldCls} /></L>
+          <L label="Reporting manager">
+            <select required value={f.reportingManagerId} onChange={set("reportingManagerId")} className={fieldCls}>
+              <option value="">Choose…</option>
+              {managers.map((m) => <option key={m.id} value={m.id}>{m.name} (#{m.code})</option>)}
+            </select>
+          </L>
+          <div className="grid grid-cols-2 gap-3">
+            <L label="Level"><Select value={f.level} onChange={set("level")} options={LEVELS} /></L>
+            <L label="Employee type"><Select value={f.employeeType} onChange={set("employeeType")} options={EMPLOYEE_TYPES} /></L>
+            <L label="Service line"><Select value={f.serviceLine} onChange={set("serviceLine")} options={SERVICE_LINES} /></L>
+            <L label="Service region"><Select value={f.serviceRegion} onChange={set("serviceRegion")} options={SERVICE_REGIONS} /></L>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <L label="WFH category"><Select value={f.wfhCategory} onChange={set("wfhCategory")} options={WFH_CATEGORIES} /></L>
+            <L label="Official email"><input type="email" value={f.officialEmail} onChange={set("officialEmail")} placeholder="name@company.com" className={fieldCls} /></L>
+          </div>
+        </section>
+
+        <RunMessage message={message} onlyErrors />
+
+        <div className="flex flex-wrap gap-2.5 border-t border-line pt-4">
+          <button type="submit" disabled={pending} className={mainBtn}>{pending ? "Saving…" : "Save changes"}</button>
+          <button type="button" disabled={pending} onClick={onClose} className={plainBtn}>Cancel</button>
+        </div>
+      </form>
+    </Panel>
+  )
+}
+
+function L({ label, children }: { label: string; children: React.ReactNode }) {
+  return <label className="block text-[13px] font-semibold text-ink">{label}{children}</label>
+}
+function Select({ value, onChange, options }: { value: string; onChange: (e: React.ChangeEvent<HTMLSelectElement>) => void; options: readonly string[] }) {
+  return (
+    <select value={value} onChange={onChange} className={fieldCls}>
+      <option value="">Choose…</option>
+      {options.map((o) => <option key={o} value={o}>{o}</option>)}
+    </select>
+  )
+}

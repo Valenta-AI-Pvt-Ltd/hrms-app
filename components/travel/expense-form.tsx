@@ -1,13 +1,14 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
+import { Camera, Eye, Paperclip, Upload, X } from "lucide-react"
 import { Field, fieldCls, mainBtn, Panel, plainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { EXPENSE_CATEGORIES, money, partsTotal, round2 } from "@/lib/travel"
 import { cn } from "@/lib/utils"
-import { saveTravelExpenseAction } from "@/server/actions/travel"
-import type { TravelExpenseRow, TravelPerson } from "@/server/travel"
+import { removeTravelReceiptAction, saveTravelExpenseAction } from "@/server/actions/travel"
+import type { TravelExpenseRow, TravelPerson, TravelReceipt } from "@/server/travel"
 
 type Links = { id: string; employeeId: string; label: string }[]
 type Parts = { tickets: number; lodging: number; incidentals: number; localConveyance: number; misc: number }
@@ -28,8 +29,32 @@ export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, currency, e
   const total = partsTotal(f)
   const forThisPerson = links.filter((l) => l.employeeId === f.employeeId)
 
+  // Receipts: those already saved on the expense (editing), plus files picked now that upload after save.
+  const [existing, setExisting] = useState<TravelReceipt[]>(editing?.receipts ?? [])
+  const [queue, setQueue] = useState<File[]>([])
+  const fileRef = useRef<HTMLInputElement>(null)
+  const camRef = useRef<HTMLInputElement>(null)
+  const addFiles = (list: FileList | null) => { if (list) setQueue((p) => [...p, ...Array.from(list)].slice(0, 20)) }
+
   const send = (draft: boolean) =>
-    run(() => saveTravelExpenseAction(orgSlug, { ...f, requestId: f.requestId || null, totalAmount: total, draft }, editing?.id), onClose)
+    run(async () => {
+      const res = await saveTravelExpenseAction(orgSlug, { ...f, requestId: f.requestId || null, totalAmount: total, draft }, editing?.id)
+      if (res.ok && res.id && queue.length) {
+        for (const file of queue) {
+          const body = new FormData()
+          body.append("file", file)
+          body.append("expenseId", res.id)
+          const up = await fetch("/api/travel/receipt", { method: "POST", body }).catch(() => null)
+          if (!up || !up.ok) {
+            const j = up ? await up.json().catch(() => null) : null
+            return { ok: false, message: j?.message ?? "The claim was saved, but a receipt could not be uploaded. Open the claim to add it again." }
+          }
+        }
+      }
+      return res
+    }, onClose)
+
+  const dropExisting = (id: string) => run(() => removeTravelReceiptAction(orgSlug, id), () => setExisting((x) => x.filter((r) => r.id !== id)))
 
   const moneyField = (key: keyof Parts, label: string) => (
     <Field label={label}>
@@ -95,6 +120,39 @@ export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, currency, e
             <span className="text-lg font-semibold tabular-nums text-ink">{money(total, currency)}</span>
           </div>
           {total <= 0 && <p className="text-[13px] text-red-600">Enter at least one amount above.</p>}
+        </section>
+
+        <section className="space-y-3 rounded-2xl border border-line p-4">
+          <h3 className="text-[15px] font-semibold text-ink">Receipts</h3>
+          <p className="-mt-2 text-[13px] text-muted">Attach a photo or PDF of each receipt. You can take a photo or upload a file.</p>
+
+          {(existing.length > 0 || queue.length > 0) && (
+            <ul className="space-y-1.5">
+              {existing.map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-2 rounded-xl border border-line px-3 py-2 text-sm">
+                  <span className="flex min-w-0 items-center gap-2"><Paperclip className="h-3.5 w-3.5 flex-shrink-0 text-muted" aria-hidden /><span className="truncate text-ink">{r.name}</span></span>
+                  <span className="flex flex-shrink-0 items-center gap-1.5">
+                    <a href={`/api/travel/receipt?id=${r.id}`} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1 rounded-full border border-gray-300 px-3 text-xs font-semibold text-ink hover:bg-page"><Eye className="h-3.5 w-3.5" aria-hidden /> View</a>
+                    <button type="button" disabled={pending} onClick={() => dropExisting(r.id)} aria-label={`Remove ${r.name}`} className="text-gray-300 hover:text-red-600 disabled:opacity-50"><X className="h-4 w-4" aria-hidden /></button>
+                  </span>
+                </li>
+              ))}
+              {queue.map((file, i) => (
+                <li key={i} className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-line px-3 py-2 text-sm">
+                  <span className="flex min-w-0 items-center gap-2"><Paperclip className="h-3.5 w-3.5 flex-shrink-0 text-muted" aria-hidden /><span className="truncate text-ink">{file.name}</span><span className="flex-shrink-0 text-xs text-muted">not uploaded yet</span></span>
+                  <button type="button" onClick={() => setQueue((p) => p.filter((_, j) => j !== i))} aria-label={`Remove ${file.name}`} className="flex-shrink-0 text-gray-300 hover:text-red-600"><X className="h-4 w-4" aria-hidden /></button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex h-10 items-center gap-1.5 rounded-full border border-gray-300 px-4 text-sm font-semibold text-ink hover:bg-page"><Upload className="h-4 w-4" aria-hidden /> Upload file</button>
+            <button type="button" onClick={() => camRef.current?.click()} className="inline-flex h-10 items-center gap-1.5 rounded-full border border-gray-300 px-4 text-sm font-semibold text-ink hover:bg-page"><Camera className="h-4 w-4" aria-hidden /> Take photo</button>
+            <input ref={fileRef} type="file" accept="image/*,application/pdf" multiple className="sr-only" onChange={(e) => { addFiles(e.target.files); e.target.value = "" }} />
+            <input ref={camRef} type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { addFiles(e.target.files); e.target.value = "" }} />
+          </div>
+          <p className="text-xs text-muted">Receipts upload when you save. PDF, JPG or PNG, up to 10 MB each.</p>
         </section>
 
         <RunMessage message={message} />

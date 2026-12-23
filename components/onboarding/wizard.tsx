@@ -6,6 +6,7 @@ import { fieldCls, mainBtn, plainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { STEPS, type StepKey } from "@/lib/joiners"
+import { SectionFields, sectionComplete } from "@/components/onboarding/custom-sections"
 import type { FormView } from "@/server/joiner-form"
 import {
   saveDependentsAction, saveEducationAction, saveExperienceAction, saveSkillsAction, saveStepAction, submitFormAction,
@@ -17,10 +18,36 @@ type Edu = FormView["education"][number]
 type Exp = FormView["experience"][number]
 type Dep = FormView["dependents"][number]
 type Doc = FormView["docs"][number]
+type Section = FormView["custom"]["sections"][number]
+
+// The wizard's steps: the fixed sections, then any HR-built template sections, then Review & submit.
+type StepItem =
+  | { kind: "fixed"; key: string; label: string; fixedKey: StepKey }
+  | { kind: "custom"; key: string; label: string; section: Section }
+
+function buildSteps(customSecs: Section[]): StepItem[] {
+  const fixed = STEPS.filter((s) => s.key !== "review")
+  const review = STEPS.find((s) => s.key === "review")!
+  return [
+    ...fixed.map((s): StepItem => ({ kind: "fixed", key: s.key, label: s.label, fixedKey: s.key })),
+    ...customSecs.map((sec, i): StepItem => ({ kind: "custom", key: `custom-${i}`, label: sec.name, section: sec })),
+    { kind: "fixed", key: review.key, label: review.label, fixedKey: review.key },
+  ]
+}
+
+/** Open on the first fixed section not yet done; if all fixed are done, the first custom section, else Review. */
+function initialStep(data: FormView, steps: StepItem[], fixedCount: number): number {
+  const fi = STEPS.findIndex((s) => s.key !== "review" && !data.sectionsDone.includes(s.key))
+  if (fi >= 0) return fi
+  return data.custom.sections.length > 0 ? fixedCount : steps.length - 1
+}
 
 export function Wizard({ data }: { data: FormView }) {
   const { pending, message, run } = useRun()
-  const [step, setStep] = useState<number>(() => Math.max(0, data.sectionsDone.length < 9 ? firstUndone(data) : 8))
+  const customSecs = data.custom.sections
+  const steps = useMemo<StepItem[]>(() => buildSteps(customSecs), [customSecs])
+  const fixedCount = STEPS.filter((s) => s.key !== "review").length
+  const [step, setStep] = useState<number>(() => initialStep(data, steps, fixedCount))
   const [fields, setFields] = useState<Fields>(data.fields)
   const [skills, setSkills] = useState<string[]>(data.skills)
   const [edu, setEdu] = useState<Edu[]>(data.education.length ? data.education : [blankEdu()])
@@ -33,10 +60,15 @@ export function Wizard({ data }: { data: FormView }) {
   const [saved, setSaved] = useState(false)
   const [done, setDone] = useState(!!data.submittedAt && data.stage !== "CHANGES_REQUESTED")
 
-  const key = STEPS[step].key
+  const cur = steps[step] ?? steps[steps.length - 1]
   const set = (k: keyof Fields) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setFields((p) => ({ ...p, [k]: e.target.value }))
 
-  const completed = useMemo(() => completedSet({ fields, edu, exp, deps, isFresher, noDependents, docs }), [fields, edu, exp, deps, isFresher, noDependents, docs])
+  const completedFixed = useMemo(() => completedSet({ fields, edu, exp, deps, isFresher, noDependents, docs }), [fields, edu, exp, deps, isFresher, noDependents, docs])
+  const completed = useMemo(() => {
+    const s = new Set(completedFixed)
+    customSecs.forEach((sec, i) => { if (sectionComplete(sec)) s.add(`custom-${i}`) })
+    return s
+  }, [completedFixed, customSecs])
 
   async function persist(k: StepKey): Promise<{ ok: boolean; message?: string }> {
     setSaved(false)
@@ -53,7 +85,7 @@ export function Wizard({ data }: { data: FormView }) {
     return { ok: true }
   }
 
-  const go = (to: number) => run(() => persist(key), () => setStep(to))
+  const go = (to: number) => run(() => (cur.kind === "fixed" ? persist(cur.fixedKey) : Promise.resolve({ ok: true })), () => setStep(to))
 
   if (done) return <Submitted name={data.firstName} />
 
@@ -61,9 +93,9 @@ export function Wizard({ data }: { data: FormView }) {
     <div className="grid gap-6 lg:grid-cols-[15rem_1fr]">
       {/* Stepper */}
       <aside className="lg:sticky lg:top-6 lg:self-start">
-        <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">{completed.size} of 9 sections done</p>
+        <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">{[...completed].filter((k) => k !== "review").length} of {steps.length - 1} sections done</p>
         <ol className="space-y-1">
-          {STEPS.map((s, i) => (
+          {steps.map((s, i) => (
             <li key={s.key}>
               <button type="button" onClick={() => go(i)} aria-current={i === step ? "step" : undefined} className={cn("flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm", i === step ? "bg-ink text-white" : "text-muted hover:bg-white hover:text-ink")}>
                 <span className={cn("flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full text-[11px]", completed.has(s.key) ? "bg-emerald-500 text-white" : i === step ? "bg-white/20 text-white" : "bg-gray-200 text-gray-500")}>{completed.has(s.key) ? <Check className="h-3 w-3" aria-hidden /> : i + 1}</span>
@@ -77,25 +109,33 @@ export function Wizard({ data }: { data: FormView }) {
       {/* Step body */}
       <section className="rounded-2xl border border-line bg-white p-6">
         <div className="mb-5 flex items-center justify-between gap-3">
-          <h1 className="text-lg font-semibold text-ink">{STEPS[step].label}</h1>
+          <h1 className="text-lg font-semibold text-ink">{cur.label}</h1>
           <span className={cn("inline-flex items-center gap-1 text-xs", saved ? "text-emerald-700" : "text-muted")}>{pending ? <><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Saving…</> : saved ? <><Check className="h-3.5 w-3.5" aria-hidden /> Saved automatically</> : "Saved automatically"}</span>
         </div>
 
         {data.changesNote && data.stage === "CHANGES_REQUESTED" && <p className="mb-5 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"><strong>HR asked for changes:</strong> {data.changesNote}</p>}
 
-        {key === "about" && <About fields={fields} set={set} />}
-        {key === "address" && <Address fields={fields} set={set} permSame={permSame} setPermSame={setPermSame} />}
-        {key === "joining" && <Docs docs={docs} setDocs={setDocs} category="Joining documents" slots={data.docs} />}
-        {key === "education" && <Education rows={edu} setRows={setEdu} docs={docs} setDocs={setDocs} slots={data.docs} />}
-        {key === "experience" && <Experience rows={exp} setRows={setExp} skills={skills} setSkills={setSkills} isFresher={isFresher} setFresher={setFresher} />}
-        {key === "id" && <IdDocs fields={fields} set={set} docs={docs} setDocs={setDocs} slots={data.docs} />}
-        {key === "payslips" && <Payslips isFresher={isFresher} docs={docs} setDocs={setDocs} slots={data.docs} />}
-        {key === "dependents" && <Dependents rows={deps} setRows={setDeps} noDependents={noDependents} setNoDep={setNoDep} />}
-        {key === "review" && <Review completed={completed} onSubmit={() => run(() => submitFormAction(), () => setDone(true))} pending={pending} />}
+        {cur.kind === "fixed" && cur.fixedKey === "about" && <About fields={fields} set={set} />}
+        {cur.kind === "fixed" && cur.fixedKey === "address" && <Address fields={fields} set={set} permSame={permSame} setPermSame={setPermSame} />}
+        {cur.kind === "fixed" && cur.fixedKey === "joining" && <Docs docs={docs} setDocs={setDocs} category="Joining documents" slots={data.docs} />}
+        {cur.kind === "fixed" && cur.fixedKey === "education" && <Education rows={edu} setRows={setEdu} docs={docs} setDocs={setDocs} slots={data.docs} />}
+        {cur.kind === "fixed" && cur.fixedKey === "experience" && <Experience rows={exp} setRows={setExp} skills={skills} setSkills={setSkills} isFresher={isFresher} setFresher={setFresher} />}
+        {cur.kind === "fixed" && cur.fixedKey === "id" && <IdDocs fields={fields} set={set} docs={docs} setDocs={setDocs} slots={data.docs} />}
+        {cur.kind === "fixed" && cur.fixedKey === "payslips" && <Payslips isFresher={isFresher} docs={docs} setDocs={setDocs} slots={data.docs} />}
+        {cur.kind === "fixed" && cur.fixedKey === "dependents" && <Dependents rows={deps} setRows={setDeps} noDependents={noDependents} setNoDep={setNoDep} />}
+        {cur.kind === "custom" && (
+          <div>
+            <p className="mb-4 text-sm text-muted">Your employer asked for these. Answers save as you go.</p>
+            <SectionFields sec={cur.section} />
+          </div>
+        )}
+        {cur.kind === "fixed" && cur.fixedKey === "review" && (
+          <Review steps={steps} completed={completed} onSubmit={() => run(() => submitFormAction(), () => setDone(true))} pending={pending} />
+        )}
 
         <div className="mt-6"><RunMessage message={message} onlyErrors /></div>
 
-        {key !== "review" && (
+        {cur.key !== "review" && (
           <div className="mt-6 flex justify-between border-t border-line pt-5">
             <button type="button" disabled={pending || step === 0} onClick={() => go(step - 1)} className={plainBtn}><ChevronLeft className="h-4 w-4" aria-hidden /> Back</button>
             <button type="button" disabled={pending} onClick={() => go(step + 1)} className={mainBtn}>Save & continue <ChevronRight className="h-4 w-4" aria-hidden /></button>
@@ -255,14 +295,15 @@ function Dependents({ rows, setRows, noDependents, setNoDep }: { rows: Dep[]; se
   )
 }
 
-function Review({ completed, onSubmit, pending }: { completed: Set<string>; onSubmit: () => void; pending: boolean }) {
+function Review({ steps, completed, onSubmit, pending }: { steps: StepItem[]; completed: Set<string>; onSubmit: () => void; pending: boolean }) {
   const [agree, setAgree] = useState(false)
-  const missing = STEPS.filter((s) => s.key !== "review" && !completed.has(s.key))
+  const sections = steps.filter((s) => s.key !== "review")
+  const missing = sections.filter((s) => !completed.has(s.key))
   return (
     <div className="space-y-5">
       <p className="text-sm text-muted">Check that every section is done, then submit. HR will review your details and documents.</p>
       <ul className="space-y-2">
-        {STEPS.filter((s) => s.key !== "review").map((s) => (
+        {sections.map((s) => (
           <li key={s.key} className="flex items-center gap-2 text-sm"><span className={cn("flex h-5 w-5 items-center justify-center rounded-full", completed.has(s.key) ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700")}>{completed.has(s.key) ? <Check className="h-3.5 w-3.5" aria-hidden /> : <X className="h-3 w-3" aria-hidden />}</span><span className={completed.has(s.key) ? "text-ink" : "text-amber-800"}>{s.label}</span></li>
         ))}
       </ul>
@@ -337,11 +378,6 @@ function UploadRow({ doc, setDocs }: { doc: Doc; setDocs: React.Dispatch<React.S
 const blankEdu = (): Edu => ({ id: "", school: "", degree: "", field: "", completion: "", interests: "", notes: "" })
 const blankExp = (): Exp => ({ id: "", company: "", jobTitle: "", current: false, fromDate: "", toDate: "", description: "" })
 const blankDep = (): Dep => ({ id: "", name: "", relationship: "", dateOfBirth: "" })
-
-function firstUndone(data: FormView): number {
-  const i = STEPS.findIndex((s) => s.key !== "review" && !data.sectionsDone.includes(s.key))
-  return i < 0 ? 0 : i
-}
 
 function completedSet(s: { fields: Fields; edu: Edu[]; exp: Exp[]; deps: Dep[]; isFresher: boolean; noDependents: boolean; docs: Record<string, Doc> }): Set<string> {
   const up = (slot: string) => !!s.docs[slot]?.uploaded

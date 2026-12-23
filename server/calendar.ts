@@ -67,7 +67,7 @@ export async function calendarMonth(actor: Actor, month: string, today: Date): P
   const mine = contextFor(cal, self?.locationId ?? null)
   const events: CalendarEvent[] = []
   for (const h of cal.holidays)
-    if (!h.locationId || h.locationId === self?.locationId) events.push({ date: h.date, kind: "holiday", title: h.name, note: h.isOptional ? "Optional holiday" : "Holiday" })
+    if (!h.locationId || h.locationId === self?.locationId) events.push({ date: h.date, kind: "holiday", title: h.name, note: "Holiday" })
 
   for (const l of leaves) {
     const own = l.employeeId === id

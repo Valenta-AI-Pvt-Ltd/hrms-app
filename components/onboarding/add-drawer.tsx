@@ -8,20 +8,22 @@ import { EMPLOYEE_TYPES, LEVELS, SERVICE_LINES, SERVICE_REGIONS, WFH_CATEGORIES 
 import { addJoinerAction } from "@/server/actions/joiners"
 
 export type ManagerChoice = { id: string; name: string; code: string }
+export type TemplateChoice = { id: string; name: string; country: string | null }
 
 const empty = {
   firstName: "", lastName: "", personalEmail: "", mobile: "",
   designation: "", joiningDate: "", location: "", reportingManagerId: "",
-  level: "", employeeType: "", serviceLine: "", serviceRegion: "", wfhCategory: "",
+  level: "", employeeType: "", serviceLine: "", serviceRegion: "", wfhCategory: "", templateId: "",
 }
 
 /** The "Add candidate" side drawer: who they are, their job details (hidden from them), and the link toggle. */
-export function AddDrawer({ orgSlug, managers, onClose, onSaved }: { orgSlug: string; managers: ManagerChoice[]; onClose: () => void; onSaved: () => void }) {
+export function AddDrawer({ orgSlug, managers, templates, onClose, onSaved }: { orgSlug: string; managers: ManagerChoice[]; templates: TemplateChoice[]; onClose: () => void; onSaved: () => void }) {
   const { pending, message, run } = useRun()
   const [f, setF] = useState(empty)
   const set = (k: keyof typeof empty) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((p) => ({ ...p, [k]: e.target.value }))
 
-  const submit = (sendLink: boolean) => run(() => addJoinerAction(orgSlug, f, sendLink), onSaved)
+  // Dev helper: the result message carries the pre-onboarding link when email is off, so log it.
+  const submit = (sendLink: boolean) => run(() => addJoinerAction(orgSlug, f, sendLink).then((res) => { if (sendLink) console.log("[onboarding] send link →", res.message); return res }), onSaved)
 
   return (
     <Panel title="Add candidate" side wide busy={pending} onClose={onClose}>
@@ -57,6 +59,17 @@ export function AddDrawer({ orgSlug, managers, onClose, onSaved }: { orgSlug: st
             <L label="Service region"><Select value={f.serviceRegion} onChange={set("serviceRegion")} options={SERVICE_REGIONS} /></L>
           </div>
           <L label="WFH category"><Select value={f.wfhCategory} onChange={set("wfhCategory")} options={WFH_CATEGORIES} /></L>
+        </section>
+
+        <section className="space-y-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Onboarding form</h3>
+          <L label="Form template">
+            <select value={f.templateId} onChange={set("templateId")} className={fieldCls}>
+              <option value="">Default template</option>
+              {templates.map((t) => <option key={t.id} value={t.id}>{t.name}{t.country ? ` · ${t.country}` : ""}</option>)}
+            </select>
+          </L>
+          <p className="-mt-1 text-xs text-muted">{templates.length ? "Which documents and questions this candidate fills in. Leave on default to use your default template." : "No templates yet — this candidate gets the standard form. Build country-specific forms under Form templates."}</p>
         </section>
 
         <RunMessage message={message} onlyErrors />

@@ -9,12 +9,13 @@ import {
   addHolidayList,
   copyHolidaysForward,
   deleteHoliday,
+  importHolidays,
   setWeekendDays,
   type HolidayResult,
 } from "@/server/actions/holidays"
 import { WEEKDAY_NAMES } from "@/lib/calendar"
 
-type Holiday = { id: string; date: string; name: string; isOptional: boolean; location: string | null }
+type Holiday = { id: string; date: string; name: string; location: string | null }
 
 type Props = {
   orgSlug: string
@@ -51,9 +52,10 @@ export function HolidaySettings(p: Props) {
   const [result, setResult] = useState<HolidayResult | null>(null)
   const [pending, start] = useTransition()
   const [weekend, setWeekend] = useState<number[]>(p.weekendDays)
-  const [one, setOne] = useState({ date: "", name: "", locationId: "", isOptional: false })
-  const [paste, setPaste] = useState({ text: "", locationId: "", isOptional: false })
-  const [mode, setMode] = useState<"one" | "list">("one")
+  const [one, setOne] = useState({ date: "", name: "", locationId: "" })
+  const [paste, setPaste] = useState({ text: "", locationId: "" })
+  const [mode, setMode] = useState<"one" | "list" | "csv">("one")
+  const [csvName, setCsvName] = useState<string | null>(null)
 
   function run(fn: () => Promise<HolidayResult>, onOk?: () => void) {
     start(async () => {
@@ -150,7 +152,6 @@ export function HolidaySettings(p: Props) {
                         <span className="inline-block w-28 text-muted">{dayLabel(h.date)}</span>
                         <span className="font-medium">{h.name}</span>
                         {h.location && <span className="ml-2 rounded bg-brand-tint px-1.5 py-0.5 text-xs font-medium text-brand-dark">{h.location} only</span>}
-                        {h.isOptional && <span className="ml-2 rounded bg-sky-50 px-1.5 py-0.5 text-xs text-sky-800">Optional</span>}
                       </span>
                       <button
                         className="text-xs font-medium text-brand hover:underline disabled:opacity-50"
@@ -185,6 +186,7 @@ export function HolidaySettings(p: Props) {
         <div className="flex gap-4 text-sm">
           <button className={mode === "one" ? "font-semibold" : "font-medium text-muted hover:text-brand"} onClick={() => setMode("one")}>Add one</button>
           <button className={mode === "list" ? "font-semibold" : "font-medium text-muted hover:text-brand"} onClick={() => setMode("list")}>Paste a list</button>
+          <button className={mode === "csv" ? "font-semibold" : "font-medium text-muted hover:text-brand"} onClick={() => setMode("csv")}>Upload CSV</button>
         </div>
 
         {mode === "one" ? (
@@ -194,7 +196,7 @@ export function HolidaySettings(p: Props) {
               e.preventDefault()
               run(
                 () => addHoliday(p.orgSlug, { ...one, locationId: one.locationId || null }),
-                () => setOne({ date: "", name: "", locationId: "", isOptional: false })
+                () => setOne({ date: "", name: "", locationId: "" })
               )
             }}
           >
@@ -206,17 +208,13 @@ export function HolidaySettings(p: Props) {
               Name
               <input required maxLength={80} value={one.name} onChange={(e) => setOne({ ...one, name: e.target.value })} className={input} placeholder="Diwali" />
             </label>
-            <label className="text-xs font-medium text-muted">
+            <label className="text-xs font-medium text-muted sm:col-span-2">
               Applies to
               <LocationPicker value={one.locationId} onChange={(v) => setOne({ ...one, locationId: v })} locations={p.locations} />
             </label>
-            <label className="flex items-center gap-2 self-end pb-2 text-sm">
-              <input type="checkbox" checked={one.isOptional} onChange={(e) => setOne({ ...one, isOptional: e.target.checked })} />
-              Optional (shown, but still a working day)
-            </label>
             <div className="sm:col-span-2"><button className={btn} disabled={pending}>Add holiday</button></div>
           </form>
-        ) : (
+        ) : mode === "list" ? (
           <form
             className="space-y-3"
             onSubmit={(e) => {
@@ -238,20 +236,81 @@ export function HolidaySettings(p: Props) {
                 placeholder={"2026-01-26, Republic Day\n15/08/2026 Independence Day"}
               />
             </label>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="text-xs font-medium text-muted">
-                Applies to
-                <LocationPicker value={paste.locationId} onChange={(v) => setPaste({ ...paste, locationId: v })} locations={p.locations} />
-              </label>
-              <label className="flex items-center gap-2 self-end pb-2 text-sm">
-                <input type="checkbox" checked={paste.isOptional} onChange={(e) => setPaste({ ...paste, isOptional: e.target.checked })} />
-                All optional
-              </label>
-            </div>
+            <label className="block text-xs font-medium text-muted sm:max-w-xs">
+              Applies to
+              <LocationPicker value={paste.locationId} onChange={(v) => setPaste({ ...paste, locationId: v })} locations={p.locations} />
+            </label>
             <button className={btn} disabled={pending}>Add list</button>
           </form>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-sm text-muted">
+              Upload a CSV with columns <span className="font-mono text-ink">date, name, location</span>. Save your Excel sheet as CSV
+              (File → Save As → CSV). The location column is optional — leave it blank for everyone, or use one of your location names.
+            </p>
+            <p className="rounded-lg bg-page px-3 py-2 font-mono text-xs text-muted">
+              date,name,location<br />2027-01-26,Republic Day,<br />2027-08-15,Independence Day,Mumbai
+            </p>
+            <label className="inline-flex cursor-pointer items-center gap-2">
+              <span className={btn}>Choose CSV file</span>
+              <span className="text-sm text-muted">{csvName ?? "No file chosen"}</span>
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                className="hidden"
+                disabled={pending}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ""
+                  if (!file) return
+                  setCsvName(file.name)
+                  const rows = parseCsvHolidays(await file.text())
+                  if (rows.length === 0) { setResult({ ok: false, message: "That file has no holiday rows. Use columns: date, name, location." }); return }
+                  run(() => importHolidays(p.orgSlug, rows))
+                }}
+              />
+            </label>
+          </div>
         )}
       </section>
     </div>
   )
+}
+
+/** Turns CSV text into holiday rows (date, name, location), skipping a header row if present. */
+function parseCsvHolidays(text: string): { date: string; name: string; location: string }[] {
+  const rows = parseCsvRows(text)
+  if (rows.length === 0) return []
+  const looksLikeDate = (s: string) => /\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}/.test(s.trim())
+  const start = looksLikeDate(rows[0][0] ?? "") ? 0 : 1 // skip a header row when the first cell is not a date
+  const out: { date: string; name: string; location: string }[] = []
+  for (let i = start; i < rows.length; i++) {
+    const r = rows[i]
+    const date = (r[0] ?? "").trim()
+    const name = (r[1] ?? "").trim()
+    const location = (r[2] ?? "").trim()
+    if (!date && !name) continue
+    out.push({ date, name, location })
+  }
+  return out.slice(0, 500)
+}
+
+/** A small CSV reader: quoted fields, escaped "" quotes and CRLF line endings. */
+function parseCsvRows(text: string): string[][] {
+  const rows: string[][] = []
+  let row: string[] = []
+  let field = ""
+  let inQuotes = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (inQuotes) {
+      if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++ } else inQuotes = false }
+      else field += c
+    } else if (c === '"') inQuotes = true
+    else if (c === ",") { row.push(field); field = "" }
+    else if (c === "\n") { row.push(field); rows.push(row); row = []; field = "" }
+    else if (c !== "\r") field += c
+  }
+  if (field.length || row.length) { row.push(field); rows.push(row) }
+  return rows.filter((r) => r.some((c) => c.trim() !== ""))
 }

@@ -49,7 +49,7 @@ export type MySpace = {
   balances: { id: string; name: string; code: string; color: string | null; available: number; booked: number; entitled: number }[]
   timesheet: { toSend: string[]; minutes: number } // days not sent yet, and the work of this week
   courses: { id: string; title: string; progress: number; url: string | null; due: string | null }[]
-  holidays: { id: string; name: string; date: string; optional: boolean }[]
+  holidays: { id: string; name: string; date: string }[]
 }
 
 const nameOf = (e: { firstName: string; lastName: string; displayName: string | null }) =>
@@ -111,7 +111,7 @@ export async function getMySpace(orgId: string, employeeId: string, timezone: st
     // Next holidays for everyone, or for my location
     unscopedPrisma.holiday.findMany({
       where: { orgId, date: { gte: today }, OR: [{ locationId: null }, ...(me.locationId ? [{ locationId: me.locationId }] : [])] },
-      select: { id: true, name: true, date: true, isOptional: true },
+      select: { id: true, name: true, date: true },
       orderBy: { date: "asc" },
       take: 4,
     }),
@@ -225,6 +225,6 @@ export async function getMySpace(orgId: string, employeeId: string, timezone: st
       url: e.course.url,
       due: e.dueDate ? e.dueDate.toISOString().slice(0, 10) : null,
     })),
-    holidays: holidays.map((h) => ({ id: h.id, name: h.name, date: h.date.toISOString().slice(0, 10), optional: h.isOptional })),
+    holidays: holidays.map((h) => ({ id: h.id, name: h.name, date: h.date.toISOString().slice(0, 10) })),
   }
 }

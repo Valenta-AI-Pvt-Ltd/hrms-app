@@ -26,7 +26,7 @@ export default async function HolidaysPage({
   const [holidays, locations, previousCount] = await Promise.all([
     unscopedPrisma.holiday.findMany({
       where: { orgId: actor.orgId, date: { gte: new Date(Date.UTC(year, 0, 1)), lte: new Date(Date.UTC(year, 11, 31)) } },
-      select: { id: true, date: true, name: true, isOptional: true, location: { select: { id: true, name: true } } },
+      select: { id: true, date: true, name: true, location: { select: { id: true, name: true } } },
       orderBy: [{ date: "asc" }, { name: "asc" }],
     }),
     unscopedPrisma.location.findMany({ where: { orgId: actor.orgId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
@@ -54,7 +54,6 @@ export default async function HolidaysPage({
           id: h.id,
           date: h.date.toISOString().slice(0, 10),
           name: h.name,
-          isOptional: h.isOptional,
           location: h.location?.name ?? null,
         }))}
       />
