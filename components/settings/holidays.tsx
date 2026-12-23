@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useDisplay } from "@/components/display-provider"
 import { useState, useTransition } from "react"
 import Link from "next/link"
@@ -201,11 +202,11 @@ export function HolidaySettings(p: Props) {
             }}
           >
             <label className="text-xs font-medium text-muted">
-              Date
+              Date<RequiredMark />
               <input type="date" required value={one.date} onChange={(e) => setOne({ ...one, date: e.target.value })} className={input} />
             </label>
             <label className="text-xs font-medium text-muted">
-              Name
+              Name<RequiredMark />
               <input required maxLength={80} value={one.name} onChange={(e) => setOne({ ...one, name: e.target.value })} className={input} placeholder="Diwali" />
             </label>
             <label className="text-xs font-medium text-muted sm:col-span-2">
@@ -226,7 +227,7 @@ export function HolidaySettings(p: Props) {
             }}
           >
             <label className="block text-xs font-medium text-muted">
-              One holiday per line: a date, then the name
+              One holiday per line: a date, then the name<RequiredMark />
               <textarea
                 required
                 rows={6}

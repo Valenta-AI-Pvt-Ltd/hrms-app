@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { updateCompany } from "@/server/actions/company"
@@ -53,11 +54,12 @@ export function CompanyForm({
 
   return (
     <form onSubmit={submit} className="space-y-5">
+      <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
       <section className="rounded-2xl border border-line bg-white">
         <h2 className="border-b border-line px-5 py-4 text-base font-semibold text-ink">Company</h2>
         <div className="grid gap-4 px-5 py-5 sm:grid-cols-2">
           <label className="block text-sm">
-            <span className="text-muted">Company name *</span>
+            <span className="text-muted">Company name<RequiredMark /></span>
             <input className={inputCls} value={form.name} onChange={set("name")} maxLength={120} required />
           </label>
           <label className="block text-sm">
@@ -76,15 +78,15 @@ export function CompanyForm({
         <h2 className="border-b border-line px-5 py-4 text-base font-semibold text-ink">Region</h2>
         <div className="grid gap-4 px-5 py-5 sm:grid-cols-2">
           <label className="block text-sm">
-            <span className="text-muted">Country (2 letters)</span>
+            <span className="text-muted">Country (2 letters)<RequiredMark /></span>
             <input className={inputCls} value={form.country} onChange={set("country")} maxLength={2} placeholder="IN" required />
           </label>
           <label className="block text-sm">
-            <span className="text-muted">Currency (3 letters)</span>
+            <span className="text-muted">Currency (3 letters)<RequiredMark /></span>
             <input className={inputCls} value={form.currency} onChange={set("currency")} maxLength={3} placeholder="INR" required />
           </label>
           <label className="block text-sm">
-            <span className="text-muted">Time zone</span>
+            <span className="text-muted">Time zone<RequiredMark /></span>
             <input className={inputCls} list="tz-list" value={form.timezone} onChange={set("timezone")} required />
             <datalist id="tz-list">
               {timeZones.map((z) => (

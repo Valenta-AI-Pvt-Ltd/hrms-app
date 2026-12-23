@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useRef, useState } from "react"
 import { Camera, Eye, Paperclip, Upload, X } from "lucide-react"
 import { Field, fieldCls, mainBtn, Panel, plainBtn } from "@/components/it-assets/panel"
@@ -76,7 +77,7 @@ export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, currency, e
           {editing ? (
             <p className="text-[13px] font-semibold text-ink">Employee: <span className="font-normal">{editing.person.name} · #{editing.person.code}</span></p>
           ) : (
-            <Field label={<>Employee <span className="text-red-600">*</span></>}>
+            <Field label={<>Employee<RequiredMark /></>}>
               <select required value={f.employeeId} onChange={(e) => setF(empty(e.target.value))} disabled={!isHr && choices.length <= 1} className={fieldCls}>
                 {choices.length === 0 && <option value="">Nobody to choose</option>}
                 {choices.map((c) => <option key={c.id} value={c.id}>{c.name} · #{c.code}</option>)}
@@ -93,24 +94,24 @@ export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, currency, e
 
         <section className="space-y-4 rounded-2xl border border-line p-4">
           <h3 className="text-[15px] font-semibold text-ink">The trip</h3>
-          <Field label={<>Place of visit <span className="text-red-600">*</span></>}>
+          <Field label={<>Place of visit<RequiredMark /></>}>
             <input required maxLength={120} value={f.placeOfVisit} onChange={(e) => put({ placeOfVisit: e.target.value })} placeholder="e.g. Dubai" className={fieldCls} />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={<>Trip start date <span className="text-red-600">*</span></>}>
+            <Field label={<>Trip start date<RequiredMark /></>}>
               <input type="date" required value={f.tripStartDate} onChange={(e) => put({ tripStartDate: e.target.value })} className={fieldCls} />
             </Field>
-            <Field label={<>Trip end date <span className="text-red-600">*</span></>}>
+            <Field label={<>Trip end date<RequiredMark /></>}>
               <input type="date" required min={f.tripStartDate || undefined} value={f.tripEndDate} onChange={(e) => put({ tripEndDate: e.target.value })} className={fieldCls} />
             </Field>
           </div>
-          <Field label={<>Purpose <span className="text-red-600">*</span></>}>
+          <Field label={<>Purpose<RequiredMark /></>}>
             <textarea required rows={2} maxLength={2000} value={f.purpose} onChange={(e) => put({ purpose: e.target.value })} placeholder="e.g. Customer workshop" className={cn(fieldCls, "h-auto py-2")} />
           </Field>
         </section>
 
         <section className="space-y-4 rounded-2xl border border-line p-4">
-          <h3 className="text-[15px] font-semibold text-ink">Amounts</h3>
+          <h3 className="text-[15px] font-semibold text-ink">Amounts<RequiredMark /></h3>
           <p className="-mt-2 text-[13px] text-muted">Enter what each part cost. The total is added up for you.</p>
           <div className="grid gap-4 sm:grid-cols-2">
             {EXPENSE_CATEGORIES.map((c) => <div key={c.key}>{moneyField(c.key, c.label)}</div>)}

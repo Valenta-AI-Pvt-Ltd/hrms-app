@@ -9,6 +9,7 @@ import { FEEDBACK_KINDS } from "@/lib/feedback"
 import { cn } from "@/lib/utils"
 import { deleteFeedback, sendFeedback } from "@/server/actions/feeds"
 import type { Colleague, FeedbackRow } from "@/server/feedback"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 const card = "rounded-xl border border-line bg-white"
 const field = "mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-ink"
@@ -34,24 +35,25 @@ export function Feedback({ orgSlug, people, received, given }: { orgSlug: string
         <div>
           <h2 className="text-[15px] font-semibold text-ink">Give feedback</h2>
           <p className="text-sm text-muted">Only you and the person you choose can read it.</p>
+          <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="text-sm text-muted">
-            Colleague *
+            Colleague<RequiredMark />
             <select required value={toId} onChange={(e) => setToId(e.target.value)} className={field}>
               <option value="">Choose</option>
               {people.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.code})</option>)}
             </select>
           </label>
           <label className="text-sm text-muted">
-            Kind *
+            Kind<RequiredMark />
             <select value={kind} onChange={(e) => setKind(e.target.value)} className={field}>
               {Object.entries(FEEDBACK_KINDS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
             </select>
           </label>
         </div>
         <label className="block text-sm text-muted">
-          Feedback *
+          Feedback<RequiredMark />
           <textarea required rows={3} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} className={field} />
         </label>
         <div className="flex flex-wrap items-center gap-3">

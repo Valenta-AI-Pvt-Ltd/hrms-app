@@ -84,7 +84,6 @@ export type JoinerShape = {
   maritalStatus: string | null
   emergencyName: string | null
   emergencyNumber: string | null
-  aboutMe: string | null
   curStreet: string | null
   curCity: string | null
   curState: string | null
@@ -96,23 +95,27 @@ export type JoinerShape = {
   isFresher: boolean
   noDependents: boolean
 }
-type Counts = { docs: Set<string>; education: number; experience: number; dependents: number }
+export type Counts = { docs: Set<string>; education: number; experience: number; dependents: number }
 
 const has = (v: unknown) => v !== null && v !== undefined && String(v).trim() !== ""
 
-/** Is one step filled in enough to count as done? Used for the stepper ticks and the progress bar. */
+/**
+ * Is one step filled in enough to count as done? The one rule for the candidate's stepper ticks, HR's progress
+ * bar and the submit check, so they always agree. Only ask for what the form shows as needed: "About you" is
+ * optional, and skills are typed on the Experience step, so they count there.
+ */
 export function stepComplete(j: JoinerShape, step: StepKey, c: Counts): boolean {
   switch (step) {
     case "about":
-      return [j.firstName, j.lastName, j.dateOfBirth, j.fatherName, j.gender, j.maritalStatus, j.emergencyName, j.emergencyNumber, j.aboutMe].every(has)
+      return [j.firstName, j.lastName, j.dateOfBirth, j.fatherName, j.gender, j.maritalStatus, j.emergencyName, j.emergencyNumber].every(has)
     case "address":
       return [j.curStreet, j.curCity, j.curState, j.curPin, j.curCountry].every(has) && (j.permSame || has(j.permStreet))
     case "joining":
-      return c.docs.has("resume") && c.docs.has("offer") && j.skills.length > 0 && (j.isFresher || c.docs.has("relieving"))
+      return c.docs.has("resume") && c.docs.has("offer") && (j.isFresher || c.docs.has("relieving"))
     case "education":
       return c.education > 0 && c.docs.has("degree")
     case "experience":
-      return j.isFresher || c.experience > 0
+      return j.skills.length > 0 && (j.isFresher || c.experience > 0)
     case "id":
       return c.docs.has("aadhaar") && c.docs.has("pan") && c.docs.has("photo")
     case "payslips":

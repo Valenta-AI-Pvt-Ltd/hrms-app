@@ -7,6 +7,7 @@ import { PAYMENT_FIELDS } from "@/lib/payment-fields"
 import { getDisplay } from "@/lib/preferences"
 import { fieldsOf, PROFILE_FIELDS, PROFILE_LISTS, type ListName, type ProfileSection } from "@/lib/profile-fields"
 import { unscopedPrisma } from "@/lib/prisma"
+import { readRoles } from "@/lib/work-roles"
 import { FORM_NAMES, RELATED_FORMS, type Line } from "@/lib/related-forms"
 import { documentRows } from "@/server/documents"
 import { maskedPayment } from "@/server/payment-details"
@@ -64,12 +65,23 @@ export const loadPrintProfile = cache(async (orgSlug: string, employeeId: string
       const value = f.type === "date" ? show.day(raw) : f.type === "employee" ? (buddy ? `${buddy.firstName} ${buddy.lastName}` : "") : raw
       return value ? { label: f.label, value, wide: f.type === "long" } : []
     })
+  const span = (from: string | null, to: string | null) => (from || to ? `${from ? show.day(from) : "?"} – ${to ? show.day(to) : "Present"}` : "")
   const entriesOf = (name: ListName, rows: Record<string, string>[]) =>
     rows.map((r) => {
       const [first, ...rest] = PROFILE_LISTS[name].fields
+      const roles = readRoles(r.roles)
       return {
         title: r[first.key],
-        lines: rest.flatMap((f) => (r[f.key] ? { label: f.label, value: f.type === "date" ? show.day(r[f.key]) : r[f.key], wide: f.type === "long" } : [])),
+        lines: rest.flatMap((f): Line[] => {
+          // With roles, each role is a line of its own and the company's summary fields are left out
+          if (f.type === "roles")
+            return roles.flatMap((role) => [
+              { label: role.jobTitle ?? "Role", value: span(role.fromDate, role.toDate) || "–", wide: false },
+              ...(role.description ? [{ label: "Responsibilities", value: role.description, wide: true }] : []),
+            ])
+          if (f.derived && roles.length) return []
+          return r[f.key] ? [{ label: f.label, value: f.type === "date" ? show.day(r[f.key]) : r[f.key], wide: f.type === "long" }] : []
+        }),
       }
     })
 

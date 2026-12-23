@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useState } from "react"
 import { Panel, fieldCls, mainBtn, plainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
@@ -22,13 +23,14 @@ export function EditFolder({ orgSlug, folder, role, onClose, onSaved }: { orgSlu
   return (
     <Panel title="Folder settings" side busy={pending} onClose={onClose}>
       <div className="space-y-4">
-        <label className="block text-[13px] font-semibold text-ink">Name<input value={f.name} onChange={set("name")} className={fieldCls} /></label>
+        <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
+        <label className="block text-[13px] font-semibold text-ink">Name<RequiredMark /><input value={f.name} onChange={set("name")} className={fieldCls} /></label>
         <label className="block text-[13px] font-semibold text-ink">Description<input value={f.description} onChange={set("description")} className={fieldCls} /></label>
         {folder.scope === "ORG" && <label className="block text-[13px] font-semibold text-ink">Group<select value={f.section} onChange={set("section")} className={fieldCls}>{SECTIONS.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>}
         {admin && (
           <>
             <label className="block text-[13px] font-semibold text-ink">Visible to<select value={f.visibility} onChange={set("visibility")} className={fieldCls}>{VISIBILITY.map((v) => <option key={v} value={v}>{VISIBILITY_LABEL[v]}</option>)}</select></label>
-            {((folder.scope === "ORG" && f.visibility === "TEAM") || folder.scope === "TEAM") && <label className="block text-[13px] font-semibold text-ink">Which team<input value={f.team} onChange={set("team")} placeholder="e.g. Finance" className={fieldCls} /><span className="mt-1 block text-[11px] font-normal text-muted">Must match the department name exactly.</span></label>}
+            {((folder.scope === "ORG" && f.visibility === "TEAM") || folder.scope === "TEAM") && <label className="block text-[13px] font-semibold text-ink">Which team<RequiredMark /><input value={f.team} onChange={set("team")} placeholder="e.g. Finance" className={fieldCls} /><span className="mt-1 block text-[11px] font-normal text-muted">Must match the department name exactly.</span></label>}
             <label className="block text-[13px] font-semibold text-ink">Who can upload<select value={f.uploader} onChange={set("uploader")} className={fieldCls}>{UPLOADERS.map((u) => <option key={u} value={u}>{UPLOADER_LABEL[u]}</option>)}</select></label>
             <div className="grid grid-cols-2 gap-3">
               <label className="block text-[13px] font-semibold text-ink">Badge<input value={f.badge} onChange={set("badge")} placeholder="e.g. Current" className={fieldCls} /></label>

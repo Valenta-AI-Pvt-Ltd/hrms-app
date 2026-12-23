@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { ArrowLeft, Info, Mail } from "lucide-react"
 import { AuthShell, inputClass, labelClass, primaryButtonClass } from "@/components/auth/auth-shell"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 /*
   UI ONLY: password reset is pending.
@@ -31,7 +32,7 @@ export default function ForgotPasswordPage() {
       <form aria-disabled="true" className="space-y-5">
         <fieldset disabled className="space-y-5">
           <div>
-            <label htmlFor="email" className={labelClass}>Work email</label>
+            <label htmlFor="email" className={labelClass}>Work email<RequiredMark /></label>
             <div className="relative">
               <Mail className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-[18px] w-[18px] text-gray-400" aria-hidden />
               <input

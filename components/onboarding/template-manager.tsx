@@ -9,6 +9,7 @@ import { useRun } from "@/components/use-run"
 import { createDefaultTemplateAction, createTemplateAction, deleteTemplateAction, saveTemplateAction } from "@/server/actions/form-templates"
 import { COUNTRIES, DEFAULT_SECTION, FIELD_TYPE_LABEL, FIELD_TYPES, MAX_SECTIONS, needsOptions, sectionNames, sectionOf, type FieldDraft, type FieldType, type TemplateDetail } from "@/lib/form-templates"
 import { cn } from "@/lib/utils"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 const ghostBtn = "inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-page disabled:opacity-50"
 const field = "w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none focus:border-brand"
@@ -205,9 +206,10 @@ function TemplateEditor({ orgSlug, template }: { orgSlug: string; template: Temp
 
   return (
     <div className="space-y-4 rounded-2xl border border-line bg-white p-5">
+      <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block text-sm">
-          <span className="mb-1 block font-medium text-ink">Template name</span>
+          <span className="mb-1 block font-medium text-ink">Template name<RequiredMark /></span>
           <input value={name} onChange={(e) => setName(e.target.value)} className={field} />
         </label>
         <label className="block text-sm">

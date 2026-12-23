@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useState } from "react"
 import { Check, Loader2, Upload } from "lucide-react"
 import { fieldCls } from "@/components/it-assets/panel"
@@ -46,7 +47,7 @@ export function sectionComplete(sec: Section): boolean {
 function Label({ field, children, wide }: { field: Field; children: React.ReactNode; wide?: boolean }) {
   return (
     <label className={cn("block text-[13px] font-semibold text-ink", wide && "sm:col-span-2")}>
-      {field.label}{field.required && <span className="ml-0.5 text-red-600">*</span>}
+      {field.label}{field.required && <RequiredMark />}
       {children}
       {field.help && <span className="mt-1 block text-xs font-normal text-muted">{field.help}</span>}
     </label>
@@ -156,7 +157,7 @@ function FileField({ field }: { field: Field }) {
     <div className="sm:col-span-2 rounded-xl border border-line px-3 py-2.5">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <span className="block text-[13px] font-semibold text-ink">{field.label}{field.required && <span className="ml-0.5 text-red-600">*</span>}</span>
+          <span className="block text-[13px] font-semibold text-ink">{field.label}{field.required && <RequiredMark />}</span>
           <span className="block truncate text-xs text-muted">{name ? name : "Not uploaded"}{field.help ? ` · ${field.help}` : ""}</span>
         </div>
         <label className="inline-flex flex-shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-gray-300 px-3 py-1.5 text-xs font-semibold text-ink hover:bg-page">

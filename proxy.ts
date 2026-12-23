@@ -8,6 +8,7 @@ const PUBLIC_ROUTES = [
   "/", "/pricing", "/login", "/signup", "/forgot-password", "/reset-password", "/invite",
   "/onboard", "/api/onboard", // candidate pre-onboarding: reached by a private link + one-time code, no account
   "/api/auth", "/api/billing/webhook", "/api/signup",
+  "/api/places", // country, state and city lists for address dropdowns (public data; the onboarding form has no account)
   "/api/cron", // checks CRON_SECRET itself
 ]
 

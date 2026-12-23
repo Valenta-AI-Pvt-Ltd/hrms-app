@@ -10,6 +10,7 @@ import type { Showing } from "@/lib/it-assets"
 import { startExit } from "@/server/actions/clearance"
 import { DeskBar } from "./desk-bar"
 import { Chips, Choice, Days, filterHeading, FilterForm, PeopleFields, same, wrongDates, type PeopleLists } from "./filter-fields"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 type Lists = PeopleLists & { designations: string[]; reportingTo: Picked }
 type Props = { orgSlug: string; filters: ClearanceFilters; options: Showing[]; lists: Lists; mayExport: boolean; isHr: boolean }
@@ -89,8 +90,8 @@ function StartForm({ orgSlug, onClose }: { orgSlug: string; onClose: () => void 
             run(async () => (person ? startExit(orgSlug, person.id, day) : { ok: false, message: "Choose the employee from the list" }))
           }}
         >
-          <PersonPicker label="Employee leaving" placeholder="Type a name" value={person} onChange={setPerson} />
-          <Field label="Relieving date">
+          <PersonPicker label="Employee leaving" placeholder="Type a name" value={person} onChange={setPerson} required />
+          <Field label={<>Relieving date<RequiredMark /></>}>
             <input type="date" required value={day} onChange={(e) => setDay(e.target.value)} className={fieldCls} />
           </Field>
           <p className="text-[13px] text-muted">The employee and the reporting manager get a notice. After each sign-off the next team is told.</p>

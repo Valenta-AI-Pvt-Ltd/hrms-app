@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
+import { RequiredMark } from "@/components/ui/required-mark"
 import {
   offboardingPreview,
   offboardEmployee,
@@ -93,7 +94,7 @@ export function LeaverActions({ orgSlug, employeeId, name, hasLeft, exitDate, to
       }}
     >
       <label className="block text-xs text-gray-600">
-        Last day (today or earlier)
+        Last day (today or earlier)<RequiredMark />
         <input type="date" required max={today} value={date} onChange={(e) => setDate(e.target.value)} className={input} />
       </label>
 
@@ -119,7 +120,7 @@ export function LeaverActions({ orgSlug, employeeId, name, hasLeft, exitDate, to
 
       {needsManager && (
         <label className="block text-xs text-gray-600">
-          New manager for the direct reports
+          New manager for the direct reports<RequiredMark />
           <select required value={managerId} onChange={(e) => setManagerId(e.target.value)} className={input}>
             <option value="">Choose…</option>
             {p.managers.map((m) => (

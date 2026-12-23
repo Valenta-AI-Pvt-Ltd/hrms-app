@@ -14,6 +14,7 @@ import { sendMail, esc, mailIsOn } from "@/lib/mail"
 import { notifyUser } from "@/lib/notify"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getDisplay } from "@/lib/preferences"
+import { rolesOf, rolesSummary } from "@/lib/work-roles"
 
 /*
  * Pre-onboarding, HR side: the candidate pipeline, adding a candidate, sending the private link,
@@ -319,7 +320,7 @@ export async function reviewData(actor: Actor, id: string) {
       skills: j.skills,
       isFresher: j.isFresher,
       education: j.education.map((e) => ({ school: e.school, degree: e.degree, field: e.field, completion: e.completion, interests: e.interests, notes: e.notes })),
-      experience: j.experience.map((e) => ({ company: e.company, jobTitle: e.jobTitle, current: e.current === "current", fromDate: e.fromDate, toDate: e.toDate, description: e.description })),
+      experience: j.experience.map((e) => ({ company: e.company, jobTitle: e.jobTitle, current: e.current === "current", fromDate: e.fromDate, toDate: e.toDate, description: e.description, roles: rolesOf(e) })),
       noDependents: j.noDependents,
       dependents: j.dependents.map((d) => ({ name: d.name, relationship: d.relationship, dateOfBirth: d.dateOfBirth })),
     },
@@ -437,6 +438,23 @@ const DOC_TYPE_MAP: Record<string, string> = {
 }
 
 const yearToDate = (s: string | null) => (s && /^\d{4}$/.test(s.trim()) ? new Date(`${s.trim()}-01-01`) : null)
+/**
+ * A candidate's entry as profile work experience: each role starting on the first day of its month and
+ * ending on the last, and the company's title and dates from them. An entry without roles keeps its one job.
+ */
+function profileRoles(e: Parameters<typeof rolesOf>[0]) {
+  const roles = rolesOf(e).map((r) => ({ ...r, fromDate: monthToDay(r.fromDate), toDate: monthToDay(r.toDate, true) }))
+  if (!roles.length) return { jobTitle: e.jobTitle, fromDate: monthToDate(e.fromDate), toDate: e.current === "current" ? null : monthToDate(e.toDate), description: e.description }
+  const s = rolesSummary(roles)
+  return { roles, jobTitle: s.jobTitle, fromDate: dayToDate(s.fromDate), toDate: dayToDate(s.toDate), description: null }
+}
+/** "2021-12" as "2021-12-01", or as "2021-12-31" for the end of a role. */
+function monthToDay(s: string | null, end = false): string | null {
+  const m = s && /^(\d{4})-(\d{2})$/.exec(s.trim())
+  if (!m) return null
+  const day = end ? new Date(Date.UTC(Number(m[1]), Number(m[2]), 0)).getUTCDate() : 1
+  return `${m[1]}-${m[2]}-${String(day).padStart(2, "0")}`
+}
 const monthToDate = (s: string | null) => (s && /^\d{4}-\d{2}$/.test(s.trim()) ? new Date(`${s.trim()}-01`) : null)
 const dayToDate = (s: string | null) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s.trim()) ? new Date(s.trim()) : null)
 function joinAddress(parts: (string | null)[]): string | null {
@@ -484,7 +502,7 @@ async function performConversion(j: JoinerToConvert, actingUserId: string, orgSl
     }
     const exp = j.experience.filter((e) => e.company?.trim())
     if (exp.length) {
-      await tx.employeeWorkExperience.createMany({ data: exp.map((e) => ({ orgId: j.orgId, employeeId: emp.id, companyName: e.company!.trim(), jobTitle: e.jobTitle, fromDate: monthToDate(e.fromDate), toDate: e.current === "current" ? null : monthToDate(e.toDate), description: e.description })) })
+      await tx.employeeWorkExperience.createMany({ data: exp.map((e) => ({ orgId: j.orgId, employeeId: emp.id, companyName: e.company!.trim(), ...profileRoles(e) })) })
     }
     const deps = j.dependents.filter((d) => d.name?.trim())
     if (deps.length) {

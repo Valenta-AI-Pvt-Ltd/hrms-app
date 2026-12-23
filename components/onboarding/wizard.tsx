@@ -5,8 +5,11 @@ import { Check, CheckCircle2, ChevronLeft, ChevronRight, Loader2, Plus, Trash2, 
 import { fieldCls, mainBtn, plainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
-import { STEPS, type StepKey } from "@/lib/joiners"
+import { STEPS, stepComplete, type StepKey } from "@/lib/joiners"
 import { SectionFields, sectionComplete } from "@/components/onboarding/custom-sections"
+import { AddressPlaceFields } from "@/components/address-place-fields"
+import { RequiredMark } from "@/components/ui/required-mark"
+import { blankRole, fromDrafts, toDrafts, WorkRolesInput, type RoleDraft } from "@/components/work-roles-input"
 import type { FormView } from "@/server/joiner-form"
 import {
   saveDependentsAction, saveEducationAction, saveExperienceAction, saveSkillsAction, saveStepAction, submitFormAction,
@@ -15,7 +18,8 @@ import { cn } from "@/lib/utils"
 
 type Fields = FormView["fields"]
 type Edu = FormView["education"][number]
-type Exp = FormView["experience"][number]
+// One company and the roles held there, as typed
+type Exp = { id: string; company: string; roles: RoleDraft[] }
 type Dep = FormView["dependents"][number]
 type Doc = FormView["docs"][number]
 type Section = FormView["custom"]["sections"][number]
@@ -51,7 +55,9 @@ export function Wizard({ data }: { data: FormView }) {
   const [fields, setFields] = useState<Fields>(data.fields)
   const [skills, setSkills] = useState<string[]>(data.skills)
   const [edu, setEdu] = useState<Edu[]>(data.education.length ? data.education : [blankEdu()])
-  const [exp, setExp] = useState<Exp[]>(data.experience.length ? data.experience : [blankExp()])
+  const [exp, setExp] = useState<Exp[]>(
+    data.experience.length ? data.experience.map((e) => ({ id: e.id, company: e.company ?? "", roles: e.roles.length ? toDrafts(e.roles) : [blankRole()] })) : [blankExp()]
+  )
   const [deps, setDeps] = useState<Dep[]>(data.dependents.length ? data.dependents : [blankDep()])
   const [isFresher, setFresher] = useState(data.isFresher)
   const [noDependents, setNoDep] = useState(data.noDependents)
@@ -62,8 +68,12 @@ export function Wizard({ data }: { data: FormView }) {
 
   const cur = steps[step] ?? steps[steps.length - 1]
   const set = (k: keyof Fields) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setFields((p) => ({ ...p, [k]: e.target.value }))
+  const patch = (v: Partial<Fields>) => setFields((p) => ({ ...p, ...v }))
 
-  const completedFixed = useMemo(() => completedSet({ fields, edu, exp, deps, isFresher, noDependents, docs }), [fields, edu, exp, deps, isFresher, noDependents, docs])
+  const completedFixed = useMemo(
+    () => completedSet({ firstName: data.firstName, lastName: data.lastName, fields, skills, edu, exp, deps, isFresher, noDependents, permSame, docs }),
+    [data.firstName, data.lastName, fields, skills, edu, exp, deps, isFresher, noDependents, permSame, docs]
+  )
   const completed = useMemo(() => {
     const s = new Set(completedFixed)
     customSecs.forEach((sec, i) => { if (sectionComplete(sec)) s.add(`custom-${i}`) })
@@ -77,7 +87,7 @@ export function Wizard({ data }: { data: FormView }) {
     else if (k === "address") results.push(await saveStepAction("address", { ...fields, permSame }))
     else if (k === "id") results.push(await saveStepAction("id", fields))
     else if (k === "education") results.push(await saveEducationAction(edu))
-    else if (k === "experience") { results.push(await saveStepAction("experience", { isFresher }), await saveSkillsAction(skills)); if (!isFresher) results.push(await saveExperienceAction(exp)) }
+    else if (k === "experience") { results.push(await saveStepAction("experience", { isFresher }), await saveSkillsAction(skills)); if (!isFresher) results.push(await saveExperienceAction(exp.map((e) => ({ id: e.id, company: e.company, roles: fromDrafts(e.roles) })))) }
     else if (k === "dependents") { results.push(await saveStepAction("dependents", { noDependents })); if (!noDependents) results.push(await saveDependentsAction(deps)) }
     const failed = results.find((r) => !r.ok)
     if (failed) return failed // don't move on and don't say "Saved" when a save failed
@@ -109,14 +119,17 @@ export function Wizard({ data }: { data: FormView }) {
       {/* Step body */}
       <section className="rounded-2xl border border-line bg-white p-6">
         <div className="mb-5 flex items-center justify-between gap-3">
-          <h1 className="text-lg font-semibold text-ink">{cur.label}</h1>
+          <div>
+            <h1 className="text-lg font-semibold text-ink">{cur.label}</h1>
+            {cur.key !== "review" && <p className="mt-0.5 text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>}
+          </div>
           <span className={cn("inline-flex items-center gap-1 text-xs", saved ? "text-emerald-700" : "text-muted")}>{pending ? <><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Saving…</> : saved ? <><Check className="h-3.5 w-3.5" aria-hidden /> Saved automatically</> : "Saved automatically"}</span>
         </div>
 
         {data.changesNote && data.stage === "CHANGES_REQUESTED" && <p className="mb-5 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"><strong>HR asked for changes:</strong> {data.changesNote}</p>}
 
         {cur.kind === "fixed" && cur.fixedKey === "about" && <About fields={fields} set={set} />}
-        {cur.kind === "fixed" && cur.fixedKey === "address" && <Address fields={fields} set={set} permSame={permSame} setPermSame={setPermSame} />}
+        {cur.kind === "fixed" && cur.fixedKey === "address" && <Address fields={fields} set={set} patch={patch} permSame={permSame} setPermSame={setPermSame} />}
         {cur.kind === "fixed" && cur.fixedKey === "joining" && <Docs docs={docs} setDocs={setDocs} category="Joining documents" slots={data.docs} />}
         {cur.kind === "fixed" && cur.fixedKey === "education" && <Education rows={edu} setRows={setEdu} docs={docs} setDocs={setDocs} slots={data.docs} />}
         {cur.kind === "fixed" && cur.fixedKey === "experience" && <Experience rows={exp} setRows={setExp} skills={skills} setSkills={setSkills} isFresher={isFresher} setFresher={setFresher} />}
@@ -152,8 +165,8 @@ const GENDERS = ["Male", "Female", "Other", "Prefer not to say"]
 const BLOOD = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
 const MARITAL = ["Single", "Married", "Divorced", "Widowed"]
 
-function L({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="block text-[13px] font-semibold text-ink">{label}{children}</label>
+function L({ label, required = false, children }: { label: string; required?: boolean; children: React.ReactNode }) {
+  return <label className="block text-[13px] font-semibold text-ink">{label}{required && <RequiredMark />}{children}</label>
 }
 function Sel({ value, onChange, options }: { value: string | null; onChange: (e: React.ChangeEvent<HTMLSelectElement>) => void; options: string[] }) {
   return <select value={value ?? ""} onChange={onChange} className={fieldCls}><option value="">Choose…</option>{options.map((o) => <option key={o} value={o}>{o}</option>)}</select>
@@ -162,41 +175,46 @@ function Sel({ value, onChange, options }: { value: string | null; onChange: (e:
 function About({ fields, set }: { fields: Fields; set: (k: keyof Fields) => React.ChangeEventHandler<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement> }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <L label="Date of birth"><input type="date" value={fields.dateOfBirth ?? ""} onChange={set("dateOfBirth")} className={fieldCls} /></L>
-      <L label="Father's name"><input value={fields.fatherName ?? ""} onChange={set("fatherName")} className={fieldCls} /></L>
-      <L label="Gender"><Sel value={fields.gender} onChange={set("gender")} options={GENDERS} /></L>
+      <L label="Date of birth" required><input type="date" value={fields.dateOfBirth ?? ""} onChange={set("dateOfBirth")} className={fieldCls} /></L>
+      <L label="Father's name" required><input value={fields.fatherName ?? ""} onChange={set("fatherName")} className={fieldCls} /></L>
+      <L label="Gender" required><Sel value={fields.gender} onChange={set("gender")} options={GENDERS} /></L>
       <L label="Blood group"><Sel value={fields.bloodGroup} onChange={set("bloodGroup")} options={BLOOD} /></L>
-      <L label="Marital status"><Sel value={fields.maritalStatus} onChange={set("maritalStatus")} options={MARITAL} /></L>
+      <L label="Marital status" required><Sel value={fields.maritalStatus} onChange={set("maritalStatus")} options={MARITAL} /></L>
       <L label="Wedding date (if married)"><input type="date" value={fields.weddingDate ?? ""} onChange={set("weddingDate")} className={fieldCls} /></L>
       <L label="Mobile"><input value={fields.mobile ?? ""} onChange={set("mobile")} className={fieldCls} /></L>
-      <L label="Emergency contact name"><input value={fields.emergencyName ?? ""} onChange={set("emergencyName")} className={fieldCls} /></L>
-      <L label="Emergency contact number"><input value={fields.emergencyNumber ?? ""} onChange={set("emergencyNumber")} className={fieldCls} /></L>
+      <L label="Emergency contact name" required><input value={fields.emergencyName ?? ""} onChange={set("emergencyName")} className={fieldCls} /></L>
+      <L label="Emergency contact number" required><input value={fields.emergencyNumber ?? ""} onChange={set("emergencyNumber")} className={fieldCls} /></L>
       <label className="block text-[13px] font-semibold text-ink sm:col-span-2">About you (optional)<textarea value={fields.aboutMe ?? ""} onChange={set("aboutMe")} rows={3} className={cn(fieldCls, "h-auto py-2")} /></label>
     </div>
   )
 }
 
-function Address({ fields, set, permSame, setPermSame }: { fields: Fields; set: (k: keyof Fields) => React.ChangeEventHandler<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>; permSame: boolean; setPermSame: (v: boolean) => void }) {
+function Address({ fields, set, patch, permSame, setPermSame }: { fields: Fields; set: (k: keyof Fields) => React.ChangeEventHandler<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>; patch: (p: Partial<Fields>) => void; permSame: boolean; setPermSame: (v: boolean) => void }) {
   return (
     <div className="space-y-5">
       <fieldset className="grid gap-4 sm:grid-cols-2">
         <legend className="mb-1 text-sm font-semibold text-ink">Current address</legend>
-        <label className="block text-[13px] font-semibold text-ink sm:col-span-2">Street<input value={fields.curStreet ?? ""} onChange={set("curStreet")} className={fieldCls} /></label>
+        <label className="block text-[13px] font-semibold text-ink sm:col-span-2">Street<RequiredMark /><input value={fields.curStreet ?? ""} onChange={set("curStreet")} className={fieldCls} /></label>
         <L label="Area"><input value={fields.curArea ?? ""} onChange={set("curArea")} className={fieldCls} /></L>
-        <L label="City"><input value={fields.curCity ?? ""} onChange={set("curCity")} className={fieldCls} /></L>
-        <L label="State"><input value={fields.curState ?? ""} onChange={set("curState")} className={fieldCls} /></L>
-        <L label="PIN"><input value={fields.curPin ?? ""} onChange={set("curPin")} className={fieldCls} /></L>
-        <L label="Country"><input value={fields.curCountry ?? ""} onChange={set("curCountry")} className={fieldCls} /></L>
+        <AddressPlaceFields
+          values={{ country: fields.curCountry ?? "", state: fields.curState ?? "", city: fields.curCity ?? "" }}
+          onChange={(v) => patch({ ...(v.country !== undefined && { curCountry: v.country }), ...(v.state !== undefined && { curState: v.state }), ...(v.city !== undefined && { curCity: v.city }) })}
+          inputCls={fieldCls}
+          required
+        />
+        <L label="PIN" required><input value={fields.curPin ?? ""} onChange={set("curPin")} className={fieldCls} /></L>
       </fieldset>
       <label className="flex items-center gap-2 text-sm font-semibold text-ink"><input type="checkbox" checked={permSame} onChange={(e) => setPermSame(e.target.checked)} className="h-4 w-4 rounded border-gray-300" /> Permanent address is the same as current</label>
       {!permSame && (
         <fieldset className="grid gap-4 sm:grid-cols-2">
           <legend className="mb-1 text-sm font-semibold text-ink">Permanent address</legend>
-          <label className="block text-[13px] font-semibold text-ink sm:col-span-2">Street<input value={fields.permStreet ?? ""} onChange={set("permStreet")} className={fieldCls} /></label>
-          <L label="City"><input value={fields.permCity ?? ""} onChange={set("permCity")} className={fieldCls} /></L>
-          <L label="State"><input value={fields.permState ?? ""} onChange={set("permState")} className={fieldCls} /></L>
+          <label className="block text-[13px] font-semibold text-ink sm:col-span-2">Street<RequiredMark /><input value={fields.permStreet ?? ""} onChange={set("permStreet")} className={fieldCls} /></label>
+          <AddressPlaceFields
+            values={{ country: fields.permCountry ?? "", state: fields.permState ?? "", city: fields.permCity ?? "" }}
+            onChange={(v) => patch({ ...(v.country !== undefined && { permCountry: v.country }), ...(v.state !== undefined && { permState: v.state }), ...(v.city !== undefined && { permCity: v.city }) })}
+            inputCls={fieldCls}
+          />
           <L label="PIN"><input value={fields.permPin ?? ""} onChange={set("permPin")} className={fieldCls} /></L>
-          <L label="Country"><input value={fields.permCountry ?? ""} onChange={set("permCountry")} className={fieldCls} /></L>
         </fieldset>
       )}
     </div>
@@ -209,7 +227,7 @@ function Education({ rows, setRows, docs, setDocs, slots }: { rows: Edu[]; setRo
     <div className="space-y-4">
       {rows.map((r, i) => (
         <div key={i} className="grid gap-3 rounded-xl border border-line p-4 sm:grid-cols-2">
-          <label className="block text-[13px] font-semibold text-ink sm:col-span-2">School / University<input value={r.school ?? ""} onChange={(e) => upd(i, "school", e.target.value)} className={fieldCls} /></label>
+          <label className="block text-[13px] font-semibold text-ink sm:col-span-2">School / University<RequiredMark /><input value={r.school ?? ""} onChange={(e) => upd(i, "school", e.target.value)} className={fieldCls} /></label>
           <L label="Degree"><input value={r.degree ?? ""} onChange={(e) => upd(i, "degree", e.target.value)} className={fieldCls} /></L>
           <L label="Field of study"><input value={r.field ?? ""} onChange={(e) => upd(i, "field", e.target.value)} className={fieldCls} /></L>
           <L label="Year completed"><input value={r.completion ?? ""} onChange={(e) => upd(i, "completion", e.target.value)} className={fieldCls} /></L>
@@ -224,7 +242,7 @@ function Education({ rows, setRows, docs, setDocs, slots }: { rows: Edu[]; setRo
 }
 
 function Experience({ rows, setRows, skills, setSkills, isFresher, setFresher }: { rows: Exp[]; setRows: (r: Exp[]) => void; skills: string[]; setSkills: (s: string[]) => void; isFresher: boolean; setFresher: (v: boolean) => void }) {
-  const upd = (i: number, k: keyof Exp, v: string | boolean) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
+  const upd = (i: number, patch: Partial<Exp>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))
   const [skillInput, setSkillInput] = useState("")
   const addSkill = () => { const s = skillInput.trim(); if (s && !skills.includes(s)) setSkills([...skills, s]); setSkillInput("") }
   return (
@@ -232,17 +250,14 @@ function Experience({ rows, setRows, skills, setSkills, isFresher, setFresher }:
       <label className="flex items-center gap-2 text-sm font-semibold text-ink"><input type="checkbox" checked={isFresher} onChange={(e) => setFresher(e.target.checked)} className="h-4 w-4 rounded border-gray-300" /> I&apos;m a fresher (no past jobs)</label>
       {!isFresher && rows.map((r, i) => (
         <div key={i} className="grid gap-3 rounded-xl border border-line p-4 sm:grid-cols-2">
-          <L label="Company"><input value={r.company ?? ""} onChange={(e) => upd(i, "company", e.target.value)} className={fieldCls} /></L>
-          <L label="Job title"><input value={r.jobTitle ?? ""} onChange={(e) => upd(i, "jobTitle", e.target.value)} className={fieldCls} /></L>
-          <L label="From"><input type="month" value={r.fromDate ?? ""} onChange={(e) => upd(i, "fromDate", e.target.value)} className={fieldCls} /></L>
-          <L label="To"><input type="month" value={r.toDate ?? ""} disabled={r.current} onChange={(e) => upd(i, "toDate", e.target.value)} className={cn(fieldCls, r.current && "opacity-50")} /></L>
-          <label className="flex items-center gap-2 text-sm text-ink"><input type="checkbox" checked={r.current} onChange={(e) => upd(i, "current", e.target.checked)} className="h-4 w-4 rounded border-gray-300" /> I work here now</label>
-          {rows.length > 1 && <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))} className="justify-self-end text-sm font-semibold text-red-600 hover:underline"><Trash2 className="mr-1 inline h-4 w-4" aria-hidden />Remove</button>}
+          <div className="sm:col-span-2"><L label="Company" required><input value={r.company} onChange={(e) => upd(i, { company: e.target.value })} className={fieldCls} /></L></div>
+          <WorkRolesInput format="month" inputCls={fieldCls} company={r.company} roles={r.roles} onChange={(roles) => upd(i, { roles })} />
+          {rows.length > 1 && <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))} className="justify-self-end text-sm font-semibold text-red-600 hover:underline sm:col-span-2"><Trash2 className="mr-1 inline h-4 w-4" aria-hidden />Remove company</button>}
         </div>
       ))}
-      {!isFresher && <button type="button" onClick={() => setRows([...rows, blankExp()])} className={plainBtn}><Plus className="h-4 w-4" aria-hidden /> Add another</button>}
+      {!isFresher && <button type="button" onClick={() => setRows([...rows, blankExp()])} className={plainBtn}><Plus className="h-4 w-4" aria-hidden /> Add another company</button>}
       <div>
-        <p className="mb-2 text-[13px] font-semibold text-ink">Skills</p>
+        <p className="mb-2 text-[13px] font-semibold text-ink">Skills<RequiredMark /></p>
         <div className="mb-2 flex flex-wrap gap-2">
           {skills.map((s) => <span key={s} className="inline-flex items-center gap-1 rounded-full bg-brand-tint px-2.5 py-1 text-xs font-semibold text-brand-dark">{s}<button type="button" onClick={() => setSkills(skills.filter((x) => x !== s))} aria-label={`Remove ${s}`}><X className="h-3 w-3" aria-hidden /></button></span>)}
         </div>
@@ -284,7 +299,7 @@ function Dependents({ rows, setRows, noDependents, setNoDep }: { rows: Dep[]; se
       <label className="flex items-center gap-2 text-sm font-semibold text-ink"><input type="checkbox" checked={noDependents} onChange={(e) => setNoDep(e.target.checked)} className="h-4 w-4 rounded border-gray-300" /> I have no dependents</label>
       {!noDependents && rows.map((r, i) => (
         <div key={i} className="grid gap-3 rounded-xl border border-line p-4 sm:grid-cols-3">
-          <L label="Name"><input value={r.name ?? ""} onChange={(e) => upd(i, "name", e.target.value)} className={fieldCls} /></L>
+          <L label="Name" required><input value={r.name ?? ""} onChange={(e) => upd(i, "name", e.target.value)} className={fieldCls} /></L>
           <L label="Relationship"><input value={r.relationship ?? ""} onChange={(e) => upd(i, "relationship", e.target.value)} className={fieldCls} /></L>
           <L label="Date of birth"><input type="date" value={r.dateOfBirth ?? ""} onChange={(e) => upd(i, "dateOfBirth", e.target.value)} className={fieldCls} /></L>
           {rows.length > 1 && <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))} className="justify-self-start text-sm font-semibold text-red-600 hover:underline sm:col-span-3"><Trash2 className="mr-1 inline h-4 w-4" aria-hidden />Remove</button>}
@@ -358,7 +373,7 @@ function UploadRow({ doc, setDocs }: { doc: Doc; setDocs: React.Dispatch<React.S
   return (
     <li className="flex items-center justify-between gap-3 rounded-xl border border-line px-3 py-2.5">
       <div className="min-w-0">
-        <span className="block text-sm font-semibold text-ink">{doc.label}{doc.optional && <span className="ml-2 text-xs font-normal text-muted">Optional</span>}</span>
+        <span className="block text-sm font-semibold text-ink">{doc.label}{doc.optional ? <span className="ml-2 text-xs font-normal text-muted">Optional</span> : <RequiredMark />}</span>
         <span className="block truncate text-xs text-muted">
           {doc.status === "VERIFIED" ? <span className="text-emerald-700">Verified</span> : doc.status === "REJECTED" ? <span className="text-red-600">Rejected{doc.rejectionNote ? `: ${doc.rejectionNote}` : ""} — please re-upload</span> : doc.uploaded ? (doc.name ?? "Uploaded") : "Not uploaded"}
           {err && <span className="text-red-600"> · {err}</span>}
@@ -376,19 +391,26 @@ function UploadRow({ doc, setDocs }: { doc: Doc; setDocs: React.Dispatch<React.S
 /* ---------------- helpers ---------------- */
 
 const blankEdu = (): Edu => ({ id: "", school: "", degree: "", field: "", completion: "", interests: "", notes: "" })
-const blankExp = (): Exp => ({ id: "", company: "", jobTitle: "", current: false, fromDate: "", toDate: "", description: "" })
+const blankExp = (): Exp => ({ id: "", company: "", roles: [blankRole()] })
 const blankDep = (): Dep => ({ id: "", name: "", relationship: "", dateOfBirth: "" })
 
-function completedSet(s: { fields: Fields; edu: Edu[]; exp: Exp[]; deps: Dep[]; isFresher: boolean; noDependents: boolean; docs: Record<string, Doc> }): Set<string> {
-  const up = (slot: string) => !!s.docs[slot]?.uploaded
-  const done = new Set<string>()
-  if (s.fields.dateOfBirth && s.fields.emergencyNumber) done.add("about")
-  if (s.fields.curStreet && s.fields.curCity) done.add("address")
-  if (up("resume") && up("offer") && (s.isFresher || up("relieving"))) done.add("joining")
-  if (s.edu.some((e) => e.school?.trim()) && up("degree")) done.add("education")
-  if (s.isFresher || s.exp.some((e) => e.company?.trim())) done.add("experience")
-  if (up("aadhaar") && up("pan") && up("photo")) done.add("id")
-  if (s.isFresher || (up("payslip_1") && up("payslip_2") && up("payslip_3"))) done.add("payslips")
-  if (s.noDependents || s.deps.some((d) => d.name?.trim())) done.add("dependents")
-  return done
+/** Which fixed steps are done, by the same rule HR's progress bar uses (lib/joiners stepComplete), on what is typed now. */
+function completedSet(s: {
+  firstName: string; lastName: string; fields: Fields; skills: string[]; edu: Edu[]; exp: Exp[]; deps: Dep[]
+  isFresher: boolean; noDependents: boolean; permSame: boolean; docs: Record<string, Doc>
+}): Set<string> {
+  const f = s.fields
+  const shape = {
+    firstName: s.firstName, lastName: s.lastName, dateOfBirth: f.dateOfBirth, fatherName: f.fatherName, gender: f.gender,
+    maritalStatus: f.maritalStatus, emergencyName: f.emergencyName, emergencyNumber: f.emergencyNumber,
+    curStreet: f.curStreet, curCity: f.curCity, curState: f.curState, curPin: f.curPin, curCountry: f.curCountry,
+    permSame: s.permSame, permStreet: f.permStreet, skills: s.skills, isFresher: s.isFresher, noDependents: s.noDependents,
+  }
+  const counts = {
+    docs: new Set(Object.values(s.docs).filter((d) => d.uploaded).map((d) => d.slot)),
+    education: s.edu.filter((e) => e.school?.trim()).length,
+    experience: s.exp.filter((e) => e.company.trim()).length,
+    dependents: s.deps.filter((d) => d.name?.trim()).length,
+  }
+  return new Set(STEPS.filter((st) => st.key !== "review" && stepComplete(shape, st.key, counts)).map((st) => st.key))
 }

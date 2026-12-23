@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useState } from "react"
 import { Zap } from "lucide-react"
 import { Field, fieldCls, mainBtn, Panel, plainBtn } from "@/components/it-assets/panel"
@@ -50,7 +51,7 @@ export function ExitForm({ orgSlug, choices, isHr, editing, onClose }: { orgSlug
           {editing ? (
             <p className="text-[13px] font-semibold text-ink">Employee: <span className="font-normal">{editing.person.name} · {editing.person.code}</span></p>
           ) : (
-            <Field label={<>Employee <span className="text-red-600">*</span></>}>
+            <Field label={<>Employee<RequiredMark /></>}>
               <select required value={f.employeeId} onChange={(e) => setF(empty(e.target.value))} disabled={!isHr} className={fieldCls}>
                 {choices.length === 0 && <option value="">Nobody to choose</option>}
                 {choices.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.code}</option>)}
@@ -63,10 +64,10 @@ export function ExitForm({ orgSlug, choices, isHr, editing, onClose }: { orgSlug
         <section className="space-y-4 rounded-2xl border border-line p-4">
           <h3 className="text-[15px] font-semibold text-ink">Separation</h3>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={<>Separation date <span className="text-red-600">*</span></>}>
+            <Field label={<>Separation date<RequiredMark /></>}>
               <input type="date" required min={person?.joinDay ?? undefined} value={f.separation} onChange={(e) => put({ separation: e.target.value })} className={fieldCls} />
             </Field>
-            <Field label={<>Reason for leaving <span className="text-red-600">*</span></>}>
+            <Field label={<>Reason for leaving<RequiredMark /></>}>
               <select required value={f.reason} onChange={(e) => put({ reason: e.target.value as Reason })} className={fieldCls}>
                 <option value="">Select a reason</option>
                 {REASON_KEYS.map((k) => <option key={k} value={k}>{REASONS[k]}</option>)}
@@ -74,7 +75,7 @@ export function ExitForm({ orgSlug, choices, isHr, editing, onClose }: { orgSlug
             </Field>
             {f.reason === "other" && (
               <div className="sm:col-span-2">
-                <Field label={<>What is the other reason? <span className="text-red-600">*</span></>}>
+                <Field label={<>What is the other reason?<RequiredMark /></>}>
                   <input required autoFocus maxLength={MAX_REASON_OTHER} value={f.reasonOther} onChange={(e) => put({ reasonOther: e.target.value })} placeholder="e.g. Starting my own business" className={fieldCls} />
                 </Field>
               </div>

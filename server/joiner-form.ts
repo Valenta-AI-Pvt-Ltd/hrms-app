@@ -1,6 +1,7 @@
 import "server-only"
-import type { Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { UserError } from "@/lib/employee-edit"
+import { parseRoles, rolesOf, rolesSummary } from "@/lib/work-roles"
 import {
   hashOtp, joinerFromCookie, newOtp, otpExpiry, otpOk, signInJoiner, signOutJoiner,
 } from "@/lib/joiner-auth"
@@ -145,7 +146,7 @@ async function viewOf(j: FullJoiner) {
     },
     skills: j.skills,
     education: j.education.map((e) => ({ id: e.id, school: e.school, degree: e.degree, field: e.field, completion: e.completion, interests: e.interests, notes: e.notes })),
-    experience: j.experience.map((e) => ({ id: e.id, company: e.company, jobTitle: e.jobTitle, current: e.current === "current", fromDate: e.fromDate, toDate: e.toDate, description: e.description })),
+    experience: j.experience.map((e) => ({ id: e.id, company: e.company, jobTitle: e.jobTitle, current: e.current === "current", fromDate: e.fromDate, toDate: e.toDate, description: e.description, roles: rolesOf(e) })),
     dependents: j.dependents.map((d) => ({ id: d.id, name: d.name, relationship: d.relationship, dateOfBirth: d.dateOfBirth })),
     docs: DOC_SLOTS.filter((d) => !(j.isFresher && d.skipIfFresher)).map((d) => {
       const up = j.documents.find((x) => x.slot === d.slot)
@@ -225,12 +226,24 @@ export async function saveEducation(rows: { id?: N; school: N; degree?: N; field
   })
 }
 
-export async function saveExperience(rows: { id?: N; company: N; jobTitle?: N; current?: boolean; fromDate?: N; toDate?: N; description?: N }[]): Promise<void> {
+export async function saveExperience(rows: { id?: N; company: N; roles?: unknown[] }[]): Promise<void> {
   const j = await currentEditable()
   const clean = rows.filter((r) => r.company?.trim()).slice(0, 15)
+  const data = clean.map((r, i) => {
+    const company = (r.company ?? "").trim().slice(0, 200)
+    const parsed = parseRoles(r.roles ?? [], "month")
+    if (!parsed.ok) throw new UserError(`${company}: ${parsed.message}`)
+    // The company's own title and dates follow from its roles, for the lists and the conversion
+    const s = rolesSummary(parsed.value)
+    return {
+      joinerId: j.id, company, order: i,
+      roles: parsed.value.length ? parsed.value : Prisma.DbNull,
+      jobTitle: s.jobTitle, current: s.current ? "current" : null, fromDate: s.fromDate, toDate: s.toDate, description: null,
+    }
+  })
   await unscopedPrisma.$transaction(async (tx) => {
     await tx.joinerExperience.deleteMany({ where: { joinerId: j.id } })
-    await tx.joinerExperience.createMany({ data: clean.map((r, i) => ({ joinerId: j.id, company: (r.company ?? "").trim().slice(0, 200), jobTitle: text(r.jobTitle, 120), current: r.current ? "current" : null, fromDate: text(r.fromDate, 20), toDate: r.current ? null : text(r.toDate, 20), description: text(r.description, 1000), order: i })) })
+    await tx.joinerExperience.createMany({ data })
   })
 }
 

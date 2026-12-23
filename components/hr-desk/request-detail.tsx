@@ -9,6 +9,7 @@ import { MAX_TEXT, NOT_SET, STATUS, STATUSES, type RequestStatus } from "@/lib/h
 import { cn } from "@/lib/utils"
 import { answerHrRequest, rateHrRequest } from "@/server/actions/hr-desk"
 import type { RequestRow } from "@/server/hr-desk"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 export const STATUS_TONE = { OPEN: "amber", IN_PROGRESS: "blue", COMPLETED: "green" } as const
 
@@ -76,7 +77,7 @@ function AnswerForm({ orgSlug, request: r, answer: { pending, message, run } }: 
           ))}
         </select>
       </Field>
-      <Field label="Resolution or comments">
+      <Field label={<>Resolution or comments{status === "COMPLETED" && <RequiredMark />}</>}>
         <textarea rows={3} required={status === "COMPLETED"} maxLength={MAX_TEXT} value={resolution} onChange={(e) => setResolution(e.target.value)} className={`${fieldCls} h-auto py-2`} />
       </Field>
       <RunMessage message={message} />

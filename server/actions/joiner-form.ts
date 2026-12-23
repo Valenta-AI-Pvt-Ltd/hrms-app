@@ -79,7 +79,9 @@ export async function saveEducationAction(rows: z.input<typeof eduRows>): Promis
   })
 }
 
-const expRows = z.array(z.object({ id: nstr, company: z.string().nullable().default(""), jobTitle: nstr, current: z.boolean().optional(), fromDate: nstr, toDate: nstr, description: nstr })).max(15)
+// Each role is checked in lib/work-roles.ts; here only its shape
+const role = z.object({ jobTitle: nstr, fromDate: nstr, toDate: nstr, description: nstr })
+const expRows = z.array(z.object({ id: nstr, company: z.string().nullable().default(""), roles: z.array(role).max(20).default([]) })).max(15)
 export async function saveExperienceAction(rows: z.input<typeof expRows>): Promise<RunResult> {
   const r = expRows.safeParse(rows)
   if (!r.success) return { ok: false, message: "Could not save experience" }

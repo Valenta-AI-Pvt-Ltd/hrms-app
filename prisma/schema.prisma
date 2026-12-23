@@ -465,6 +465,11 @@ model EmployeeWorkExperience {
   orgId       String
   employeeId  String
   companyName String
+  // The roles held at this company, earliest first: [{ jobTitle, fromDate, toDate, description }],
+  // dates as "YYYY-MM-DD", no toDate while still in it. See lib/work-roles.ts.
+  roles       Json?
+  // With roles, these four follow from them on save (the latest title, the first start, the last end;
+  // description stays empty). Entries without roles keep what was typed.
   jobTitle    String?
   fromDate    DateTime?
   toDate      DateTime?
@@ -2173,6 +2178,9 @@ model JoinerExperience {
   id          String @id @default(cuid())
   joinerId    String
   company     String?
+  // The roles held at this company, as in EmployeeWorkExperience but with dates as "YYYY-MM".
+  // jobTitle, current, fromDate and toDate follow from them on save.
+  roles       Json?
   jobTitle    String?
   current     String?
   fromDate    String?

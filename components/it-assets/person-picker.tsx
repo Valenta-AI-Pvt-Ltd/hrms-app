@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useEffect, useId, useState } from "react"
 import { cn } from "@/lib/utils"
 import { fieldCls } from "./panel"
@@ -8,12 +9,14 @@ export type Picked = { id: string; name: string } | null
 type Found = { id: string; name: string; designation: string }
 
 /** Type a name and choose the person. Changing the text afterwards takes the choice away. */
-export function PersonPicker({ label, placeholder, value, onChange, hideLabel = false }: {
+export function PersonPicker({ label, placeholder, value, onChange, hideLabel = false, required = false }: {
   label: string
   placeholder: string
   value: Picked
   onChange: (p: Picked) => void
   hideLabel?: boolean
+  /** Show the red * after the label: a person must be chosen. */
+  required?: boolean
 }) {
   const id = useId()
   const [text, setText] = useState(value?.name ?? "")
@@ -66,7 +69,7 @@ export function PersonPicker({ label, placeholder, value, onChange, hideLabel = 
 
   return (
     <div className="relative">
-      <label htmlFor={id} className={hideLabel ? "sr-only" : "block text-[13px] font-semibold text-ink"}>{label}</label>
+      <label htmlFor={id} className={hideLabel ? "sr-only" : "block text-[13px] font-semibold text-ink"}>{label}{required && <RequiredMark />}</label>
       <input
         id={id}
         role="combobox"

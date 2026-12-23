@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Eye, EyeOff, type LucideIcon } from "lucide-react"
 import { inputClass, labelClass } from "@/components/auth/auth-shell"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 type FieldProps = React.InputHTMLAttributes<HTMLInputElement> & {
   id: string
@@ -13,11 +14,12 @@ type FieldProps = React.InputHTMLAttributes<HTMLInputElement> & {
   labelAction?: React.ReactNode
 }
 
-function LabelRow({ id, label, action }: { id: string; label: string; action?: React.ReactNode }) {
-  if (!action) return <label htmlFor={id} className={labelClass}>{label}</label>
+// A field with the required attribute gets the red * after its label.
+function LabelRow({ id, label, action, required }: { id: string; label: string; action?: React.ReactNode; required?: boolean }) {
+  if (!action) return <label htmlFor={id} className={labelClass}>{label}{required && <RequiredMark />}</label>
   return (
     <div className="flex items-baseline justify-between gap-3 mb-1.5">
-      <label htmlFor={id} className={`${labelClass} !mb-0`}>{label}</label>
+      <label htmlFor={id} className={`${labelClass} !mb-0`}>{label}{required && <RequiredMark />}</label>
       {action}
     </div>
   )
@@ -31,7 +33,7 @@ const INPUT_PAD_LEFT = 44
 export function IconField({ id, label, icon: Icon, hint, labelAction, className, style, ...input }: FieldProps) {
   return (
     <div>
-      <LabelRow id={id} label={label} action={labelAction} />
+      <LabelRow id={id} label={label} action={labelAction} required={!!input.required} />
       <div className="relative">
         <Icon style={ICON_STYLE} className="pointer-events-none text-gray-400" aria-hidden />
         <input
@@ -51,7 +53,7 @@ export function PasswordField({ id, label, icon: Icon, hint, labelAction, classN
   const [visible, setVisible] = useState(false)
   return (
     <div>
-      <LabelRow id={id} label={label} action={labelAction} />
+      <LabelRow id={id} label={label} action={labelAction} required={!!input.required} />
       <div className="relative">
         <Icon style={ICON_STYLE} className="pointer-events-none text-gray-400" aria-hidden />
         <input

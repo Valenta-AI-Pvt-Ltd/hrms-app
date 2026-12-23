@@ -16,6 +16,8 @@ import { DEFAULT_SECTION, FIELD_TYPES, FIELD_TYPE_LABEL, needsOptions, type Fiel
 import { addCandidateFieldAction, removeCandidateFieldAction, removeCandidateSectionAction } from "@/server/actions/form-templates"
 import { decideDocAction, deleteJoinerAction, requestChangesAction, undoConvertAction } from "@/server/actions/joiners"
 import { cn } from "@/lib/utils"
+import { roleLine, type WorkRole } from "@/lib/work-roles"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 type Doc = { slot: string; label: string; category: string; optional: boolean; hrManagerOnly: boolean; needed: boolean; uploaded: boolean; name: string | null; status: string; rejectionNote: string | null }
 export type ReviewData = {
@@ -37,7 +39,7 @@ type Entered = {
   skills: string[]
   isFresher: boolean
   education: { school: string | null; degree: string | null; field: string | null; completion: string | null; interests: string | null; notes: string | null }[]
-  experience: { company: string | null; jobTitle: string | null; current: boolean; fromDate: string | null; toDate: string | null; description: string | null }[]
+  experience: { company: string | null; jobTitle: string | null; current: boolean; fromDate: string | null; toDate: string | null; description: string | null; roles: WorkRole[] }[]
   noDependents: boolean
   dependents: { name: string | null; relationship: string | null; dateOfBirth: string | null }[]
 }
@@ -303,9 +305,23 @@ function EnteredPanel({ e, submitted }: { e: Entered; submitted: boolean }) {
             <ul className="space-y-2">
               {e.experience.map((ex, i) => (
                 <li key={i} className="rounded-lg border border-line px-3 py-2 text-sm">
-                  <p className="font-medium text-ink">{[ex.jobTitle, ex.company].filter(Boolean).join(" · ") || "Role"}</p>
-                  <p className="text-xs text-muted">{[ex.fromDate, ex.current ? "Present" : ex.toDate].filter(Boolean).join(" – ") || "—"}</p>
-                  {ex.description && <p className="mt-1 text-xs text-muted">{ex.description}</p>}
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                    <p className="font-medium text-ink">{ex.company || "Company"}</p>
+                    <p className="text-xs text-muted">{[ex.fromDate, ex.current ? "Present" : ex.toDate].filter(Boolean).join(" – ") || "—"}</p>
+                  </div>
+                  {ex.roles.length ? (
+                    // Earliest first, so HR reads the progression at this company
+                    <ol className="mt-1.5 space-y-1.5 border-l-2 border-brand/20 pl-3">
+                      {ex.roles.map((r, k) => (
+                        <li key={k}>
+                          <p className="text-[13px] text-ink">{roleLine(r, (d) => d)}</p>
+                          {r.description && <p className="text-xs text-muted">{r.description}</p>}
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    ex.jobTitle && <p className="text-[13px] text-ink">{ex.jobTitle}</p>
+                  )}
                 </li>
               ))}
             </ul>
@@ -414,9 +430,10 @@ function AddFieldPanel({ orgSlug, id, sections, onClose, onDone }: { orgSlug: st
   return (
     <Panel title="Add a field for this candidate" busy={pending} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
+        <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
         <p className="text-sm text-muted">This asks only this candidate for one more thing. If they share a form with others, they get their own private copy first — nobody else is changed.</p>
         <label className="block">
-          <span className="mb-1 block text-xs font-semibold text-muted">Label</span>
+          <span className="mb-1 block text-xs font-semibold text-muted">Label<RequiredMark /></span>
           <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Payslip — month 4" className={fieldCls} required />
         </label>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -442,7 +459,7 @@ function AddFieldPanel({ orgSlug, id, sections, onClose, onDone }: { orgSlug: st
         )}
         {needsOptions(type) && (
           <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-muted">Options (one per line)</span>
+            <span className="mb-1 block text-xs font-semibold text-muted">Options (one per line)<RequiredMark /></span>
             <textarea value={optionsText} onChange={(e) => setOptionsText(e.target.value)} rows={3} placeholder={"Option one\nOption two"} className={cn(fieldCls, "h-auto py-2")} />
           </label>
         )}
