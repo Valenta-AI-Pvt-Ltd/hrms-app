@@ -28,6 +28,25 @@ export function ProgressBar({ current, target }: { current: number; target: numb
 
 const DAY = 86400000
 
+/** A round progress mark with the number in the middle. `light` is for a dark background. */
+export function Ring({ pct, size = "h-14 w-14", light = false, done = false, children }: { pct: number | null; size?: string; light?: boolean; done?: boolean; children?: React.ReactNode }) {
+  const p = Math.max(0, Math.min(100, pct ?? 0))
+  return (
+    <span className={cn("relative flex-shrink-0", size)} aria-hidden>
+      <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
+        <circle cx="50" cy="50" r="42" fill="none" strokeWidth="9" className={light ? "stroke-white/15" : "stroke-page"} />
+        {p > 0 && (
+          <circle cx="50" cy="50" r="42" fill="none" strokeWidth="9" strokeLinecap="round" pathLength={100} strokeDasharray="100" strokeDashoffset={100 - p}
+            className={cn("transition-[stroke-dashoffset] duration-700", light ? "stroke-[#9db8e0]" : done ? "stroke-emerald-500" : "stroke-brand")} />
+        )}
+      </svg>
+      <span className={cn("absolute inset-0 flex items-center justify-center font-bold tabular-nums", light ? "text-lg text-white" : "text-[13px] text-ink")}>
+        {children ?? (pct === null ? "—" : `${p}%`)}
+      </span>
+    </span>
+  )
+}
+
 /** Where a goal stands, from its progress and due date. */
 export function goalState(g: GoalRow, todayIso: string) {
   const pct = goalProgress(g.currentValue, g.targetValue)
@@ -59,12 +78,11 @@ export async function GoalCards({ goals, orgSlug, todayIso }: { goals: GoalRow[]
           <li key={g.id} className="motion-safe:animate-rise" style={{ animationDelay: `${i * 60}ms` }}>
             <Link
               href={`/${orgSlug}/performance/goals/${g.id}`}
-              className="group flex h-full flex-col rounded-2xl border border-brand-light/40 bg-white p-5 transition-all hover:-translate-y-0.5 hover:border-brand-light hover:shadow-lg hover:shadow-ink/5"
+              className="group relative flex h-full flex-col overflow-hidden rounded-2xl border border-line bg-white p-5 transition-all hover:-translate-y-0.5 hover:border-brand-light hover:shadow-lg hover:shadow-ink/5"
             >
-              <div className="flex items-start gap-3">
-                <span className={cn("flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl", done ? "bg-emerald-50 text-emerald-700" : st.key === "overdue" ? "bg-red-50 text-red-600" : "bg-ink text-white")} aria-hidden>
-                  {done ? <Trophy className="h-5 w-5" /> : <Target className="h-5 w-5" />}
-                </span>
+              <span className={cn("absolute inset-x-0 top-0 h-1", st.dot)} aria-hidden />
+              <div className="flex items-center gap-3.5">
+                <Ring pct={pct} done={done} />
                 <div className="min-w-0 flex-1">
                   <p className="line-clamp-2 text-[15px] font-semibold leading-snug text-ink group-hover:text-brand">{g.title}</p>
                   <span className={cn("mt-1 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ring-black/5", st.cls)}>
@@ -81,7 +99,11 @@ export async function GoalCards({ goals, orgSlug, todayIso }: { goals: GoalRow[]
                     <p className="text-[11px] font-medium uppercase tracking-wide text-muted">Progress</p>
                     <p className="mt-0.5 text-sm font-semibold tabular-nums text-ink">{amount(g)}</p>
                   </div>
-                  <span className={cn("text-2xl font-semibold tabular-nums", done ? "text-emerald-700" : "text-ink")}>{pct === null ? "—" : `${pct}%`}</span>
+                  {done ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700"><Trophy className="h-3.5 w-3.5" aria-hidden /> Done</span>
+                  ) : g.targetValue !== null && (
+                    <span className="text-xs text-muted">{Math.max(0, g.targetValue - g.currentValue)}{g.unit ? ` ${g.unit}` : ""} to go</span>
+                  )}
                 </div>
                 <div className="mt-2 h-2 overflow-hidden rounded-full bg-page" role="progressbar" aria-label="Goal progress" aria-valuenow={pct ?? 0} aria-valuemin={0} aria-valuemax={100}>
                   {pct !== null && pct > 0 && (
