@@ -16,15 +16,13 @@ import { getHomeData } from "@/server/home"
 import { attendanceAlertsSoon } from "@/server/attendance-alerts"
 import { MyDay, Attention, TodayCelebrations } from "@/components/home/home-blocks"
 import { getMySpace } from "@/server/my-space"
-import { ProfileCard } from "@/components/home/profile-card"
+import { ProfileHero } from "@/components/home/profile-card"
 import { CoverMenu } from "@/components/home/cover-menu"
 import {
   ActivitiesTab,
   AttendanceTab,
-  DepartmentMembers,
   LeaveTab,
   ProfileTab,
-  ReportingTo,
 } from "@/components/home/my-space"
 import { SPACE_TABS, type SpaceTab } from "@/components/home/space-tab-list"
 import { SpaceTabs } from "@/components/home/space-tabs"
@@ -137,8 +135,9 @@ export default async function OrgHomePage({
   const base = `/${orgSlug}`
 
   const viewTabs = (
-    <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line">
-    <nav aria-label="Home views" className="flex gap-1">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+    {/* Segmented control: the open view is a navy pill */}
+    <nav aria-label="Home views" className="inline-flex gap-1 rounded-full border border-brand-light/50 bg-white p-1">
       {[
         { id: "overview", label: "Overview", href: base },
         { id: "dashboard", label: "Dashboard", href: `${base}?view=dashboard` },
@@ -148,10 +147,9 @@ export default async function OrgHomePage({
           key={t.id}
           href={t.href}
           aria-current={view === t.id ? "page" : undefined}
-          className={`relative inline-flex h-10 items-center px-3 text-sm ${view === t.id ? "font-semibold text-ink" : "font-medium text-muted hover:text-ink"}`}
+          className={`inline-flex h-9 items-center rounded-full px-4 text-sm transition-colors ${view === t.id ? "bg-ink font-semibold text-white" : "font-medium text-ink/65 hover:bg-brand-tint/60 hover:text-ink"}`}
         >
           {t.label}
-          {view === t.id && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-brand" aria-hidden />}
         </Link>
       ))}
     </nav>
@@ -162,7 +160,7 @@ export default async function OrgHomePage({
     const today = orgToday(timezone)
     const data = await calendarMonth(actor, monthOf(sp.month, today), today)
     return (
-      <div className="space-y-5">
+      <div className="space-y-4">
         {viewTabs}
         <HomeCalendar key={data.month} data={data} base={base} />
       </div>
@@ -192,62 +190,38 @@ export default async function OrgHomePage({
     const dateLine = show.day(orgToday(timezone), { weekday: "long", day: "numeric", month: "long" })
 
     return (
-      <div className="space-y-5 lg:flex lg:h-[calc(100dvh-6.5rem)] lg:flex-col lg:gap-5 lg:space-y-0">
+      <div className="space-y-4">
         {viewTabs}
-        <div className="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
-          {/* Cover: plain navy with a light dot texture */}
-          <div
-            className="relative h-32 flex-shrink-0 rounded-xl bg-ink sm:h-36"
-            style={{ backgroundImage: "radial-gradient(rgba(255,255,255,0.09) 1px, transparent 1px)", backgroundSize: "18px 18px" }}
-          >
-            <div className="absolute right-4 top-4 flex items-start gap-3 sm:right-5">
-              <div className="text-right">
-                <p className="text-xs font-medium uppercase tracking-wider text-brand-light">{dateLine}</p>
-                <p className="mt-0.5 text-sm font-semibold text-white">{org.name}</p>
-              </div>
-              <CoverMenu base={base} employeeId={actor.employeeId} />
-            </div>
+        <ProfileHero
+          orgSlug={orgSlug}
+          greeting={greeting}
+          firstName={space?.me.name.split(" ")[0] ?? firstName}
+          dateLine={dateLine}
+          orgName={org.name}
+          menu={<CoverMenu base={base} employeeId={actor.employeeId} />}
+          base={base}
+          manager={space?.manager ?? null}
+          me={space ? { code: space.me.code, name: space.me.name, image: space.me.image, designation: space.me.designation, today: space.today } : null}
+        />
+
+        {!space && (
+          <div className="rounded-2xl border border-brand-light/40 bg-white p-5 text-sm text-ink/65">
+            Your account is not linked to an employee record, so there is no personal space to show.
           </div>
+        )}
 
-          <div className="relative grid grid-cols-1 gap-5 px-0 sm:px-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[19rem_minmax(0,1fr)] lg:px-5">
-            {/* Left: me, my manager, my department */}
-            <div className="-mt-10 space-y-4 pb-1 lg:-mt-[6.5rem] lg:min-h-0 lg:overflow-y-auto lg:pr-1 lg:pt-12 [scrollbar-width:thin]">
-              {space ? (
-                <>
-                  <ProfileCard orgSlug={orgSlug} code={space.me.code} name={space.me.name} image={space.me.image} designation={space.me.designation} today={space.today} />
-                  <ReportingTo manager={space.manager} base={base} />
-                  <DepartmentMembers members={space.members} count={space.memberCount} department={space.me.department} departmentId={space.me.departmentId} base={base} />
-                </>
-              ) : (
-                <div className="rounded-xl border border-line bg-white p-5 text-sm text-muted">
-                  Your account is not linked to an employee record, so there is no personal space to show.
-                </div>
-              )}
-            </div>
-
-            {/* Right: tabs */}
-            <div className="min-w-0 space-y-4 lg:-mt-8 lg:flex lg:min-h-0 lg:flex-col lg:space-y-0 lg:gap-4">
-              <div className="lg:flex-shrink-0"><SpaceTabs active={tab} base={base} waiting={waiting} /></div>
-              <div className="space-y-4 pb-1 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1 [scrollbar-width:thin]">
-              {tab === "activities" && (
-                <ActivitiesTab
-                  greeting={greeting}
-                  name={space?.me.name ?? firstName}
-                  orgName={org.name}
-                  hour={hour}
-                  attention={home.attention}
-                  space={space}
-                  today={home.today}
-                  base={base}
-                />
-              )}
-              {tab === "profile" && space && <ProfileTab me={space.me} shift={space.shift} base={base} />}
-              {tab === "leave" && space && <LeaveTab balances={space.balances} base={base} />}
-              {tab === "attendance" && space && <AttendanceTab week={space.week} shift={space.shift} base={base} />}
-              {space && <SpaceMore tab={tab} actor={actor} today={orgToday(timezone)} department={space.me.department} currency={currency} query={sp} />}
-              {!space && tab !== "activities" && tab !== "assistant" && <p className="rounded-xl border border-line bg-white p-6 text-sm text-muted">Your account is not linked to an employee record, so there is nothing to show here.</p>}
-              {tab === "assistant" && assistant("h-[calc(100dvh-14rem)] min-h-[460px] lg:h-full lg:min-h-0")}
-              </div>
+        {/* Tabs and their content use the full width */}
+        <div>
+          <div className="min-w-0 space-y-4 motion-safe:animate-rise" style={{ animationDelay: "220ms" }}>
+            <SpaceTabs active={tab} base={base} waiting={waiting} />
+            <div className="space-y-4">
+            {tab === "activities" && <ActivitiesTab attention={home.attention} space={space} today={home.today} base={base} />}
+            {tab === "profile" && space && <ProfileTab me={space.me} shift={space.shift} base={base} />}
+            {tab === "leave" && space && <LeaveTab balances={space.balances} base={base} />}
+            {tab === "attendance" && space && <AttendanceTab week={space.week} shift={space.shift} base={base} />}
+            {space && <SpaceMore tab={tab} actor={actor} today={orgToday(timezone)} department={space.me.department} currency={currency} query={sp} />}
+            {!space && tab !== "activities" && tab !== "assistant" && <p className="rounded-2xl border border-brand-light/40 bg-white p-6 text-sm text-ink/65">Your account is not linked to an employee record, so there is nothing to show here.</p>}
+            {tab === "assistant" && assistant("h-[calc(100dvh-14rem)] min-h-[460px]")}
             </div>
           </div>
         </div>

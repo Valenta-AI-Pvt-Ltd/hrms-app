@@ -1,26 +1,101 @@
 "use client"
 
 import { useState, useTransition } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Building2, Home, LogOut } from "lucide-react"
 import { checkIn, checkOut } from "@/server/actions/attendance"
 import { useNow } from "@/components/attendance/attendance-time"
 import { PhotoMenu } from "@/components/people/photo-menu"
+import { Avatar } from "@/components/ui/avatar"
 import { cn } from "@/lib/utils"
 import type { DayStatus } from "@/server/my-space"
-import { STATUS_TEXT } from "./status"
 
-type Props = {
-  orgSlug: string
+type Me = {
   code: string
   name: string
   image: string | null
   designation: string | null
-  today: { checkIn: string | null; checkOut: string | null; status: DayStatus }
+  today: { checkIn: string | null; checkOut: string | null; mode: string | null; workAs: "office" | "wfh"; status: DayStatus }
 }
 
-/** Big avatar, today's status, a live timer and the check-in or check-out button. */
-export function ProfileCard({ orgSlug, code, name, image, designation, today }: Props) {
+type Props = {
+  orgSlug: string
+  greeting: string
+  firstName: string
+  dateLine: string
+  orgName: string
+  /** The cover's "..." menu */
+  menu?: React.ReactNode
+  /** Missing when the account is not linked to an employee record */
+  me: Me | null
+  /** Who I report to, shown under my name */
+  manager?: { id: string; code: string; name: string; image: string | null } | null
+  base: string
+}
+
+/**
+ * Top of the Home overview: one navy card with the date, greeting and who you are on the left,
+ * and today's work status, timer and check-in / check-out on the right.
+ */
+export function ProfileHero({ orgSlug, greeting, firstName, dateLine, orgName, menu, me, manager, base }: Props) {
+  return (
+    <section aria-label="You" className="relative grid overflow-hidden rounded-3xl bg-ink text-white motion-safe:animate-rise md:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_24rem]">
+      <div className="flex flex-col justify-between gap-6 p-6">
+        {/* decorative rings in light steel */}
+        <svg aria-hidden viewBox="0 0 200 200" className="pointer-events-none absolute -bottom-28 -right-16 h-72 w-72 text-brand-light/15 motion-safe:animate-float">
+          <circle cx="100" cy="100" r="60" fill="none" stroke="currentColor" strokeWidth="1" />
+          <circle cx="100" cy="100" r="85" fill="none" stroke="currentColor" strokeWidth="1" />
+        </svg>
+
+        <div className="relative pr-12 md:pr-0">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-light">
+              {dateLine} <span className="text-brand-light/50">·</span> {orgName}
+            </p>
+            <h1 className="mt-2 text-2xl font-bold leading-tight tracking-tight sm:text-[28px]">
+              {greeting}, <span className="text-brand-light">{firstName}</span>
+            </h1>
+          </div>
+        </div>
+
+        {me && (
+          <div className="relative flex min-w-0 items-center gap-5">
+            <PhotoMenu orgSlug={orgSlug} code={me.code} name={me.name} image={me.image} avatarClassName="h-[100px] w-[100px] text-3xl ring-2 ring-white/10" />
+            <div className="min-w-0">
+              <p className="truncate text-xl font-semibold leading-tight">{me.name}</p>
+              <p className="mt-1 truncate text-sm text-brand-light">
+                {me.code}
+                {me.designation ? ` · ${me.designation}` : ""}
+              </p>
+              {manager && (
+                <Link
+                  href={`${base}/people/${manager.id}`}
+                  className="mt-3 inline-flex max-w-full items-center gap-2 rounded-full bg-white/[0.08] py-1 pl-1 pr-3 text-sm transition-colors hover:bg-white/15"
+                >
+                  <Avatar name={manager.name} image={manager.image} className="h-6 w-6 text-[10px]" />
+                  <span className="truncate">
+                    <span className="text-brand-light">Reports to </span>
+                    <span className="font-semibold">{manager.name}</span>
+                  </span>
+                </Link>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {me && <TodayPanel orgSlug={orgSlug} today={me.today} />}
+
+      {menu && <div className="absolute right-4 top-4 z-10">{menu}</div>}
+    </section>
+  )
+}
+
+function time(iso: string) {
+  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+}
+
+function TodayPanel({ orgSlug, today }: { orgSlug: string; today: Me["today"] }) {
   const router = useRouter()
   const now = useNow(1000)
   const [pending, start] = useTransition()
@@ -41,76 +116,64 @@ export function ProfileCard({ orgSlug, code, name, image, designation, today }: 
     : 0
   const t = Math.max(0, Math.floor(ms / 1000))
   const parts = [Math.floor(t / 3600), Math.floor((t % 3600) / 60), t % 60].map((n) => String(n).padStart(2, "0"))
-  const st = STATUS_TEXT[today.status]
+
 
   return (
-    <section aria-label="You" className="rounded-xl border border-line bg-white px-5 pb-5 pt-0 text-center shadow-sm">
-      <div className="-mt-12">
-        <PhotoMenu orgSlug={orgSlug} code={code} name={name} image={image} align="center" avatarClassName="h-24 w-24 text-2xl ring-4 ring-white shadow-sm">
-          <span className={cn("absolute -bottom-1 -right-1 h-5 w-5 rounded-full ring-4 ring-white", st.dot)} />
-        </PhotoMenu>
-      </div>
-      <p className="mt-3 text-base font-semibold text-ink">
-        <span className="font-normal text-muted">{code} · </span>
-        {name}
+    <div
+      aria-label="Today's attendance"
+      className="relative flex flex-col items-center justify-center p-6 pt-2 text-center md:pt-12"
+    >
+      {/* Status: decided by the backend (approved work-from-home request or work mode); text only */}
+      <p className={cn("text-base font-semibold", today.status === "leave" && !today.checkIn ? "text-amber-300" : today.checkOut ? "text-white/60" : "text-brand-light")}>
+        {today.status === "leave" && !today.checkIn ? "On Leave" : today.workAs === "wfh" ? "Work From Home" : "Work From Office"}
       </p>
-      {designation && <p className="text-sm text-muted">{designation}</p>}
-      <p className={cn("mt-2 text-sm font-semibold", st.text)}>{st.label}</p>
+      {today.checkOut && <p className="text-xs text-white/50">Checked out</p>}
 
       {/* Timer */}
-      <div className="mt-3 flex items-center justify-center gap-1.5" aria-label={`Worked today ${parts.join(":")}`} suppressHydrationWarning>
+      <div className="my-4 flex items-center justify-center gap-2" aria-label={`Worked today ${parts.join(":")}`} suppressHydrationWarning>
         {parts.map((p, i) => (
-          <span key={i} className="flex items-center gap-1.5">
-            {i > 0 && <span className="font-semibold text-muted" aria-hidden>:</span>}
+          <div key={i} className="flex items-center gap-2">
+            {i > 0 && <span className="text-xl font-semibold text-white/40" aria-hidden>:</span>}
             <span
               className={cn(
-                "flex h-11 w-12 items-center justify-center rounded-lg text-lg font-semibold tabular-nums",
-                live ? "bg-ink text-white" : today.checkIn ? "bg-brand-tint text-brand-dark" : "bg-page text-gray-400"
+                "flex h-12 w-14 items-center justify-center rounded-xl text-2xl font-semibold tabular-nums",
+                live ? "bg-brand text-white" : today.checkIn ? "bg-brand/50 text-white" : "bg-brand/35 text-brand-light"
               )}
               suppressHydrationWarning
             >
               {p}
             </span>
-          </span>
+          </div>
         ))}
       </div>
-      <p className="mt-1.5 text-[11px] uppercase tracking-wider text-muted">{live ? "Working now" : today.checkOut ? "Worked today" : "Hours today"}</p>
 
-      {/* Action */}
-      <div className="mt-4">
-        {!today.checkIn && today.status !== "leave" && (
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => run(() => checkIn(orgSlug, "office"))}
-              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-brand text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60"
-            >
-              <Building2 className="h-4 w-4" aria-hidden /> Check in
-            </button>
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => run(() => checkIn(orgSlug, "wfh"))}
-              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white text-sm font-semibold text-ink hover:bg-page disabled:opacity-60"
-            >
-              <Home className="h-4 w-4" aria-hidden /> From home
-            </button>
-          </div>
-        )}
-        {live && (
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => run(() => checkOut(orgSlug))}
-            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60"
-          >
-            <LogOut className="h-4 w-4" aria-hidden /> {pending ? "Checking out…" : "Check out"}
-          </button>
-        )}
-        {today.checkOut && <p className="text-sm text-muted">You&apos;re done for today. See you tomorrow.</p>}
-        {message && <p role="alert" className="mt-2 text-sm text-red-600">{message}</p>}
-      </div>
-    </section>
+      {/* One action */}
+      {!today.checkIn && today.status !== "leave" && (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => run(() => checkIn(orgSlug, "auto"))}
+          className="inline-flex h-11 min-w-44 items-center justify-center rounded-xl bg-white px-6 text-sm font-semibold text-ink transition hover:bg-brand-tint disabled:opacity-60"
+        >
+          {pending ? "Checking in…" : "Check-in"}
+        </button>
+      )}
+      {live && (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => run(() => checkOut(orgSlug))}
+          className="inline-flex h-11 min-w-44 items-center justify-center rounded-xl border border-white/30 px-6 text-sm font-semibold text-white transition hover:bg-white/10 disabled:opacity-60"
+        >
+          {pending ? "Checking out…" : "Check-out"}
+        </button>
+      )}
+      {today.checkIn && (
+        <p className="mt-3 text-xs text-white/50" suppressHydrationWarning>
+          {now ? <>Checked in at {time(today.checkIn)}{today.checkOut ? ` · out at ${time(today.checkOut)}` : ""}</> : "\u00a0"}
+        </p>
+      )}
+      {message && <p role="alert" className="mt-2 text-sm text-red-300">{message}</p>}
+    </div>
   )
 }
