@@ -20,6 +20,8 @@ import {
   Plus,
   Receipt,
   Search,
+  SendHorizontal,
+  Check,
   CheckCircle2,
   UserRound,
   Users,
@@ -48,7 +50,7 @@ export type Ticket = {
 const CATEGORIES = ["IT", "HR", "Finance", "Letter request", "Expense claim", "Other"]
 const NEW_TICKET_CATEGORIES = CATEGORIES.filter((c) => c !== "HR") // questions for HR go to the HR desk
 
-const CATEGORY_ICON: Record<string, typeof Laptop> = {
+export const CATEGORY_ICON: Record<string, typeof Laptop> = {
   IT: Laptop,
   HR: Users,
   Finance: Wallet,
@@ -359,21 +361,21 @@ export function NewTicket({ orgSlug, onClose }: { orgSlug: string; onClose: () =
   }
 
   const field =
-    "mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-ink placeholder:text-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+    "mt-1.5 w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center text-left sm:items-center sm:p-6">
-      <div className="absolute inset-0 bg-ink/40" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 bg-ink/50 backdrop-blur-[2px]" onClick={onClose} aria-hidden />
       <form
         onSubmit={submit}
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-ticket-title"
-        className="relative max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl bg-white shadow-xl sm:max-w-xl sm:rounded-2xl"
+        className="relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-[0_30px_80px_rgba(10,39,53,0.3)] motion-safe:animate-rise sm:max-h-[calc(100dvh-3rem)] sm:max-w-xl sm:rounded-3xl"
       >
-        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4 sm:px-6">
+        <div className="flex flex-shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4 sm:px-6">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-tint text-brand" aria-hidden>
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-ink text-white" aria-hidden>
               <LifeBuoy className="h-5 w-5" />
             </span>
             <div>
@@ -381,15 +383,15 @@ export function NewTicket({ orgSlug, onClose }: { orgSlug: string; onClose: () =
               <p className="text-sm text-muted">Tell us what you need and we&apos;ll get back to you.</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-page" aria-label="Close">
+          <button type="button" onClick={onClose} className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-page hover:text-ink" aria-label="Close">
             <X className="h-5 w-5" aria-hidden />
           </button>
         </div>
 
-        <div className="space-y-4 px-5 py-5 sm:px-6">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 [scrollbar-width:thin] sm:px-6">
           <fieldset>
-            <legend className="text-xs font-medium text-muted">Category</legend>
-            <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <legend className="text-sm font-medium text-ink">What is it about?</legend>
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
               {NEW_TICKET_CATEGORIES.map((c) => {
                 const Icon = CATEGORY_ICON[c] ?? HelpCircle
                 const on = category === c
@@ -400,34 +402,44 @@ export function NewTicket({ orgSlug, onClose }: { orgSlug: string; onClose: () =
                     onClick={() => setCategory(c)}
                     aria-pressed={on}
                     className={cn(
-                      "flex h-11 items-center gap-2 rounded-lg border px-3 text-sm",
-                      on ? "border-brand bg-brand-tint font-semibold text-brand-dark" : "border-gray-300 bg-white text-ink hover:border-brand/50"
+                      "relative flex h-12 items-center gap-2.5 rounded-xl border px-2.5 text-left text-sm transition-colors",
+                      on ? "border-brand bg-brand-tint/70 font-semibold text-ink ring-1 ring-brand" : "border-line bg-white text-ink hover:border-brand-light hover:bg-page/60"
                     )}
                   >
-                    <Icon className="h-4 w-4 flex-shrink-0" aria-hidden /> <span className="truncate">{c}</span>
+                    <span className={cn("flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg", on ? "bg-brand text-white" : "bg-page text-muted")} aria-hidden>
+                      <Icon className="h-4 w-4" />
+                    </span>
+                    <span className="truncate">{c}</span>
+                    {on && <Check className="ml-auto h-4 w-4 flex-shrink-0 text-brand" aria-hidden />}
                   </button>
                 )
               })}
             </div>
           </fieldset>
           <label className="block">
-            <span className="text-xs font-medium text-muted">Title <span className="text-red-500">*</span></span>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} required minLength={3} maxLength={120} placeholder="For example: Laptop not charging" className={field} />
+            <span className="text-sm font-medium text-ink">Title <span className="text-red-500">*</span></span>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} required minLength={3} maxLength={120} placeholder="For example: Laptop not charging" className={cn(field, "h-11 py-0")} />
           </label>
           <label className="block">
-            <span className="text-xs font-medium text-muted">Describe the request <span className="text-red-500">*</span></span>
-            <textarea value={description} onChange={(e) => setDescription(e.target.value)} required minLength={5} maxLength={2000} rows={5} placeholder="What happened, when, and anything that helps us sort it quickly" className={field} />
+            <span className="flex items-baseline justify-between gap-2">
+              <span className="text-sm font-medium text-ink">Describe the request <span className="text-red-500">*</span></span>
+              <span className="text-xs tabular-nums text-muted">{description.length}/2000</span>
+            </span>
+            <textarea value={description} onChange={(e) => setDescription(e.target.value)} required minLength={5} maxLength={2000} rows={4} placeholder="What happened, when, and anything that helps us sort it quickly" className={cn(field, "resize-y")} />
           </label>
-          {message && <p role="alert" className="text-sm text-red-600">{message}</p>}
+          {message && <p role="alert" className="rounded-xl bg-red-50 px-3.5 py-2.5 text-sm text-red-700">{message}</p>}
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-line bg-page/60 px-5 py-4 sm:px-6">
-          <button type="button" onClick={onClose} className="h-11 rounded-lg border border-gray-300 bg-white px-5 text-sm font-semibold text-ink hover:bg-page">
-            Cancel
-          </button>
-          <button type="submit" disabled={pending} className="h-11 rounded-lg bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60">
-            {pending ? "Sending…" : "Submit ticket"}
-          </button>
+        <div className="flex flex-shrink-0 items-center gap-3 border-t border-line bg-page/60 px-5 py-4 sm:px-6">
+          <p className="hidden min-w-0 flex-1 text-xs text-muted sm:block">You can follow replies in Cases.</p>
+          <div className="flex w-full gap-2 sm:w-auto">
+            <button type="button" onClick={onClose} className="h-11 flex-1 rounded-xl border border-line bg-white px-5 text-sm font-semibold text-ink hover:bg-page sm:flex-none">
+              Cancel
+            </button>
+            <button type="submit" disabled={pending} className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white shadow-sm shadow-brand/30 hover:bg-brand-dark disabled:opacity-60 sm:flex-none">
+              <SendHorizontal className="h-4 w-4" aria-hidden /> {pending ? "Sending…" : "Submit ticket"}
+            </button>
+          </div>
         </div>
       </form>
     </div>,

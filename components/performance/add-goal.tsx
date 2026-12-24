@@ -27,8 +27,8 @@ export function AddGoal({ orgSlug, variant = "primary" }: { orgSlug: string; var
         type="button"
         onClick={() => setOpen(true)}
         className={cn(
-          "inline-flex h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold",
-          variant === "primary" ? "bg-brand text-white hover:bg-brand-dark" : "mt-4 border border-gray-300 bg-white text-ink hover:border-brand hover:text-brand"
+          "inline-flex h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold",
+          variant === "primary" ? "bg-brand text-white shadow-sm shadow-brand/30 hover:bg-brand-dark" : "mt-4 border border-gray-300 bg-white text-ink hover:border-brand hover:text-brand"
         )}
       >
         <Plus className="h-4 w-4" aria-hidden /> Add goal
