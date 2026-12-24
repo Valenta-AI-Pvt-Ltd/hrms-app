@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -149,7 +150,7 @@ function MoveFileModal({ orgSlug, file, targets, onClose, onDone }: { orgSlug: s
     <Panel title="Move file" busy={pending} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); if (to) run(() => moveFileAction(orgSlug, file.id, to), onDone) }} className="space-y-4">
         <p className="text-sm text-muted">Move <span className="font-semibold text-ink">{file.name}</span> to another folder.</p>
-        <label className="block text-[13px] font-semibold text-ink">Folder<select value={to} onChange={(e) => setTo(e.target.value)} className={fieldCls}>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+        <label className="block text-[13px] font-semibold text-ink">Folder<RequiredMark /><select value={to} onChange={(e) => setTo(e.target.value)} className={fieldCls}>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
         <RunMessage message={message} onlyErrors />
         <div className="flex gap-2.5">
           <button type="submit" disabled={pending || !to} className={mainBtn}>{pending ? "Moving…" : "Move file"}</button>

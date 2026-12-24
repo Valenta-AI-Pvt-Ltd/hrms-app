@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Check, Lock, Mail } from "lucide-react"
+import { Check, Lock, Pencil } from "lucide-react"
 import { mainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
@@ -14,26 +14,41 @@ type RoleCol = { key: string; label: string; note: string }
 
 export function AccessGrid({ orgSlug, rows, roles, canEdit }: { orgSlug: string; rows: Row[]; roles: RoleCol[]; canEdit: boolean }) {
   const { pending, message, run } = useRun()
-  const [grid, setGrid] = useState(() => rows.map((r) => ({ ...r, cells: { ...r.cells } })))
+  const snapshot = () => rows.map((r) => ({ ...r, cells: { ...r.cells } }))
+  const [grid, setGrid] = useState(snapshot)
   const [dirty, setDirty] = useState(false)
+  const [editing, setEditing] = useState(false)
 
   const toggle = (ri: number, role: string) => {
-    if (!canEdit) return
+    if (!canEdit || !editing) return
     setGrid((g) => g.map((r, i) => (i === ri ? { ...r, cells: { ...r.cells, [role]: { ...r.cells[role], on: !r.cells[role].on } } } : r)))
     setDirty(true)
+  }
+
+  const cancel = () => {
+    setGrid(snapshot())
+    setDirty(false)
+    setEditing(false)
   }
 
   const save = () => {
     const policy: Record<string, Record<string, boolean>> = {}
     for (const r of grid) policy[r.action] = Object.fromEntries(Object.entries(r.cells).map(([role, c]) => [role, c.on]))
-    run(() => saveAccessAction(orgSlug, policy), () => setDirty(false))
+    run(() => saveAccessAction(orgSlug, policy), () => { setDirty(false); setEditing(false) })
   }
 
   return (
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-4">
-        <p className="text-sm text-muted">Who can do what in Onboarding. {canEdit ? "Tick or untick a cell, then save." : <span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5" aria-hidden /> Only the super admin can change this table.</span>}</p>
-        {canEdit && <button type="button" disabled={pending || !dirty} onClick={save} className={mainBtn}>{pending ? "Saving…" : "Save changes"}</button>}
+        <p className="text-sm text-muted">Who can do what in Onboarding. {!canEdit ? <span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5" aria-hidden /> Only the super admin or an HR admin can change this table.</span> : editing ? "Tick or untick a cell, then save." : "Click Edit to change who can do what."}</p>
+        {canEdit && (editing ? (
+          <div className="flex items-center gap-2">
+            <button type="button" disabled={pending} onClick={cancel} className="rounded-xl border border-line px-4 py-2 text-sm font-medium text-ink hover:bg-page">Cancel</button>
+            <button type="button" disabled={pending || !dirty} onClick={save} className={mainBtn}>{pending ? "Saving…" : "Save changes"}</button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => setEditing(true)} className={cn(mainBtn, "inline-flex items-center gap-1.5")}><Pencil className="h-4 w-4" aria-hidden /> Edit</button>
+        ))}
       </div>
 
       <RunMessage message={message} />
@@ -56,7 +71,7 @@ export function AccessGrid({ orgSlug, rows, roles, canEdit }: { orgSlug: string;
                   const cell = row.cells[rc.key]
                   return (
                     <td key={rc.key} className="px-3 py-3 text-center">
-                      <button type="button" disabled={!canEdit} onClick={() => toggle(ri, rc.key)} aria-pressed={cell?.on} aria-label={`${row.action} — ${rc.label}`} className={cn("inline-flex h-7 w-7 items-center justify-center rounded-lg border", cell?.on ? "border-emerald-300 bg-emerald-50 text-emerald-700" : "border-gray-200 bg-white text-gray-300", canEdit && "hover:border-brand")}>
+                      <button type="button" disabled={!canEdit || !editing} onClick={() => toggle(ri, rc.key)} aria-pressed={cell?.on} aria-label={`${row.action} — ${rc.label}`} className={cn("inline-flex h-7 w-7 items-center justify-center rounded-lg border", cell?.on ? "border-emerald-300 bg-emerald-50 text-emerald-700" : "border-gray-200 bg-white text-gray-300", editing ? "cursor-pointer hover:border-brand" : "cursor-default")}>
                         {cell?.on && <Check className="h-4 w-4" aria-hidden />}
                       </button>
                       {cell?.note && <span className="mt-0.5 block text-[10px] text-gray-400">{cell.note}</span>}
@@ -67,17 +82,6 @@ export function AccessGrid({ orgSlug, rows, roles, canEdit }: { orgSlug: string;
             ))}
           </tbody>
         </table>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="rounded-2xl border border-line bg-white p-5">
-          <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink"><Mail className="h-4 w-4 text-brand" aria-hidden /> Emails and sign-in</h2>
-          <p className="text-sm text-muted">The candidate uses a private link plus a one-time code sent to the same personal email. The link is valid for 7 days; the code for 15 minutes.</p>
-        </div>
-        <div className="rounded-2xl border border-line bg-white p-5">
-          <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink"><Check className="h-4 w-4 text-brand" aria-hidden /> After converting</h2>
-          <p className="text-sm text-muted">On conversion the person gets an employee profile and a temporary password to their personal email. IT adds the official email and laptop separately.</p>
-        </div>
       </div>
     </div>
   )

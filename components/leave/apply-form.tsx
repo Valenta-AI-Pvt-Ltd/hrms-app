@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { AlertTriangle, Camera, CheckCircle, FileUp, Info, Paperclip, X } from "lucide-react"
 import { useDisplay } from "@/components/display-provider"
+import { RequiredMark } from "@/components/ui/required-mark"
 import { contextFor, dayOff, type CalendarData } from "@/lib/calendar"
 import { available as daysLeft, entitled, type BalanceNumbers } from "@/lib/leave-math"
 import {
@@ -84,7 +85,7 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
   const need = certificateNeed(kind, days || 1)
   const back = span && backAt(ctx, span)
   const holidays = span ? names(ctx, span.fromDate, span.toDate) : []
-  const nextHoliday = calendar.holidays.filter((h) => !h.isOptional && (!h.locationId || h.locationId === locationId) && h.date >= (f.toDate || new Date().toISOString().slice(0, 10))).sort((a, b) => a.date.localeCompare(b.date))[0]
+  const nextHoliday = calendar.holidays.filter((h) => (!h.locationId || h.locationId === locationId) && h.date >= (f.toDate || new Date().toISOString().slice(0, 10))).sort((a, b) => a.date.localeCompare(b.date))[0]
   const away = span ? help.team.map((t) => ({ ...t, off: t.away.some((a) => sharesTime({ ...a, fromDate: day(a.from), toDate: day(a.to) }, span)) })) : []
   const shownTeam = [...away].sort((a, b) => Number(b.off) - Number(a.off)).slice(0, 6)
 
@@ -131,6 +132,7 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
   return (
     <form onSubmit={submit} className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
       <div className="space-y-6 rounded-xl border border-line bg-white p-5 sm:p-6 xl:col-span-2">
+        <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
         {help.draft && (
           <p className="flex flex-wrap items-center gap-2 rounded-lg bg-brand-tint px-3 py-2 text-sm text-brand-dark">
             Draft from {show.at(help.draft.savedAt)}.
@@ -141,7 +143,7 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
         )}
 
         <fieldset>
-          <legend className={label}>Leave type</legend>
+          <legend className={label}>Leave type<RequiredMark /></legend>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {types.map((t) => {
               const b = balances.find((x) => x.leaveType.id === t.id)
@@ -174,7 +176,7 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
           <legend className={label}>Dates</legend>
           <div className="grid grid-cols-1 gap-4 rounded-xl border border-line p-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <label htmlFor="leave-from" className="block text-sm font-semibold text-ink">From</label>
+              <label htmlFor="leave-from" className="block text-sm font-semibold text-ink">From<RequiredMark /></label>
               <input id="leave-from" type="date" required value={f.fromDate} onChange={(e) => setF((p) => ({ ...p, fromDate: e.target.value, toDate: p.toDate && p.toDate >= e.target.value ? p.toDate : e.target.value }))} className={field} />
               {form.halfDays && (
                 <select aria-label="Part of the first day" value={oneDay ? f.fromHalf : f.fromHalf === "first" ? "full" : f.fromHalf} onChange={set("fromHalf")} className={field}>
@@ -185,7 +187,7 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
               )}
             </div>
             <div className="space-y-2">
-              <label htmlFor="leave-to" className="block text-sm font-semibold text-ink">To</label>
+              <label htmlFor="leave-to" className="block text-sm font-semibold text-ink">To<RequiredMark /></label>
               <input id="leave-to" type="date" required min={f.fromDate} value={f.toDate} onChange={set("toDate")} className={field} />
               {form.halfDays && !oneDay && (
                 <select aria-label="Part of the last day" value={f.toHalf === "first" ? "first" : "full"} onChange={set("toHalf")} className={field}>
@@ -210,7 +212,7 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {form.fields.map((x) => (
               <div key={x.key}>
-                <label htmlFor={`leave-${x.key}`} className={label}>{x.label} {!x.required && <span className="font-normal normal-case tracking-normal">(optional)</span>}</label>
+                <label htmlFor={`leave-${x.key}`} className={label}>{x.label}{x.required ? <RequiredMark /> : <> <span className="font-normal normal-case tracking-normal">(optional)</span></>}</label>
                 {x.type === "person" ? (
                   <select id={`leave-${x.key}`} value={f.handover} onChange={set("handover")} className={field}>
                     <option value="">Nobody chosen</option>
@@ -233,7 +235,7 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
         )}
 
         <div>
-          <label htmlFor="leave-reason" className={label}>Reason <span className="font-normal normal-case tracking-normal">({form.reason})</span></label>
+          <label htmlFor="leave-reason" className={label}>Reason{form.reason === "required" ? <RequiredMark /> : <> <span className="font-normal normal-case tracking-normal">(optional)</span></>}</label>
           <textarea id="leave-reason" rows={3} maxLength={500} required={form.reason === "required"} value={f.reason} onChange={set("reason")} placeholder={form.reasonHint}
             className="w-full resize-none rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20" />
         </div>

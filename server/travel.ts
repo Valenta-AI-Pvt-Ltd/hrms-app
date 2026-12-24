@@ -3,7 +3,9 @@ import type { Prisma } from "@prisma/client"
 import type { Actor } from "@/lib/access"
 import { audit, AUDIT_ACTIONS } from "@/lib/audit"
 import { isoDay } from "@/lib/dates"
+import { contentTypeOf, WRONG_FILE } from "@/lib/document-types"
 import { UserError } from "@/lib/employee-edit"
+import { saveFile } from "@/lib/storage"
 import { everyoneUnder } from "@/lib/it-assets"
 import { notifyEmployee, notifyHr } from "@/lib/notify"
 import { getDisplay } from "@/lib/preferences"
@@ -91,9 +93,12 @@ export type TravelExpenseRow = {
   mayDecide: boolean
   mayPay: boolean // Finance may mark it as paid
   paidText: string | null
+  receipts: TravelReceipt[]
   added: string
   version: string
 }
+
+export type TravelReceipt = { id: string; name: string; contentType: string | null; size: number }
 
 // We have no separate Finance role: a Finance admin is an HR admin or the super admin.
 const isFinance = (actor: Actor) => actor.role === "SUPER_ADMIN" || actor.role === "HR_ADMIN"
@@ -150,7 +155,7 @@ async function load(actor: Actor, f: TravelFilters, tab: TravelTab) {
     return { kind: "requests" as const, rows: shown, may, currency }
   }
 
-  const saved = await unscopedPrisma.travelExpense.findMany({ where: scope, orderBy: [{ tripStartDate: "desc" }, { id: "asc" }], include: { request: { select: { number: true } } } })
+  const saved = await unscopedPrisma.travelExpense.findMany({ where: scope, orderBy: [{ tripStartDate: "desc" }, { id: "asc" }], include: { request: { select: { number: true } }, receipts: { orderBy: { createdAt: "asc" }, select: { id: true, name: true, contentType: true, fileSize: true } } } })
   const by = await userNames(orgId, saved.map((e) => e.createdById))
   const rows = saved.map((e): TravelExpenseRow => {
     const tripStartDate = isoDay(e.tripStartDate)
@@ -167,6 +172,7 @@ async function load(actor: Actor, f: TravelFilters, tab: TravelTab) {
       status, statusText: statusLabel(status, "expenses"), rejectionNote: e.rejectionNote, draft: status === "DRAFT",
       may: mayChange(e.employeeId, status, e.createdById), mayDecide: mayDecideOn(e.employeeId, status),
       mayPay: canPay(status) && isFinance(actor) && e.employeeId !== actor.employeeId, paidText: e.paidAt ? show.on(e.paidAt) : null,
+      receipts: e.receipts.map((r) => ({ id: r.id, name: r.name, contentType: r.contentType, size: r.fileSize })),
       added: `${show.on(e.createdAt)} by ${by(e.createdById)}`, version: e.updatedAt.toISOString(),
     }
   })
@@ -315,7 +321,7 @@ export async function saveTravelRequest(actor: Actor, v: SaveRequestInput, id?: 
 
 export type SaveExpenseInput = TravelExpenseInput & { employeeId: string; requestId: string | null; draft: boolean }
 
-export async function saveTravelExpense(actor: Actor, v: SaveExpenseInput, id?: string): Promise<string> {
+export async function saveTravelExpense(actor: Actor, v: SaveExpenseInput, id?: string): Promise<{ id: string; message: string }> {
   const may = await editable(actor)
   let employeeId = v.employeeId
   if (id) {
@@ -379,7 +385,57 @@ export async function saveTravelExpense(actor: Actor, v: SaveExpenseInput, id?: 
     await tellWaiting(actor, employeeId, approver, "Travel expense to approve", `${person} claimed ${data.totalAmount} for ${data.placeOfVisit} (EXP-${saved.number})`, `/${actor.orgSlug}/travel/expenses`)
   }
   if (status === "APPROVED" && employeeId !== actor.employeeId) await tellEmployee(actor, employeeId, "expenses", "Your travel expense was approved", `EXP-${saved.number} · ${data.placeOfVisit}`)
-  return v.draft ? "Draft saved. It is not sent until you submit it." : status === "APPROVED" ? `Travel expense EXP-${saved.number} approved.` : `Travel expense EXP-${saved.number} sent for approval.`
+  const message = v.draft ? "Draft saved. It is not sent until you submit it." : status === "APPROVED" ? `Travel expense EXP-${saved.number} approved.` : `Travel expense EXP-${saved.number} sent for approval.`
+  return { id: saved.id, message }
+}
+
+/* ---------------- Expense receipts ---------------- */
+
+const MAX_RECEIPTS = 20
+
+/** Load an expense and check the actor may attach to it: in their edit scope, and still a draft or pending. */
+async function expenseForReceipt(actor: Actor, expenseId: string) {
+  const may = await editable(actor)
+  const e = await unscopedPrisma.travelExpense.findFirst({ where: { id: expenseId, orgId: actor.orgId }, select: { id: true, employeeId: true, status: true, createdById: true } })
+  if (!e || !mayEdit(may, e.employeeId)) throw new UserError("This travel expense was not found. Reload the page.")
+  const status = e.status as TravelStatus
+  if (status !== "DRAFT" && status !== "PENDING") throw new UserError("Receipts can be added only while the claim is a draft or waiting for approval.")
+  if (status === "DRAFT" && e.createdById !== actor.userId && !may.all) throw new UserError("This draft belongs to someone else.")
+  return e
+}
+
+/** Attach one receipt (image or PDF) to a draft or pending expense. */
+export async function addTravelReceipt(actor: Actor, expenseId: string, file: { name: string; data: Uint8Array; contentType: string }): Promise<string> {
+  const e = await expenseForReceipt(actor, expenseId)
+  if (!file.data.length) throw new UserError("Choose a file")
+  // Decide the type from the name AND the bytes, and refuse anything that is not an allowed document.
+  const contentType = contentTypeOf(file.name, file.data)
+  if (!contentType) throw new UserError(WRONG_FILE)
+  if (await unscopedPrisma.travelReceipt.count({ where: { expenseId: e.id } }) >= MAX_RECEIPTS) throw new UserError(`A claim can have at most ${MAX_RECEIPTS} receipts`)
+  const key = `travel/${e.id}/receipt-${Date.now()}-${file.name.replace(/[^\w.-]/g, "_").slice(0, 80)}`
+  const ref = await saveFile(key, file.data, contentType)
+  await unscopedPrisma.travelReceipt.create({ data: { orgId: actor.orgId, expenseId: e.id, name: file.name.slice(0, 200), fileUrl: ref, contentType, fileSize: file.data.length, createdById: actor.userId } })
+  return "Receipt added"
+}
+
+/** Remove one receipt from a draft or pending expense. */
+export async function removeTravelReceipt(actor: Actor, receiptId: string): Promise<string> {
+  const r = await unscopedPrisma.travelReceipt.findFirst({ where: { id: receiptId, orgId: actor.orgId }, select: { id: true, expenseId: true } })
+  if (!r) throw new UserError("This receipt was already removed.")
+  await expenseForReceipt(actor, r.expenseId)
+  await unscopedPrisma.travelReceipt.delete({ where: { id: r.id } })
+  return "Receipt removed"
+}
+
+/** Open one receipt for anyone who can see the expense (the owner, their chain, HR/Finance). */
+export async function travelReceiptRef(actor: Actor, receiptId: string): Promise<{ fileUrl: string; contentType: string | null; name: string }> {
+  const can = await visible(actor)
+  const r = await unscopedPrisma.travelReceipt.findFirst({ where: { id: receiptId, orgId: actor.orgId }, include: { expense: { select: { employeeId: true, status: true, createdById: true } } } })
+  if (!r) throw new UserError("Receipt not found")
+  const e = r.expense
+  const seen = (can.all || can.ids.has(e.employeeId)) && (e.status !== "DRAFT" || e.createdById === actor.userId)
+  if (!seen) throw new UserError("You cannot open this receipt")
+  return { fileUrl: r.fileUrl, contentType: r.contentType, name: r.name }
 }
 
 /* ---------------- Decide and remove ---------------- */

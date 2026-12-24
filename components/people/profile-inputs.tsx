@@ -1,6 +1,8 @@
 "use client"
 
 import { Plus, Trash2 } from "lucide-react"
+import { blankRole, fromDrafts, toDrafts, WorkRolesInput } from "@/components/work-roles-input"
+import { RequiredMark } from "@/components/ui/required-mark"
 import { fieldsOf, MAX_ROWS, PROFILE_LISTS, type ListInput, type ListName, type ProfileSection, type Row } from "@/lib/profile-fields"
 
 export type Option = { id: string; label: string }
@@ -19,7 +21,7 @@ export function ProfileInput({ field: f, value, onChange, people = [] }: InputPr
     <label className={f.type === "long" ? "block text-sm sm:col-span-2" : "block text-sm"}>
       <span className="text-muted">
         {f.label}
-        {f.required && " *"}
+        {f.required && <RequiredMark />}
       </span>
       {f.type === "long" ? (
         <textarea className={inputCls} rows={3} maxLength={f.max} value={value} onChange={set} />
@@ -80,7 +82,14 @@ export const fromFormList = (list: FormList): ListInput => ({
 
 /** Add, change and take out rows, for example previous jobs. Nothing is saved until the form is. */
 export function ListInputs({ name, list, onChange, note }: { name: ListName; list: FormList; onChange: (l: FormList) => void; note?: string }) {
-  const { title, one, fields } = PROFILE_LISTS[name]
+  const { title, one } = PROFILE_LISTS[name]
+  const fields = PROFILE_LISTS[name].fields.filter((f) => !f.derived) // worked out on save
+  // A new company starts with one empty role to fill in
+  const newRow = (): FormRow => ({
+    key: crypto.randomUUID(),
+    ...(fields.some((f) => f.type === "roles") ? { roles: JSON.stringify(fromDrafts([blankRole()])) } : {}),
+  })
+  const setCell = (row: FormRow, key: string, v: string) => onChange({ ...list, rows: list.rows.map((r) => (r === row ? ({ ...r, [key]: v } as FormRow) : r)) })
   return (
     <section className="rounded-2xl border border-line bg-white">
       <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
@@ -91,7 +100,7 @@ export function ListInputs({ name, list, onChange, note }: { name: ListName; lis
         <button
           type="button"
           disabled={list.rows.length >= MAX_ROWS}
-          onClick={() => onChange({ ...list, rows: [...list.rows, { key: crypto.randomUUID() }] })}
+          onClick={() => onChange({ ...list, rows: [...list.rows, newRow()] })}
           className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-ink hover:bg-page disabled:opacity-50"
         >
           <Plus className="h-4 w-4" aria-hidden /> Add {one}
@@ -113,14 +122,20 @@ export function ListInputs({ name, list, onChange, note }: { name: ListName; lis
             </button>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            {fields.map((f) => (
-              <ProfileInput
-                key={f.key}
-                field={f}
-                value={row[f.key] ?? ""}
-                onChange={(v) => onChange({ ...list, rows: list.rows.map((r) => (r === row ? ({ ...r, [f.key]: v } as FormRow) : r)) })}
-              />
-            ))}
+            {fields.map((f) =>
+              f.type === "roles" ? (
+                <WorkRolesInput
+                  key={f.key}
+                  format="day"
+                  inputCls={inputCls}
+                  company={row.companyName}
+                  roles={toDrafts(row[f.key] ?? "")}
+                  onChange={(roles) => setCell(row, f.key, JSON.stringify(fromDrafts(roles)))}
+                />
+              ) : (
+                <ProfileInput key={f.key} field={f} value={row[f.key] ?? ""} onChange={(v) => setCell(row, f.key, v)} />
+              )
+            )}
           </div>
         </fieldset>
       ))}

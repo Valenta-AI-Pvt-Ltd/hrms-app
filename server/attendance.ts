@@ -43,7 +43,7 @@ export async function myAttendance(actor: Actor, asked: { from?: string; to?: st
   const dayAt = (date: Date) => {
     const covering = leaves.filter((x) => x.fromDate <= date && x.toDate >= date)
     return attendanceDay({
-      date, today, off: dayOff(calendar, date), optional: calendar.optional.get(isoDay(date)), record: byDate.get(date.getTime()),
+      date, today, off: dayOff(calendar, date), record: byDate.get(date.getTime()),
       leaves: covering.flatMap((l) => leaveOnDay(wide, l, date)), joined: me.joinDate, left: me.exitDate,
     })
   }

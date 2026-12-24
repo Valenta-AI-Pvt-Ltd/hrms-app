@@ -4,12 +4,11 @@ import { cn } from "@/lib/utils"
 const PAGES = {
   candidates: { path: "", label: "Candidates" },
   form: { path: "/form", label: "Candidate form" },
-  "field-map": { path: "/field-map", label: "Field map" },
   access: { path: "/access", label: "Access & visibility" },
 } as const
 export type OnboardingPage = keyof typeof PAGES
 
-/** The Onboarding header with its four tabs. */
+/** The Onboarding header with its tabs. */
 export function OnboardingTabs({ orgSlug, page }: { orgSlug: string; page: OnboardingPage }) {
   return (
     <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">

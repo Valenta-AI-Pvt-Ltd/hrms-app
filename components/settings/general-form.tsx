@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { updateGeneralSettings } from "@/server/actions/general"
@@ -48,15 +49,16 @@ export function GeneralForm({
 
   return (
     <form onSubmit={submit} className="space-y-5">
+      <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
       <section className="rounded-2xl border border-line bg-white">
         <h2 className="border-b border-line px-5 py-4 text-base font-semibold text-ink">Timesheets</h2>
         <div className="grid gap-4 px-5 py-5 sm:grid-cols-2">
           <label className="block text-sm">
-            <span className="text-muted">Scheduled hours per week (1 to 168)</span>
+            <span className="text-muted">Scheduled hours per week (1 to 168)<RequiredMark /></span>
             <input className={inputCls} inputMode="decimal" value={weeklyHours} onChange={(e) => setWeeklyHours(e.target.value)} />
           </label>
           <label className="block text-sm">
-            <span className="text-muted">Most entries on a day (1 to 50)</span>
+            <span className="text-muted">Most entries on a day (1 to 50)<RequiredMark /></span>
             <input className={inputCls} inputMode="numeric" value={rows} onChange={(e) => setRows(e.target.value)} />
           </label>
         </div>
@@ -66,7 +68,7 @@ export function GeneralForm({
         <h2 className="border-b border-line px-5 py-4 text-base font-semibold text-ink">Help desk categories</h2>
         <div className="px-5 py-5">
           <label className="block text-sm">
-            <span className="text-muted">One category per line (1 to 30, each up to 40 characters, no repeats)</span>
+            <span className="text-muted">One category per line (1 to 30, each up to 40 characters, no repeats)<RequiredMark /></span>
             <textarea className={inputCls} rows={7} value={categories} onChange={(e) => setCategories(e.target.value)} />
           </label>
         </div>

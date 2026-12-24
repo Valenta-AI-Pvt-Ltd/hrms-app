@@ -69,7 +69,7 @@ export async function runAttendanceAlerts(orgId: string, now: Date = new Date())
     for (const date of [yesterday, today]) {
       const r = record.get(`${p.id}|${date.getTime()}`)
       const row = attendanceDay({
-        date, today, off: dayOff(ctx, date), optional: ctx.optional.get(isoDay(date)), record: r, joined: p.joinDate, left: p.exitDate,
+        date, today, off: dayOff(ctx, date), record: r, joined: p.joinDate, left: p.exitDate,
         leaves: leaves.filter((l) => l.employeeId === p.id && l.fromDate <= date && l.toDate >= date).flatMap((l) => leaveOnDay(ctx, l, date)),
       })
       const kind = alertFor(row, date.getTime() === today.getTime(), nowMin, shift)

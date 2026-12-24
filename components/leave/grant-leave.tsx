@@ -28,9 +28,10 @@ export function GrantLeave({ people, types, rows, today, everyone, orgSlug }: { 
         <div>
           <h2 className="text-lg font-semibold text-ink">Grant leave</h2>
           <p className="mt-0.5 text-sm text-muted">Add extra days to {everyone ? "a person" : "a reportee"}&apos;s balance, for example for overtime or a special occasion.</p>
+          <p className="mt-1 text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field id="grant-who" label="Employee">
+          <Field id="grant-who" label="Employee" required>
             <select id="grant-who" required value={form.employeeId} onChange={set("employeeId")} className={inputClass}>
               <option value="">{everyone ? "Select a person" : "Select a reportee"}</option>
               {people.map((p) => (
@@ -40,7 +41,7 @@ export function GrantLeave({ people, types, rows, today, everyone, orgSlug }: { 
               ))}
             </select>
           </Field>
-          <Field id="grant-type" label="Leave type">
+          <Field id="grant-type" label="Leave type" required>
             <select id="grant-type" required value={form.leaveTypeId} onChange={set("leaveTypeId")} className={inputClass}>
               {types.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -49,14 +50,14 @@ export function GrantLeave({ people, types, rows, today, everyone, orgSlug }: { 
               ))}
             </select>
           </Field>
-          <Field id="grant-days" label="Days to grant">
+          <Field id="grant-days" label="Days to grant" required>
             <input id="grant-days" type="number" required min={0.5} max={MAX_GRANT_DAYS} step={0.5} value={form.days} onChange={set("days")} placeholder="e.g. 1 or 0.5" className={inputClass} />
           </Field>
-          <Field id="grant-until" label="Valid until">
+          <Field id="grant-until" label="Valid until" required>
             <input id="grant-until" type="date" required min={today} value={form.validUntil} onChange={set("validUntil")} className={inputClass} />
           </Field>
         </div>
-        <Field id="grant-reason" label="Reason">
+        <Field id="grant-reason" label="Reason" required>
           <textarea id="grant-reason" required minLength={3} maxLength={500} rows={2} value={form.reason} onChange={set("reason")} placeholder="Why is this leave being granted?" className={`${inputClass} h-auto py-2.5`} />
         </Field>
         <p className="text-xs text-muted">Days that are not used by the last day are removed from the balance.</p>

@@ -1,11 +1,12 @@
 import "server-only"
-import type { Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { diffFields, UserError } from "@/lib/employee-edit"
 import {
   LIST_NAMES, PROFILE_FIELDS, PROFILE_LISTS, MAX_ROWS, parseProfile, parseRows, toInput,
   type ListInput, type ListName, type Values,
 } from "@/lib/profile-fields"
 import type { AuditFields } from "@/lib/audit"
+import { readRoles, rolesText } from "@/lib/work-roles"
 
 const ACTIVE = ["ACTIVE", "ON_LEAVE", "NOTICE_PERIOD"] as const
 
@@ -27,14 +28,23 @@ const ORDER_BY: Record<ListName, object> = {
   dependents: { createdAt: "asc" },
 }
 
-const DATES = new Set([...PROFILE_FIELDS, ...LIST_NAMES.flatMap((n) => PROFILE_LISTS[n].fields)].filter((f) => f.type === "date").map((f) => f.key))
+const ALL_FIELDS = [...PROFILE_FIELDS, ...LIST_NAMES.flatMap((n) => PROFILE_LISTS[n].fields)]
+const DATES = new Set(ALL_FIELDS.filter((f) => f.type === "date").map((f) => f.key))
+const ROLES = new Set(ALL_FIELDS.filter((f) => f.type === "roles").map((f) => f.key))
+// Roles are text in the form and JSON in the database
 const toDb = (values: Values, keys = Object.keys(values)) =>
-  Object.fromEntries(keys.map((k) => [k, DATES.has(k) && values[k] ? new Date(`${values[k]}T00:00:00Z`) : values[k]]))
+  Object.fromEntries(
+    keys.map((k) => [
+      k,
+      ROLES.has(k) ? (values[k] ? readRoles(values[k]) : Prisma.DbNull) : DATES.has(k) && values[k] ? new Date(`${values[k]}T00:00:00Z`) : values[k],
+    ])
+  )
+const fromDb = (type: string, v: unknown) => (type === "roles" ? rolesText(readRoles(v)) : toInput(v))
 
 /** The rows of one list as the form and the page use them: every value is text. */
 export async function listRows(db: Db, orgId: string, employeeId: string, name: ListName) {
   const rows = await table(db, name).findMany({ where: { orgId, employeeId }, orderBy: ORDER_BY[name] })
-  return rows.map((r) => ({ id: r.id, ...Object.fromEntries(PROFILE_LISTS[name].fields.map((f) => [f.key, toInput(r[f.key])])) }) as { id: string } & Record<string, string>)
+  return rows.map((r) => ({ id: r.id, ...Object.fromEntries(PROFILE_LISTS[name].fields.map((f) => [f.key, fromDb(f.type, r[f.key])])) }) as { id: string } & Record<string, string>)
 }
 
 /** The extra details as text. Pass only the keys this viewer may see. */

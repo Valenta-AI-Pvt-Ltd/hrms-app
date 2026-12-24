@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useState } from "react"
 import { Panel, fieldCls, mainBtn, plainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
@@ -17,16 +18,17 @@ export function NewFolder({ orgSlug, scope, role, onClose, onSaved }: { orgSlug:
   return (
     <Panel title="New folder" side busy={pending} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); run(() => createFolderAction(orgSlug, { name: f.name, description: f.description, scope, section: f.section as Section, visibility: f.visibility as FileVisibility, uploader: f.uploader as FileUploader, tone: f.tone as Tone, badge: f.badge, team: f.team }), onSaved) }} className="space-y-4">
-        <label className="block text-[13px] font-semibold text-ink">Name<input required value={f.name} onChange={set("name")} className={fieldCls} /></label>
+        <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
+        <label className="block text-[13px] font-semibold text-ink">Name<RequiredMark /><input required value={f.name} onChange={set("name")} className={fieldCls} /></label>
         <label className="block text-[13px] font-semibold text-ink">Description<input value={f.description} onChange={set("description")} placeholder="A short line about this folder" className={fieldCls} /></label>
 
         {scope === "ORG" && <label className="block text-[13px] font-semibold text-ink">Group<select value={f.section} onChange={set("section")} className={fieldCls}>{SECTIONS.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>}
-        {scope === "TEAM" && <label className="block text-[13px] font-semibold text-ink">Team / department<input value={f.team} onChange={set("team")} placeholder="e.g. Finance" className={fieldCls} /></label>}
+        {scope === "TEAM" && <label className="block text-[13px] font-semibold text-ink">Team / department{isFileHr(role) && <RequiredMark />}<input value={f.team} onChange={set("team")} placeholder="e.g. Finance" className={fieldCls} /></label>}
 
         {admin && (
           <>
             <label className="block text-[13px] font-semibold text-ink">Visible to<select value={f.visibility} onChange={set("visibility")} className={fieldCls}>{VISIBILITY.map((v) => <option key={v} value={v}>{VISIBILITY_LABEL[v]}</option>)}</select></label>
-            {scope === "ORG" && f.visibility === "TEAM" && <label className="block text-[13px] font-semibold text-ink">Which team<input value={f.team} onChange={set("team")} placeholder="e.g. Finance" className={fieldCls} /></label>}
+            {scope === "ORG" && f.visibility === "TEAM" && <label className="block text-[13px] font-semibold text-ink">Which team<RequiredMark /><input value={f.team} onChange={set("team")} placeholder="e.g. Finance" className={fieldCls} /></label>}
             <label className="block text-[13px] font-semibold text-ink">Who can upload<select value={f.uploader} onChange={set("uploader")} className={fieldCls}>{UPLOADERS.map((u) => <option key={u} value={u}>{UPLOADER_LABEL[u]}</option>)}</select></label>
           </>
         )}

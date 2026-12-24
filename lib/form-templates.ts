@@ -1,0 +1,95 @@
+// Extra fields HR adds to a single candidate's onboarding form, on top of the fixed candidate form.
+// Pure helpers and validation here; the database work is in server/form-templates.ts.
+
+export const FIELD_TYPES = ["TEXT", "NUMBER", "EMAIL", "DATE", "DROPDOWN", "RADIO", "CHECKBOX", "FILE", "TEXTAREA"] as const
+export type FieldType = (typeof FIELD_TYPES)[number]
+
+export const FIELD_TYPE_LABEL: Record<FieldType, { label: string; hint: string }> = {
+  TEXT: { label: "Text", hint: "A single line of text" },
+  NUMBER: { label: "Number", hint: "Digits only" },
+  EMAIL: { label: "Email", hint: "A valid email address" },
+  DATE: { label: "Date", hint: "A date picker" },
+  DROPDOWN: { label: "Dropdown", hint: "Pick one from a list" },
+  RADIO: { label: "Radio buttons", hint: "Pick one of a few" },
+  CHECKBOX: { label: "Checkboxes", hint: "Tick any that apply" },
+  FILE: { label: "File upload", hint: "A document the candidate uploads" },
+  TEXTAREA: { label: "Text area", hint: "A longer, multi-line answer" },
+}
+
+/** Types that need a list of options. */
+export const CHOICE_TYPES: readonly FieldType[] = ["DROPDOWN", "RADIO", "CHECKBOX"]
+export const needsOptions = (t: FieldType) => CHOICE_TYPES.includes(t)
+
+export const MAX_FIELDS = 60
+export const MAX_OPTIONS = 30
+
+/** The heading shown for fields that are not put in a named section. */
+export const DEFAULT_SECTION = "General"
+
+export type FieldDraft = {
+  id?: string // existing field id, when editing
+  key?: string // existing stable key; generated from the label when new
+  label: string
+  type: FieldType
+  required: boolean
+  options: string[]
+  help: string
+  section?: string // heading this field sits under; blank = General
+}
+
+/** A URL-safe, stable slug for a field, used as the response key. */
+export function slugify(label: string): string {
+  const base = label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 50)
+  return base || "field"
+}
+
+export type Issue = { ok: true } | { ok: false; error: string }
+
+export function validateField(f: FieldDraft): Issue {
+  const label = f.label.trim()
+  if (!label) return { ok: false, error: "Every field needs a label" }
+  if (label.length > 120) return { ok: false, error: `The label "${label.slice(0, 20)}…" is too long` }
+  if (!(FIELD_TYPES as readonly string[]).includes(f.type)) return { ok: false, error: "Choose a field type" }
+  if (f.help.length > 300) return { ok: false, error: "A field's help text is too long" }
+  if ((f.section ?? "").length > 120) return { ok: false, error: "A section name is too long" }
+  if (needsOptions(f.type)) {
+    const opts = f.options.map((o) => o.trim()).filter(Boolean)
+    if (opts.length < 1) return { ok: false, error: `"${label}" needs at least one option` }
+    if (opts.length > MAX_OPTIONS) return { ok: false, error: `"${label}" has too many options` }
+    if (new Set(opts.map((o) => o.toLowerCase())).size !== opts.length) return { ok: false, error: `"${label}" has duplicate options` }
+    if (opts.some((o) => o.length > 120)) return { ok: false, error: `An option in "${label}" is too long` }
+  }
+  return { ok: true }
+}
+
+/** Clean a field for saving: trim text and drop options the type does not use. */
+export function normalizeField(f: FieldDraft, order: number): { key: string; label: string; type: FieldType; required: boolean; options: string[]; help: string | null; section: string | null; order: number } {
+  const label = f.label.trim()
+  const section = (f.section ?? "").trim()
+  return {
+    key: f.key?.trim() ? f.key.trim() : slugify(label),
+    label,
+    type: f.type,
+    required: !!f.required,
+    options: needsOptions(f.type) ? f.options.map((o) => o.trim()).filter(Boolean) : [],
+    help: f.help.trim() || null,
+    section: section && section !== DEFAULT_SECTION ? section : null,
+    order,
+  }
+}
+
+/** Group any fields that carry a `section` into ordered sections, blanks folded to the default heading. */
+export function groupBySection<T extends { section?: string | null }>(fields: T[]): { name: string; fields: T[] }[] {
+  const order: string[] = []
+  const bucket = new Map<string, T[]>()
+  for (const f of fields) {
+    const s = (f.section ?? "").trim() || DEFAULT_SECTION
+    if (!bucket.has(s)) { bucket.set(s, []); order.push(s) }
+    bucket.get(s)!.push(f)
+  }
+  return order.map((name) => ({ name, fields: bucket.get(name)! }))
+}

@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react"
 import { CheckCircle2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react"
 import { useDisplay } from "@/components/display-provider"
+import { RequiredMark } from "@/components/ui/required-mark"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { SHORT_DATE } from "@/lib/display"
@@ -130,15 +131,16 @@ function JobForm({ orgSlug, job, people, onClose }: { orgSlug: string; job?: Job
   }
   return (
     <form onSubmit={save} aria-label={job ? `Edit ${job.name}` : "Add job"} className="space-y-4 rounded-xl border border-line bg-white p-4 sm:p-5">
+      <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
       <div className="grid gap-4 text-sm text-muted sm:grid-cols-2">
-        <label>Job name *<input required maxLength={80} value={v.name} onChange={set("name")} className={field} /></label>
+        <label>Job name<RequiredMark /><input required maxLength={80} value={v.name} onChange={set("name")} className={field} /></label>
         <label>Estimated hours<input type="number" min={0.25} step={0.25} value={v.hours} onChange={set("hours")} className={field} /></label>
         <label>Start date<input type="date" value={v.startDate} onChange={set("startDate")} className={field} /></label>
         <label>End date<input type="date" min={v.startDate || undefined} value={v.endDate} onChange={set("endDate")} className={field} /></label>
         <label className="sm:col-span-2">Description<textarea rows={2} maxLength={1000} value={v.description} onChange={set("description")} className={field} /></label>
       </div>
       <fieldset className="text-sm">
-        <legend className="text-muted">People * ({members.length} chosen)</legend>
+        <legend className="text-muted">People<RequiredMark /> ({members.length} chosen)</legend>
         {all.length > 8 && <input type="search" aria-label="Find a person" placeholder="Find a person" value={find} onChange={(e) => setFind(e.target.value)} className={field} />}
         <div className="mt-1 max-h-44 overflow-y-auto rounded-lg border border-line p-2">
           {shown.map((p) => (

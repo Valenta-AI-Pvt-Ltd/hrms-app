@@ -1,10 +1,12 @@
 import "server-only"
-import type { Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { UserError } from "@/lib/employee-edit"
+import { parseRoles, rolesOf, rolesSummary } from "@/lib/work-roles"
 import {
   hashOtp, joinerFromCookie, newOtp, otpExpiry, otpOk, signInJoiner, signOutJoiner,
 } from "@/lib/joiner-auth"
 import { contentTypeOf, WRONG_FILE } from "@/lib/document-types"
+import { groupBySection } from "@/lib/form-templates"
 import { canSubmit, DOC_SLOTS, requiredSlots, STEP_KEYS, stepComplete, type OnboardingStage, type StepKey } from "@/lib/joiners"
 import { sendMail, esc, mailIsOn } from "@/lib/mail"
 import { notifyUser } from "@/lib/notify"
@@ -100,8 +102,34 @@ async function currentEditable(): Promise<FullJoiner> {
 
 const countsOf = (j: FullJoiner) => ({ docs: new Set(j.documents.map((d) => d.slot)), education: j.education.length, experience: j.experience.length, dependents: j.dependents.length })
 
-function viewOf(j: FullJoiner) {
+type TemplateField = { key: string; label: string; type: string; required: boolean; options: string[]; help: string | null; section: string | null }
+
+/** The extra fields this candidate fills: the form pinned on them (HR's per-candidate fields). Null if none. */
+async function templateFor(j: { templateId: string | null; orgId: string }): Promise<{ id: string; name: string; fields: TemplateField[] } | null> {
+  if (!j.templateId) return null
+  const where = { id: j.templateId, orgId: j.orgId, archived: false }
+  const t = await unscopedPrisma.formTemplate.findFirst({ where, include: { fields: { where: { archived: false }, orderBy: { order: "asc" } } } })
+  if (!t) return null
+  return { id: t.id, name: t.name, fields: t.fields.map((f) => ({ key: f.key, label: f.label, type: f.type as string, required: f.required, options: f.options, help: f.help, section: f.section })) }
+}
+
+async function viewOf(j: FullJoiner) {
   const c = countsOf(j)
+  // Template-driven custom sections (HR-built). Answers live in JoinerFieldResponse, keyed by field slug.
+  const tmpl = await templateFor(j)
+  const responses = tmpl ? await unscopedPrisma.joinerFieldResponse.findMany({ where: { joinerId: j.id } }) : []
+  const rByKey = new Map(responses.map((r) => [r.fieldKey, r]))
+  const custom = {
+    templateId: tmpl?.id ?? null,
+    templateName: tmpl?.name ?? null,
+    sections: tmpl ? groupBySection(tmpl.fields).map((sec) => ({
+      name: sec.name,
+      fields: sec.fields.map((f) => {
+        const r = rByKey.get(f.key)
+        return { key: f.key, label: f.label, type: f.type, required: f.required, options: f.options, help: f.help ?? "", value: r?.value ?? "", fileName: r?.fileUrl ? (r.value || "Uploaded file") : null }
+      }),
+    })) : [],
+  }
   const sectionsDone = STEP_KEYS.filter((k) => k !== "review" && stepComplete({ ...j }, k, c))
   const req = requiredSlots(j)
   return {
@@ -117,7 +145,7 @@ function viewOf(j: FullJoiner) {
     },
     skills: j.skills,
     education: j.education.map((e) => ({ id: e.id, school: e.school, degree: e.degree, field: e.field, completion: e.completion, interests: e.interests, notes: e.notes })),
-    experience: j.experience.map((e) => ({ id: e.id, company: e.company, jobTitle: e.jobTitle, current: e.current === "current", fromDate: e.fromDate, toDate: e.toDate, description: e.description })),
+    experience: j.experience.map((e) => ({ id: e.id, company: e.company, jobTitle: e.jobTitle, current: e.current === "current", fromDate: e.fromDate, toDate: e.toDate, description: e.description, roles: rolesOf(e) })),
     dependents: j.dependents.map((d) => ({ id: d.id, name: d.name, relationship: d.relationship, dateOfBirth: d.dateOfBirth })),
     docs: DOC_SLOTS.filter((d) => !(j.isFresher && d.skipIfFresher)).map((d) => {
       const up = j.documents.find((x) => x.slot === d.slot)
@@ -125,6 +153,7 @@ function viewOf(j: FullJoiner) {
     }),
     required: req.map((d) => d.slot),
     sectionsDone, canSubmit: canSubmit({ ...j }, c),
+    custom,
   }
 }
 
@@ -196,12 +225,24 @@ export async function saveEducation(rows: { id?: N; school: N; degree?: N; field
   })
 }
 
-export async function saveExperience(rows: { id?: N; company: N; jobTitle?: N; current?: boolean; fromDate?: N; toDate?: N; description?: N }[]): Promise<void> {
+export async function saveExperience(rows: { id?: N; company: N; roles?: unknown[] }[]): Promise<void> {
   const j = await currentEditable()
   const clean = rows.filter((r) => r.company?.trim()).slice(0, 15)
+  const data = clean.map((r, i) => {
+    const company = (r.company ?? "").trim().slice(0, 200)
+    const parsed = parseRoles(r.roles ?? [], "month")
+    if (!parsed.ok) throw new UserError(`${company}: ${parsed.message}`)
+    // The company's own title and dates follow from its roles, for the lists and the conversion
+    const s = rolesSummary(parsed.value)
+    return {
+      joinerId: j.id, company, order: i,
+      roles: parsed.value.length ? parsed.value : Prisma.DbNull,
+      jobTitle: s.jobTitle, current: s.current ? "current" : null, fromDate: s.fromDate, toDate: s.toDate, description: null,
+    }
+  })
   await unscopedPrisma.$transaction(async (tx) => {
     await tx.joinerExperience.deleteMany({ where: { joinerId: j.id } })
-    await tx.joinerExperience.createMany({ data: clean.map((r, i) => ({ joinerId: j.id, company: (r.company ?? "").trim().slice(0, 200), jobTitle: text(r.jobTitle, 120), current: r.current ? "current" : null, fromDate: text(r.fromDate, 20), toDate: r.current ? null : text(r.toDate, 20), description: text(r.description, 1000), order: i })) })
+    await tx.joinerExperience.createMany({ data })
   })
 }
 
@@ -235,12 +276,66 @@ export async function uploadJoinerDoc(slot: string, file: { name: string; data: 
   // A re-upload simply replaces the stored ref; the old blob is left to storage cleanup.
 }
 
+/* ---------------- Template responses (custom sections) ---------------- */
+
+/** Save text/choice answers to the candidate's template fields. Unknown or FILE keys are ignored. */
+export async function saveResponses(values: { key: string; value: string }[]): Promise<void> {
+  const j = await currentEditable()
+  const tmpl = await templateFor(j)
+  if (!tmpl) return
+  const byKey = new Map(tmpl.fields.map((f) => [f.key, f]))
+  for (const { key, value } of values) {
+    const f = byKey.get(key)
+    if (!f || f.type === "FILE") continue // files are saved by their own upload
+    const v = (typeof value === "string" ? value : "").slice(0, 5000)
+    await unscopedPrisma.joinerFieldResponse.upsert({
+      where: { joinerId_fieldKey: { joinerId: j.id, fieldKey: key } },
+      create: { orgId: j.orgId, joinerId: j.id, fieldKey: key, label: f.label, type: f.type, value: v || null },
+      update: { label: f.label, type: f.type, value: v || null },
+    })
+  }
+}
+
+/** Upload a file for a template FILE field. The original name is kept in `value`. */
+export async function uploadResponseFile(fieldKey: string, file: { name: string; data: Uint8Array; contentType: string }): Promise<void> {
+  const j = await currentEditable()
+  const tmpl = await templateFor(j)
+  const f = tmpl?.fields.find((x) => x.key === fieldKey && x.type === "FILE")
+  if (!f) throw new UserError("Unknown field")
+  if (!file.data.length) throw new UserError("Choose a file")
+  const contentType = contentTypeOf(file.name, file.data)
+  if (!contentType) throw new UserError(WRONG_FILE)
+  const key = `joiners/${j.id}/custom/${fieldKey}-${Date.now()}-${file.name.replace(/[^\w.-]/g, "_").slice(0, 80)}`
+  const ref = await saveFile(key, file.data, contentType)
+  await unscopedPrisma.joinerFieldResponse.upsert({
+    where: { joinerId_fieldKey: { joinerId: j.id, fieldKey } },
+    create: { orgId: j.orgId, joinerId: j.id, fieldKey, label: f.label, type: f.type, value: file.name.slice(0, 200), fileUrl: ref, contentType, fileSize: file.data.length },
+    update: { label: f.label, type: f.type, value: file.name.slice(0, 200), fileUrl: ref, contentType, fileSize: file.data.length },
+  })
+}
+
+/** Required template fields that the candidate has not answered yet, by label. */
+async function missingRequiredResponses(j: FullJoiner): Promise<string | null> {
+  const tmpl = await templateFor(j)
+  const required = tmpl?.fields.filter((f) => f.required) ?? []
+  if (!required.length) return null
+  const responses = await unscopedPrisma.joinerFieldResponse.findMany({ where: { joinerId: j.id }, select: { fieldKey: true, value: true, fileUrl: true } })
+  const byKey = new Map(responses.map((r) => [r.fieldKey, r]))
+  const miss = required.find((f) => {
+    const r = byKey.get(f.key)
+    return f.type === "FILE" ? !r?.fileUrl : !(r?.value && r.value.trim())
+  })
+  return miss ? miss.label : null
+}
+
 /* ---------------- Submit ---------------- */
 
 export async function submitForm(): Promise<string> {
   const j = await currentEditable()
   const c = countsOf(j)
   if (!canSubmit({ ...j }, c)) throw new UserError("Please finish every required section before you submit")
+  const missing = await missingRequiredResponses(j)
+  if (missing) throw new UserError(`Please complete "${missing}" in the additional details before you submit`)
   // If HR already verified every required document (e.g. this is a re-submit after changes), go straight
   // to READY so the candidate isn't stuck waiting for a re-review that has nothing left to check.
   const ready = requiredSlots(j).every((d) => j.documents.find((x) => x.slot === d.slot)?.status === "VERIFIED")

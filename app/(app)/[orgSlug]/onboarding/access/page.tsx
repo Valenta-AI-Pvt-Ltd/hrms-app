@@ -23,7 +23,7 @@ export default async function AccessPage({ params }: { params: Promise<{ orgSlug
   return (
     <div className="space-y-5">
       <OnboardingTabs orgSlug={orgSlug} page="access" />
-      <AccessGrid orgSlug={orgSlug} rows={rows} roles={roles} canEdit={actor.role === "SUPER_ADMIN"} />
+      <AccessGrid orgSlug={orgSlug} rows={rows} roles={roles} canEdit={actor.role === "SUPER_ADMIN" || actor.role === "HR_ADMIN"} />
     </div>
   )
 }

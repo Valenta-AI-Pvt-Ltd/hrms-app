@@ -1,8 +1,9 @@
 // The extra profile details, described once. The edit form, the checks on save, the profile page
 // and the completion % all read this list. No database access here.
 import { parseDay, validPhone, type FieldValue } from "@/lib/employee-edit"
+import { parseRoles, readRoles, rolesSummary, rolesText } from "@/lib/work-roles"
 
-export type FieldType = "text" | "long" | "date" | "phone" | "employee"
+export type FieldType = "text" | "long" | "date" | "phone" | "employee" | "roles" // roles: see lib/work-roles.ts, as text
 export type ProfileSection = "skills" | "work" | "dates" | "personal" | "summary"
 
 type InputField = { key: string; label: string; type: FieldType; max: number }
@@ -66,7 +67,8 @@ const ORDER = [
 
 // Details with several rows
 export type ListName = "workExperience" | "education" | "dependents"
-export type ListField = InputField & { required?: boolean }
+// derived: worked out from the roles on save, so the form does not show it (see summarizeRoles)
+export type ListField = InputField & { required?: boolean; derived?: boolean }
 
 export const PROFILE_LISTS: Record<ListName, { title: string; one: string; fields: ListField[]; order?: [string, string] }> = {
   workExperience: {
@@ -75,11 +77,14 @@ export const PROFILE_LISTS: Record<ListName, { title: string; one: string; field
     order: ["fromDate", "toDate"],
     fields: [
       { key: "companyName", label: "Previous company name", type: "text", max: 160, required: true },
-      { key: "jobTitle", label: "Job title", type: "text", max: 120 },
-      { key: "fromDate", label: "From date", type: "date", max: 10 },
-      { key: "toDate", label: "To date", type: "date", max: 10 },
-      { key: "description", label: "Job description", type: "long", max: 2000 },
+      { key: "roles", label: "Roles", type: "roles", max: 40000 },
       { key: "relevance", label: "Relevance", type: "text", max: 120 },
+      // One line for the whole company, from the roles: the latest title, the first start, the last end
+      { key: "jobTitle", label: "Job title", type: "text", max: 120, derived: true },
+      { key: "fromDate", label: "From date", type: "date", max: 10, derived: true },
+      { key: "toDate", label: "To date", type: "date", max: 10, derived: true },
+      // Only entries from before roles have it; with roles, each role has its own description
+      { key: "description", label: "Job description", type: "long", max: 2000, derived: true },
     ],
   },
   education: {
@@ -124,7 +129,28 @@ export function parseField(f: InputField, raw: string | undefined): Parsed<Field
     return d.ok ? { ok: true, value: d.day } : { ok: false, message: `${f.label} must be a valid date` }
   }
   if (f.type === "phone" && !validPhone(v)) return { ok: false, message: `${f.label} must have 7 to 15 digits` }
+  if (f.type === "roles") {
+    let raw: unknown
+    try {
+      raw = JSON.parse(v)
+    } catch {
+      return { ok: false, message: `${f.label} could not be read` }
+    }
+    const r = parseRoles(raw, "day")
+    return r.ok ? { ok: true, value: rolesText(r.value) || null } : r
+  }
   return { ok: true, value: v }
+}
+
+/**
+ * With roles, the company's own title, dates and description follow from them. Without roles they
+ * are kept as they were, so entries from before roles are not changed by being saved again.
+ */
+function summarizeRoles(values: Values) {
+  const roles = readRoles(values.roles)
+  if (!roles.length) return
+  const s = rolesSummary(roles)
+  Object.assign(values, { jobTitle: s.jobTitle, fromDate: s.fromDate, toDate: s.toDate, description: null })
 }
 
 /** Reads the details the person may change. Anything else that was sent is ignored. */
@@ -159,6 +185,7 @@ export function parseRows(name: ListName, rows: Row[]): Parsed<{ id?: string; va
       if (f.required && !r.value) return { ok: false, message: `${title}, row ${i + 1}: ${f.label} is required` }
       values[f.key] = r.value
     }
+    if ("roles" in values) summarizeRoles(values)
     if (order) {
       const [a, b] = [values[order[0]], values[order[1]]]
       if (a && b && b < a) return { ok: false, message: `${title}, row ${i + 1}: the to date cannot be before the from date` }

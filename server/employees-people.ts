@@ -98,7 +98,7 @@ export async function daysOffToday(orgId: string, today: Date) {
   const wide = contextFor(cal, null)
   const everyone = dayOff(wide, today)
   const byLocation = new Map<string, string>()
-  for (const h of cal.holidays) if (h.locationId && !h.isOptional) byLocation.set(h.locationId, h.name)
+  for (const h of cal.holidays) if (h.locationId) byLocation.set(h.locationId, h.name)
   return {
     everyone,
     locationIds: [...byLocation.keys()],

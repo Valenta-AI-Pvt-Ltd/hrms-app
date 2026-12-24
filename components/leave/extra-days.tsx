@@ -28,9 +28,10 @@ export function ExtraDays({ rows, today, orgSlug }: { rows: CreditRow[]; today: 
         <div>
           <h2 className="font-semibold text-ink">Ask for comp off</h2>
           <p className="mt-0.5 text-sm text-muted">For a weekend day or a holiday that you worked. You can ask up to {COMP_OFF_ASK_DAYS} days later.</p>
+          <p className="mt-1 text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <Field id="co-day" label="Worked on">
+          <Field id="co-day" label="Worked on" required>
             <input id="co-day" type="date" required min={earliest} max={today} value={form.workedOn} onChange={(e) => setForm((f) => ({ ...f, workedOn: e.target.value }))} className={inputClass} />
           </Field>
           <Field id="co-days" label="How long">
@@ -40,7 +41,7 @@ export function ExtraDays({ rows, today, orgSlug }: { rows: CreditRow[]; today: 
             </select>
           </Field>
         </div>
-        <Field id="co-reason" label="What did you work on?">
+        <Field id="co-reason" label="What did you work on?" required>
           <textarea id="co-reason" required minLength={3} maxLength={500} rows={3} value={form.reason} onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))} className={`${inputClass} h-auto py-2.5`} />
         </Field>
         <p className="text-xs text-muted">Use it within {COMP_OFF_VALID_DAYS} days of the day you worked.</p>

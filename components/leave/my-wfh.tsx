@@ -25,16 +25,17 @@ export function MyWfh({ rows, today, orgSlug }: { rows: MyWfhRow[]; today: strin
         <div>
           <h2 className="text-lg font-semibold text-ink">Ask to work from home</h2>
           <p className="mt-0.5 text-sm text-muted">The person who approves your leave decides. Weekends and holidays are not counted.</p>
+          <p className="mt-1 text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field id="wfh-from" label="From">
+          <Field id="wfh-from" label="From" required>
             <input id="wfh-from" type="date" required min={today} value={form.from} onChange={(e) => setForm((f) => ({ ...f, from: e.target.value, to: f.to && f.to >= e.target.value ? f.to : e.target.value }))} className={inputClass} />
           </Field>
-          <Field id="wfh-to" label="To">
+          <Field id="wfh-to" label="To" required>
             <input id="wfh-to" type="date" required min={form.from || today} value={form.to} onChange={(e) => setForm((f) => ({ ...f, to: e.target.value }))} className={inputClass} />
           </Field>
         </div>
-        <Field id="wfh-reason" label="Reason">
+        <Field id="wfh-reason" label="Reason" required>
           <textarea id="wfh-reason" required minLength={3} maxLength={500} rows={2} value={form.reason} onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))} placeholder="Why do you need to work from home?" className={`${inputClass} h-auto py-2.5`} />
         </Field>
         <button type="submit" disabled={pending} className={primaryButton}>

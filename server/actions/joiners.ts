@@ -2,7 +2,7 @@
 
 import { z } from "zod"
 import {
-  addJoiner, convertJoiner, decideDoc, deleteJoiner, issueLink, remind, requestChanges, saveAccess, undoConvert,
+  addJoiner, convertJoiner, decideDoc, deleteJoiner, editJoiner, issueLink, remind, requestChanges, saveAccess, undoConvert,
 } from "@/server/joiners"
 import { run, valid, type RunResult } from "@/server/run"
 
@@ -25,15 +25,27 @@ const addInput = z.object({
   wfhCategory: str(60).optional().default(""),
 })
 
+const editInput = addInput.extend({
+  officialEmail: z.union([z.literal(""), z.string().trim().email("Enter a valid official email").max(160)]).optional().default(""),
+})
+
 export async function addJoinerAction(orgSlug: string, input: z.input<typeof addInput>, sendLink: boolean): Promise<RunResult & { id?: string }> {
   let newId: string | undefined
   const res = await run(orgSlug, "joiner", async (actor) => {
     const v = valid(addInput, input)
     const r = await addJoiner(actor, { ...v, joiningDate: v.joiningDate || null, mobile: v.mobile || null, designation: v.designation || null, location: v.location || null, level: v.level || null, employeeType: v.employeeType || null, serviceLine: v.serviceLine || null, serviceRegion: v.serviceRegion || null, wfhCategory: v.wfhCategory || null }, !!sendLink)
     newId = r.id
-    return sendLink ? "Candidate added and the link sent" : "Candidate added"
+    return sendLink ? (r.linkMessage ?? "Candidate added and the link sent") : "Candidate added"
   })
   return { ...res, id: res.ok ? newId : undefined }
+}
+
+export async function editJoinerAction(orgSlug: string, joinerId: string, input: z.input<typeof editInput>): Promise<RunResult> {
+  return run(orgSlug, "joiner", async (actor) => {
+    const v = valid(editInput, input)
+    await editJoiner(actor, valid(id, joinerId), { ...v, joiningDate: v.joiningDate || null, mobile: v.mobile || null, designation: v.designation || null, location: v.location || null, level: v.level || null, employeeType: v.employeeType || null, serviceLine: v.serviceLine || null, serviceRegion: v.serviceRegion || null, wfhCategory: v.wfhCategory || null, officialEmail: v.officialEmail || null })
+    return "Candidate details updated"
+  })
 }
 
 export async function sendLinkAction(orgSlug: string, joinerId: string): Promise<RunResult> {

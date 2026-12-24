@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
+import { RequiredMark } from "@/components/ui/required-mark"
 import { addGoalComment, addGoalProgress } from "@/server/actions/goals"
 
 const inputCls = "mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-ink"
@@ -52,11 +53,11 @@ export function ProgressForm({
     <form onSubmit={submit} className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="block text-sm">
-          <span className="text-muted">New value{unit ? ` (${unit})` : ""}</span>
+          <span className="text-muted">New value{unit ? ` (${unit})` : ""}<RequiredMark /></span>
           <input className={inputCls} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />
         </label>
         <label className="block text-sm sm:col-span-2">
-          <span className="text-muted">Note</span>
+          <span className="text-muted">Note<RequiredMark /></span>
           <input className={inputCls} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What changed?" />
         </label>
       </div>
@@ -93,7 +94,7 @@ export function CommentForm({ orgSlug, goalId }: { orgSlug: string; goalId: stri
   return (
     <form onSubmit={submit} className="space-y-3">
       <label className="block text-sm">
-        <span className="text-muted">Comment</span>
+        <span className="text-muted">Comment<RequiredMark /></span>
         <textarea className={inputCls} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
       {message && <div role="alert" className="text-sm text-red-600">{message}</div>}

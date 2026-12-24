@@ -2,6 +2,7 @@
 
 import { Fragment, useState, type FormEvent } from "react"
 import { CheckCircle2, Plus, RotateCcw } from "lucide-react"
+import { RequiredMark } from "@/components/ui/required-mark"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { cn } from "@/lib/utils"
@@ -141,7 +142,7 @@ function ProjectForm({ orgSlug, canAdd, approver, onClose }: { orgSlug: string; 
   return (
     <form onSubmit={save} aria-label={canAdd ? "Add project" : "Ask for a project"} className="space-y-4 rounded-xl border border-line bg-white p-4 sm:p-5">
       <div className="grid gap-4 text-sm text-muted sm:grid-cols-2">
-        <label>Project name *<input required autoFocus minLength={2} maxLength={80} value={v.name} onChange={set("name")} className={field} /></label>
+        <label>Project name<RequiredMark /><input required autoFocus minLength={2} maxLength={80} value={v.name} onChange={set("name")} className={field} /></label>
         <label>Client (optional)<input maxLength={80} value={v.client} onChange={set("client")} className={field} /></label>
         {!canAdd && <label className="sm:col-span-2">Why do you need it? (optional)<textarea rows={2} maxLength={500} value={v.note} onChange={set("note")} className={cn(field, "h-auto py-2")} /></label>}
       </div>

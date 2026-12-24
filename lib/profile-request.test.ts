@@ -49,3 +49,23 @@ it("describeChanges shows old and new", () => {
     { label: "Education: remove", from: "School name: B", to: "" },
   ])
 })
+
+describe("describeChanges: roles", () => {
+  const roles = (list: { jobTitle: string; fromDate: string; toDate: string | null }[]) => JSON.stringify(list.map((r) => ({ ...r, description: null })))
+  const job = { id: "w", companyName: "Valenta", relevance: "", jobTitle: "Developer", fromDate: "2020-01-01", toDate: "", description: "", roles: roles([{ jobTitle: "Developer", fromDate: "2020-01-01", toDate: null }]) }
+  const current: Details = { ...now, lists: { ...now.lists, workExperience: [job] } }
+
+  it("shows the roles in words, and not the fields that follow from them", () => {
+    const sent = { lists: { workExperience: { removed: [], rows: [{ ...job, roles: roles([{ jobTitle: "Developer", fromDate: "2020-01-01", toDate: "2021-12-31" }, { jobTitle: "Manager", fromDate: "2022-01-01", toDate: null }]) }] } } }
+    const built = buildChanges(current, null, sent)
+    if (!built.ok || !built.value) throw new Error("expected a change")
+    const lines = describeChanges(current, built.value, (d) => d)
+    expect(lines).toEqual([
+      {
+        label: "Work experience: Valenta",
+        from: "Roles: Developer (2020-01-01 – Present)",
+        to: "Roles: Developer (2020-01-01 – 2021-12-31)\nManager (2022-01-01 – Present)",
+      },
+    ])
+  })
+})

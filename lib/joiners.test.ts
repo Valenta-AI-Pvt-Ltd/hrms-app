@@ -4,7 +4,8 @@ import {
   type JoinerShape,
 } from "./joiners"
 
-const full: JoinerShape = {
+// A saved candidate carries more fields than the rule reads, such as the optional About you text
+const full: JoinerShape & { aboutMe: string | null } = {
   firstName: "Priya", lastName: "Nair", dateOfBirth: new Date("1996-03-14"), fatherName: "Ramesh Nair",
   gender: "Female", maritalStatus: "Married", emergencyName: "Ramesh", emergencyNumber: "+91 98450 22345",
   aboutMe: "Data scientist", curStreet: "Flat 304", curCity: "Bengaluru", curState: "Karnataka", curPin: "560103",
@@ -16,20 +17,34 @@ const counts = (over: Partial<{ docs: string[]; education: number; experience: n
 })
 
 describe("stepComplete", () => {
-  it("About you needs every personal field", () => {
+  it("About you needs every personal field, but not the optional About you text", () => {
     expect(stepComplete(full, "about", counts())).toBe(true)
-    expect(stepComplete({ ...full, aboutMe: "" }, "about", counts())).toBe(false)
+    const blankAbout = { ...full, aboutMe: "" }
+    const noAbout = { ...full, aboutMe: null }
+    expect(stepComplete(blankAbout, "about", counts())).toBe(true)
+    expect(stepComplete(noAbout, "about", counts())).toBe(true)
+    expect(stepComplete({ ...full, fatherName: "" }, "about", counts())).toBe(false)
+    expect(stepComplete({ ...full, dateOfBirth: null }, "about", counts())).toBe(false)
+  })
+  it("Address needs the country too", () => {
+    expect(stepComplete({ ...full, curCountry: "" }, "address", counts())).toBe(false)
   })
   it("Address is done when permanent is the same as current", () => {
     expect(stepComplete(full, "address", counts())).toBe(true)
     expect(stepComplete({ ...full, permSame: false, permStreet: null }, "address", counts())).toBe(false)
     expect(stepComplete({ ...full, permSame: false, permStreet: "12/4 Temple Rd" }, "address", counts())).toBe(true)
   })
-  it("Joining needs resume, offer, skills and (unless fresher) relieving", () => {
+  it("Joining needs resume, offer and (unless fresher) relieving, not skills", () => {
     expect(stepComplete(full, "joining", counts())).toBe(true)
     expect(stepComplete(full, "joining", counts({ docs: ["resume", "offer"] }))).toBe(false) // no relieving
     expect(stepComplete({ ...full, isFresher: true }, "joining", counts({ docs: ["resume", "offer"] }))).toBe(true)
-    expect(stepComplete({ ...full, skills: [] }, "joining", counts())).toBe(false)
+    expect(stepComplete({ ...full, skills: [] }, "joining", counts())).toBe(true) // skills count on Experience
+  })
+  it("Experience needs at least one skill, as skills are typed on that step", () => {
+    expect(stepComplete(full, "experience", counts())).toBe(true)
+    expect(stepComplete({ ...full, skills: [] }, "experience", counts())).toBe(false)
+    expect(stepComplete({ ...full, isFresher: true, skills: [] }, "experience", counts({ experience: 0 }))).toBe(false)
+    expect(stepComplete(full, "experience", counts({ experience: 0 }))).toBe(false) // not a fresher, no company
   })
   it("Education needs both a degree row and the degree certificate", () => {
     expect(stepComplete(full, "education", counts())).toBe(true)

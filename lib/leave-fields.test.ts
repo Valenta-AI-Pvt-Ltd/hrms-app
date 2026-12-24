@@ -6,7 +6,7 @@ import {
 
 const d = (iso: string) => new Date(`${iso}T00:00:00Z`)
 // Saturday and Sunday off, and a holiday on Friday 25 December
-const ctx = contextFor({ weekendDays: [0, 6], holidays: [{ date: "2026-12-25", name: "Christmas", locationId: null, isOptional: false }] }, null)
+const ctx = contextFor({ weekendDays: [0, 6], holidays: [{ date: "2026-12-25", name: "Christmas", locationId: null }] }, null)
 const span = (from: string, to: string, fromHalf: string | null = null, toHalf: string | null = null) => ({ fromDate: d(from), toDate: d(to), fromHalf, toHalf })
 
 describe("leave kinds", () => {
