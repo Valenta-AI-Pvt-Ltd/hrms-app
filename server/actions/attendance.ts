@@ -5,6 +5,7 @@ import { requireActor } from "@/lib/access"
 import { revalidatePath } from "next/cache"
 import { getOrgSettings } from "@/lib/settings"
 import { orgToday } from "@/lib/dates"
+import { workAsOn } from "@/server/work-mode"
 
 export type AttendanceResult = { ok: boolean; message?: string }
 
@@ -16,18 +17,20 @@ async function today(orgId: string) {
 
 export async function checkIn(
   orgSlug: string,
-  mode: "office" | "wfh"
+  /** "auto": the backend decides from approved work-from-home requests and the work mode */
+  mode: "office" | "wfh" | "auto"
 ): Promise<AttendanceResult> {
   try {
     const actor = await requireActor(orgSlug)
     if (!actor.employeeId) return { ok: false, message: "You do not have an employee record" }
-    if (mode !== "office" && mode !== "wfh") return { ok: false, message: "Choose office or work from home" }
+    if (mode !== "office" && mode !== "wfh" && mode !== "auto") return { ok: false, message: "Choose office or work from home" }
 
     const date = await today(actor.orgId)
     const existing = await unscopedPrisma.attendanceRecord.findUnique({
       where: { employeeId_date: { employeeId: actor.employeeId, date } },
     })
     if (existing?.checkIn) return { ok: false, message: "You have already checked in today" }
+    if (mode === "auto") mode = await workAsOn(actor.orgId, actor.employeeId, date)
 
     const data = { checkIn: new Date(), status: mode === "wfh" ? "wfh" : "present", source: "web" }
     if (existing) {

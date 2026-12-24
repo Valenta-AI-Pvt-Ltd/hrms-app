@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition, type Ref } from "react"
 import { usePathname, useRouter } from "next/navigation"
-import { ArrowRight, CalendarDays, ChartGantt, ChevronLeft, ChevronRight, Table2 } from "lucide-react"
+import { ArrowRight, CalendarDays, ChartGantt, ChevronLeft, ChevronRight, Clock3, PartyPopper, Sofa, Table2, TreePalm, UserCheck, UserX, Wallet, type LucideIcon } from "lucide-react"
 import { useDisplay } from "@/components/display-provider"
 import { attendanceTotals, dayOfMoment, MAX_DAYS, monthOf, reach, readPeriod, samePeriod, stepPeriod, VIEWS, weekOf, type AttendanceRow, type AttendanceView, type DayState, type Period } from "@/lib/attendance"
 import { clockLabel, type Shift } from "@/lib/shift"
@@ -56,7 +56,7 @@ function useSpans() {
 
 /* ---------------- Timeline ---------------- */
 
-const COLS = "grid grid-cols-[5.5rem_minmax(16rem,1fr)_12rem_5.5rem_8.5rem] gap-x-4 px-4 sm:px-5"
+const COLS = "grid grid-cols-[4rem_minmax(16rem,1fr)_12rem_5.5rem_8.5rem] gap-x-4 px-4 sm:px-5"
 const head = "text-[11px] font-semibold uppercase tracking-wide text-muted"
 
 function TimelineView({ days, shift, todayIso }: ViewProps) {
@@ -90,11 +90,14 @@ function TimelineView({ days, shift, todayIso }: ViewProps) {
           const detail = detailOf(d)
           return (
             <div role="row" key={d.date} className={cn(COLS, "items-center border-b border-line py-3.5", look.row)}>
-              <div role="cell">
-                <p className="text-sm font-semibold text-ink">{show.day(d.date, { weekday: "short" })}</p>
-                <p className={cn("inline-block text-xs tabular-nums", d.date === todayIso ? "rounded bg-brand px-1.5 py-0.5 font-semibold text-white" : "text-muted")}>{show.day(d.date, { day: "numeric", month: "short" })}</p>
+              <div role="cell" className="flex items-center gap-2">
+                <span className={cn("flex w-11 flex-col overflow-hidden rounded-xl text-center ring-1 ring-inset", d.date === todayIso ? "bg-white ring-2 ring-brand" : "bg-white ring-line")}>
+                  <span className={cn("py-0.5 text-[9px] font-bold uppercase tracking-wide", d.date === todayIso ? "bg-brand text-white" : d.state === "weekend" || d.state === "holiday" ? "bg-gray-200 text-muted" : "bg-ink text-white")}>{show.day(d.date, { weekday: "short" })}</span>
+                  <span className="py-1 text-base font-semibold leading-none tabular-nums text-ink">{show.day(d.date, { day: "numeric" })}</span>
+                </span>
+                {d.date === todayIso && <span className="sr-only">Today</span>}
               </div>
-              <div role="cell" aria-hidden className="relative h-3 rounded-full bg-gray-100">
+              <div role="cell" aria-hidden className="relative h-3.5 rounded-full bg-page ring-1 ring-inset ring-line/70">
                 <span className="absolute inset-y-0 rounded-full bg-gray-200" style={bar(shift.start, shift.end)} />
                 {!s && look.bar && <span className={cn("absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full", look.bar)} style={bar(shift.start, shift.end)} />}
                 {s && s.end !== null && s.end >= s.start && <span className={cn("absolute top-1/2 h-2 -translate-y-1/2 rounded-full", live ? STRIPES : "bg-brand")} style={bar(s.start, s.end)} />}
@@ -106,7 +109,7 @@ function TimelineView({ days, shift, todayIso }: ViewProps) {
               </div>
               <p role="cell" className="text-sm font-semibold tabular-nums text-ink">{worked !== null ? hhmm(worked) : "—"}</p>
               <div role="cell" className="flex flex-col items-start gap-1">
-                <span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", look.chip)}>{wordOf(d)}</span>
+                <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold", look.chip)}><span className={cn("h-1.5 w-1.5 rounded-full", look.dot)} aria-hidden />{wordOf(d)}</span>
                 <Pay d={d} />
               </div>
             </div>
@@ -227,15 +230,21 @@ export function AttendanceViews({ view, period, ...p }: ViewProps & { view: Atte
   const isPreset = presets.some(([, x]) => samePeriod(x, period))
   const totals = attendanceTotals(days, todayIso)
   const minutes = days.reduce((a, d) => a + (workedMinutes(d, d.state === "in_progress" ? now : null) ?? 0), 0)
-  const figures = [["Payable days", totals.payable], ["Present", totals.present], ["Leave", totals.leave], ["Holidays", totals.holidays], ["Weekends", totals.weekends]] as const
+  const figures: [string, number, LucideIcon, string][] = [
+    ["Payable days", totals.payable, Wallet, "bg-ink text-white"],
+    ["Present", totals.present, UserCheck, "bg-emerald-50 text-emerald-700"],
+    ["Leave", totals.leave, TreePalm, "bg-amber-50 text-amber-700"],
+    ["Holidays", totals.holidays, PartyPopper, "bg-indigo-50 text-indigo-700"],
+    ["Weekends", totals.weekends, Sofa, "bg-page text-muted"],
+  ]
 
-  const arrow = "flex h-10 w-8 flex-shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink hover:bg-page sm:w-10"
-  const date = "h-10 w-full min-w-0 rounded-lg border border-gray-300 bg-white px-1.5 text-[13px] font-medium text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 sm:px-3 sm:text-sm"
-  const chip = (on: boolean) => cn("h-9 whitespace-nowrap rounded-full border px-4 text-sm font-medium", on ? "border-ink bg-ink text-white" : "border-line bg-white text-ink hover:bg-page")
+  const arrow = "flex h-10 w-8 flex-shrink-0 items-center justify-center rounded-xl bg-page text-ink hover:bg-brand-tint sm:w-10"
+  const date = "h-10 w-full min-w-0 rounded-xl border border-line bg-white px-1.5 text-[13px] font-medium text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 sm:px-3 sm:text-sm"
+  const chip = (on: boolean) => cn("h-9 whitespace-nowrap rounded-lg px-3.5 text-sm font-semibold transition-colors", on ? "bg-ink text-white shadow-sm" : "text-muted hover:bg-white hover:text-ink")
 
   return (
     <>
-      <section aria-label="Period" className="flex flex-wrap items-end justify-between gap-4 rounded-xl border border-line bg-white px-4 py-3.5">
+      <section aria-label="Period" className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-brand-light/40 bg-white px-4 py-3.5">
         <div className="flex w-full items-end gap-1.5 sm:w-auto sm:gap-2">
           <button type="button" onClick={() => go(stepPeriod(period, -1))} className={arrow} aria-label="Earlier"><ChevronLeft className="h-4 w-4" aria-hidden /></button>
           <label className="min-w-0 flex-1 sm:w-40"><span className="mb-1 block text-xs font-medium text-ink">From</span>
@@ -245,7 +254,7 @@ export function AttendanceViews({ view, period, ...p }: ViewProps & { view: Atte
             <DateBox value={period.to} limits={limits} onPick={setTo} className={date} /></label>
           <button type="button" onClick={() => go(stepPeriod(period, 1))} className={arrow} aria-label="Later"><ChevronRight className="h-4 w-4" aria-hidden /></button>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex max-w-full gap-1 overflow-x-auto rounded-xl bg-page p-1 [scrollbar-width:none]" role="group" aria-label="Quick periods">
           {presets.map(([label, x]) => <button key={label} type="button" aria-pressed={samePeriod(x, period)} onClick={() => go(x)} className={chip(samePeriod(x, period))}>{label}</button>)}
           <button type="button" aria-pressed={!isPreset} onClick={() => fromInput.current?.focus()} className={chip(!isPreset)}>Custom</button>
         </div>
@@ -253,22 +262,30 @@ export function AttendanceViews({ view, period, ...p }: ViewProps & { view: Atte
       </section>
 
       <dl aria-label="Days in this period" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {figures.map(([label, n], i) => (
-          <div key={label} className={cn("rounded-xl border px-4 py-3.5", i === 0 ? "border-brand bg-brand-tint/50" : "border-line bg-white")}>
-            <dt className="text-xs text-muted">{label}</dt>
-            <dd className="mt-1 text-2xl font-semibold tabular-nums text-ink">{n}</dd>
+        {figures.map(([label, n, Icon, tile], i) => (
+          <div key={label} className={cn("flex items-center gap-3 rounded-2xl border px-4 py-3.5", i === 0 ? "border-brand/40 bg-brand-tint/60" : "border-brand-light/40 bg-white")}>
+            <span className={cn("flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl", tile)} aria-hidden><Icon className="h-[18px] w-[18px]" /></span>
+            <div className="min-w-0">
+              <dt className="truncate text-xs font-semibold text-muted">{label}</dt>
+              <dd className="text-2xl font-semibold leading-tight tabular-nums text-ink">{n}</dd>
+            </div>
           </div>
         ))}
       </dl>
 
-      <section aria-label="Days" className="overflow-hidden rounded-xl border border-line bg-white">
-        <div className="flex justify-end border-b border-line px-3 py-2.5">
-          <div className="inline-flex rounded-lg bg-page p-1" role="group" aria-label="View">
+      <section aria-label="Days" className="overflow-hidden rounded-2xl border border-brand-light/40 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5 sm:px-5">
+          <h2 className="flex items-center gap-2 text-[15px] font-semibold text-ink">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-tint text-brand" aria-hidden><Clock3 className="h-4 w-4" /></span>
+            Your days
+            {totals.absent > 0 && <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700"><UserX className="h-3 w-3" aria-hidden />{totals.absent} absent</span>}
+          </h2>
+          <div className="inline-flex rounded-xl bg-page p-1" role="group" aria-label="View">
             {VIEWS.map((v) => {
               const { label, icon: Icon } = VIEW_TABS[v]
               return (
                 // A calendar is most useful for a whole month
-                <button key={v} type="button" aria-pressed={view === v} onClick={() => view !== v && go(v === "calendar" ? monthOf(period.from) : period, v)} className={cn("inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm", view === v ? "bg-white font-semibold text-ink shadow-sm" : "font-medium text-muted hover:text-ink")}>
+                <button key={v} type="button" aria-pressed={view === v} onClick={() => view !== v && go(v === "calendar" ? monthOf(period.from) : period, v)} className={cn("inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm", view === v ? "bg-white font-semibold text-ink shadow-sm ring-1 ring-line" : "font-medium text-muted hover:text-ink")}>
                   <Icon className="h-4 w-4" aria-hidden /> {label}
                 </button>
               )
@@ -280,7 +297,7 @@ export function AttendanceViews({ view, period, ...p }: ViewProps & { view: Atte
           {view === "table" && <TableView {...p} />}
           {view === "calendar" && <CalendarView {...p} />}
         </div>
-        <footer className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3.5 text-xs text-muted sm:px-5">
+        <footer className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line bg-page/40 px-4 py-3.5 text-xs text-muted sm:px-5">
           <Key cls="bg-gray-200">Shift {clockLabel(shift.start)} – {clockLabel(shift.end)}</Key>
           {otherClock && <span>The shift{view === "timeline" && ", the scale and the bars"} use company time. Check-in and check-out are in your own time.</span>}
           {view === "timeline" && <><Key cls="bg-brand">Time worked</Key><Key cls={STRIPES}>In progress</Key></>}
