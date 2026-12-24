@@ -1,5 +1,6 @@
 "use client"
 
+import { Check, RotateCcw, SlidersHorizontal } from "lucide-react"
 import { Field, fieldCls, mainBtn, Panel, plainBtn } from "@/components/it-assets/panel"
 import { PersonPicker, type Picked } from "@/components/it-assets/person-picker"
 import type { With } from "@/lib/hr-desk"
@@ -11,7 +12,7 @@ export type PeopleLists = { companies: string[]; departments: string[]; location
 type Choices = readonly (readonly [string, string])[]
 export const same = (list: readonly string[]) => list.map((x) => [x, x] as const)
 export const wrongDates = (from: string, to: string) => !!from && !!to && to < from
-export const filterHeading = "border-t border-line pt-4 text-[11px] font-semibold uppercase tracking-wider text-brand"
+export const filterHeading = "flex items-center gap-2 border-t border-line pt-5 text-xs font-semibold uppercase tracking-wide text-ink before:h-3.5 before:w-1 before:rounded-full before:bg-brand before:content-['']"
 
 export function FilterForm({ title, onClose, onApply, onClear, children }: { title: string; onClose: () => void; onApply: () => void; onClear: () => void; children: React.ReactNode }) {
   return (
@@ -24,9 +25,9 @@ export function FilterForm({ title, onClose, onApply, onClear, children }: { tit
         }}
       >
         {children}
-        <div className="sticky bottom-0 -mx-5 -mb-5 flex gap-2.5 border-t border-line bg-white px-5 py-4">
-          <button type="submit" className={mainBtn}>Apply filters</button>
-          <button type="button" className={plainBtn} onClick={onClear}>Clear all</button>
+        <div className="mt-2 flex gap-2.5 border-t border-line pt-4">
+          <button type="submit" className={cn(mainBtn, "flex-1 gap-2")}><SlidersHorizontal className="h-4 w-4" aria-hidden /> Apply filters</button>
+          <button type="button" className={plainBtn} onClick={onClear}><RotateCcw className="h-4 w-4" aria-hidden /> Clear all</button>
         </div>
       </form>
     </Panel>
@@ -72,7 +73,7 @@ export function Chips({ label, options, value, onChange }: { label: string; opti
   return (
     <fieldset>
       <legend className="text-[13px] font-semibold text-ink">{label}</legend>
-      <div className="mt-1.5 flex flex-wrap gap-2">
+      <div className="mt-2 flex flex-wrap gap-2">
         {options.map(([key, text]) => {
           const on = value.includes(key)
           return (
@@ -81,8 +82,9 @@ export function Chips({ label, options, value, onChange }: { label: string; opti
               type="button"
               aria-pressed={on}
               onClick={() => onChange(on ? value.filter((v) => v !== key) : [...value, key])}
-              className={cn("rounded-full border px-3.5 py-2 text-[13px]", on ? "border-ink bg-ink font-semibold text-white" : "border-gray-300 bg-white text-ink hover:border-brand/50")}
+              className={cn("inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition", on ? "border-brand bg-brand-tint font-semibold text-brand-dark" : "border-line bg-white text-ink hover:border-brand-light")}
             >
+              {on && <Check className="h-3.5 w-3.5" aria-hidden />}
               {text}
             </button>
           )
@@ -97,9 +99,9 @@ export function Three({ label, yes, no, value, onChange, row = false }: { label:
   return (
     <div role="group" aria-label={label} className={row ? "flex items-center justify-between gap-3 py-2" : undefined}>
       <p aria-hidden className={row ? "text-[13px] text-ink" : "text-[13px] font-semibold text-ink"}>{label}</p>
-      <div className={cn("inline-flex flex-shrink-0 overflow-hidden rounded-lg border border-gray-300", !row && "mt-1.5")}>
+      <div className={cn("inline-flex flex-shrink-0 gap-1 rounded-xl bg-page p-1", !row && "mt-1.5")}>
         {([["any", "Any"], ["yes", yes], ["no", no]] as const).map(([key, text]) => (
-          <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)} className={cn("px-3 py-2 text-[13px] font-semibold", value === key ? "bg-ink text-white" : "bg-white text-ink hover:bg-page")}>
+          <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)} className={cn("h-8 rounded-lg px-3 text-[13px] font-semibold transition", value === key ? "bg-white text-ink shadow-sm" : "text-muted hover:text-ink")}>
             {text}
           </button>
         ))}

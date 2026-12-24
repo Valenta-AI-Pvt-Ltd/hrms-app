@@ -2,7 +2,8 @@ import { ClearanceControls } from "@/components/hr-desk/clearance-controls"
 import { ClearanceList } from "@/components/hr-desk/clearance-list"
 import { ClearanceSteps } from "@/components/hr-desk/clearance-steps"
 import { DeskHeader } from "@/components/hr-desk/desk-header"
-import { Figures } from "@/components/it-assets/parts"
+import { BadgeCheck, CalendarClock, Hourglass, TriangleAlert } from "lucide-react"
+import { TravelFigures } from "@/components/travel/figures"
 import { requirePageRole } from "@/lib/access"
 import { readClearanceFilters } from "@/lib/clearance"
 import { canExport } from "@/lib/export"
@@ -30,12 +31,12 @@ export default async function ClearancePage({ params, searchParams }: { params: 
     <div className="space-y-4">
       <DeskHeader orgSlug={orgSlug} page="clearance" counts={counts} />
       <ClearanceControls orgSlug={orgSlug} filters={filters} options={deskShowing(seesAll)} lists={r.lists} mayExport={canExport(actor.role)} isHr={hr} />
-      <Figures
+      <TravelFigures
         items={[
-          { label: "Leaving this month", value: r.figures.leaving, note: `relieving in ${month}` },
-          { label: "Clearance in progress", value: r.figures.open, note: "sign-offs pending" },
-          { label: "Cleared this year", value: r.figures.cleared, note: "fully signed off" },
-          { label: "Overdue sign-offs", value: r.figures.overdue, note: "past relieving date", alert: r.figures.overdue > 0 },
+          { label: "Leaving this month", value: r.figures.leaving, note: `relieving in ${month}`, icon: CalendarClock, tone: "brand" },
+          { label: "Clearance in progress", value: r.figures.open, note: "sign-offs pending", icon: Hourglass, tone: "amber" },
+          { label: "Cleared this year", value: r.figures.cleared, note: "fully signed off", icon: BadgeCheck, tone: "green" },
+          { label: "Overdue sign-offs", value: r.figures.overdue, note: "past relieving date", icon: TriangleAlert, tone: "red", alert: r.figures.overdue > 0 },
         ]}
       />
       <ClearanceList orgSlug={orgSlug} isHr={hr} today={r.today} filters={filters} rows={r.rows} opened={r.opened} total={r.total} page={r.page} pages={r.pages} />

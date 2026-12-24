@@ -1,38 +1,57 @@
 "use client"
 
 import { useState } from "react"
-import { X } from "lucide-react"
+import { Route, UserPen, UserRound, X } from "lucide-react"
 import { FormButtons, Panel } from "@/components/it-assets/panel"
 import { PersonPicker, type Picked } from "@/components/it-assets/person-picker"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { CHOSEN, MAX_SIGNERS, stepOf, STEPS, type ChosenStep } from "@/lib/clearance"
+import { cn } from "@/lib/utils"
 import { saveSigners } from "@/server/actions/clearance"
 import type { Signer, Signers } from "@/server/clearance-signers"
+import { STEP_LOOK } from "./step-look"
 
 /** The five sign-offs and whose they are. HR chooses the people for IT, Admin and Finance here. */
 export function ClearanceSteps({ orgSlug, isHr, signers }: { orgSlug: string; isHr: boolean; signers: Signers }) {
   const [choosing, setChoosing] = useState<ChosenStep | null>(null)
   return (
-    <section aria-labelledby="how-clearance-works" className="rounded-2xl border border-line bg-white p-4 sm:p-5">
-      <h2 id="how-clearance-works" className="text-lg font-semibold text-ink">How clearance works</h2>
-      <p className="mt-0.5 text-[13px] text-muted">Every exit goes through these sign-offs, in this order</p>
-      <ol className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+    <section aria-labelledby="how-clearance-works" className="rounded-2xl border border-line bg-white p-5 sm:p-6">
+      <div className="flex items-center gap-3">
+        <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-brand-tint text-brand" aria-hidden><Route className="h-5 w-5" /></span>
+        <div>
+          <h2 id="how-clearance-works" className="text-[15px] font-semibold text-ink">How clearance works</h2>
+          <p className="text-[13px] text-muted">Every exit goes through these sign-offs, in this order</p>
+        </div>
+      </div>
+      <ol className="relative mt-6 grid grid-cols-1 gap-5 lg:grid-cols-5 lg:gap-3">
+        {/* The line that joins the steps */}
+        <span className="absolute bottom-6 left-6 top-6 w-0.5 bg-line lg:inset-x-[10%] lg:bottom-auto lg:top-6 lg:h-0.5 lg:w-auto" aria-hidden />
         {STEPS.map((s, n) => {
           const key = CHOSEN.find((c) => c === s.key)
           const people = key ? signers[key] : []
+          const { icon: Icon, tile, ring } = STEP_LOOK[s.key]
           return (
-            <li key={s.key} className="flex flex-col rounded-2xl border border-line p-4">
-              <span aria-hidden className="flex h-7 w-7 items-center justify-center rounded-full bg-ink text-[13px] font-semibold text-white">{n + 1}</span>
-              <h3 className="mt-3 text-[15px] font-semibold text-ink">{s.title}</h3>
-              <p className="mt-1 text-[13px] text-muted">{s.about}</p>
-              <p className="mt-2 text-[13px] font-semibold text-brand">{[s.signer, people.map((p) => p.name).join(", ")].filter(Boolean).join(" · ")}</p>
-              {isHr && key && (
-                <button type="button" onClick={() => setChoosing(key)} className="mt-auto self-start pt-2 text-[13px] font-semibold text-ink underline underline-offset-2 hover:text-brand">
-                  {people.length ? "Change" : "Choose"}
-                  <span className="sr-only"> who signs for {s.signer}</span>
-                </button>
-              )}
+            <li key={s.key} className="relative flex gap-4 lg:flex-col lg:items-center">
+              <span className={cn("relative z-10 flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl ring-4 ring-white", tile)} aria-hidden>
+                <Icon className="h-5 w-5" />
+                <span className={cn("absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-white text-[10px] font-bold text-ink ring-1", ring)}>{n + 1}</span>
+              </span>
+              <div className="flex min-w-0 flex-1 flex-col rounded-2xl border border-line bg-page/40 p-4 lg:mt-4 lg:w-full">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">Step {n + 1}</p>
+                <h3 className="mt-1 text-sm font-semibold text-ink">{s.title}</h3>
+                <p className="mt-0.5 text-[13px] text-muted">{s.about}</p>
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-ink ring-1 ring-line"><UserRound className="h-3.5 w-3.5 text-muted" aria-hidden />{s.signer}</span>
+                  {people.map((p) => <span key={p.id} className="inline-flex items-center rounded-full bg-brand-tint px-2.5 py-1 text-xs font-medium text-brand-dark">{p.name}</span>)}
+                </div>
+                {isHr && key && (
+                  <button type="button" onClick={() => setChoosing(key)} className="mt-3 inline-flex items-center gap-1.5 self-start text-[13px] font-semibold text-brand hover:underline">
+                    <UserPen className="h-3.5 w-3.5" aria-hidden />{people.length ? "Change" : "Choose"}
+                    <span className="sr-only"> who signs for {s.signer}</span>
+                  </button>
+                )}
+              </div>
             </li>
           )
         })}
