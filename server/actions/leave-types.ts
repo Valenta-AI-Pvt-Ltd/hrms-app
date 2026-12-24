@@ -12,6 +12,7 @@ import { orgYear } from "@/lib/dates"
 import { ensureBalances, syncCredits } from "@/lib/leave-balances"
 import { COMP_OFF_CODE } from "@/lib/leave-credits"
 import { available, availableToKeep, canApplyAllowance } from "@/lib/leave-math"
+import { ACCRUALS } from "@/lib/leave-accrual"
 
 // Leave policy is a settings change; balance adjustments are day-to-day HR work
 const POLICY_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN"]
@@ -56,6 +57,8 @@ const typeInput = z
     lopWhenShort: z.boolean().optional().default(false),
     carryForward: z.boolean(),
     maxCarry: days.nullable(),
+    accrual: z.enum(ACCRUALS).optional().default("YEARLY"),
+    lapseEachPeriod: z.boolean().optional().default(false),
     color: z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/, "Colour must look like #3A5A8C")
@@ -63,7 +66,7 @@ const typeInput = z
       .optional()
       .transform((c) => c ?? null),
   })
-  .transform((t) => ({ ...t, maxCarry: t.carryForward ? t.maxCarry : null, lopWhenShort: t.isPaid && t.lopWhenShort }))
+  .transform((t) => ({ ...t, maxCarry: t.carryForward ? t.maxCarry : null, lopWhenShort: t.isPaid && t.lopWhenShort, lapseEachPeriod: t.accrual === "HALF_YEARLY" && t.lapseEachPeriod }))
 
 export type LeaveTypeInput = z.input<typeof typeInput>
 
@@ -110,7 +113,7 @@ async function codeIsFree(tx: Tx, orgId: string, code: string) {
     throw new UserError(`The app already uses the code ${code} for comp off. Choose another code.`)
 }
 
-const POLICY_FIELDS = ["name", "code", "description", "daysAllowed", "isPaid", "lopWhenShort", "carryForward", "maxCarry", "color", "isActive"] as const
+const POLICY_FIELDS = ["name", "code", "description", "daysAllowed", "isPaid", "lopWhenShort", "carryForward", "maxCarry", "accrual", "lapseEachPeriod", "color", "isActive"] as const
 
 function policyFields(t: { [K in (typeof POLICY_FIELDS)[number]]: string | number | boolean | null }) {
   return pickFields(t, POLICY_FIELDS)
@@ -174,7 +177,14 @@ export async function updateLeaveType(
 
       let applied = 0
       let skipped: string[] = []
-      if (applyToExisting && delta !== 0) {
+      // Types given in parts work their balances out again each time they are read, so there is nothing to apply
+      const parted = after.accrual !== "YEARLY"
+      if (parted && before.accrual === "YEARLY") {
+        // Switching to parts: rows of this year and later now follow the parts started so far
+        const rows = await tx.leaveBalance.findMany({ where: { orgId: actor.orgId, leaveTypeId: before.id, year: { gte: year } }, select: { employeeId: true, year: true } })
+        for (const y of [...new Set(rows.map((r) => r.year))]) await ensureBalances(tx, actor.orgId, [...new Set(rows.filter((r) => r.year === y).map((r) => r.employeeId))], y)
+      }
+      if (applyToExisting && delta !== 0 && !parted) {
         // The check below counts the extra days people have taken, so those figures must be up to date
         const withExtra = await tx.leaveCredit.findMany({ where: { orgId: actor.orgId, leaveTypeId: before.id, status: "APPROVED" }, select: { employeeId: true }, distinct: ["employeeId"] })
         await syncCredits(tx, actor.orgId, withExtra.map((c) => c.employeeId))
@@ -219,7 +229,9 @@ export async function updateLeaveType(
 
     refresh(orgSlug)
     let message = "Saved."
-    if (applyToExisting && outcome.delta !== 0) {
+    if (data.accrual !== "YEARLY") {
+      message = "Saved. Balances follow the new rule from now on."
+    } else if (applyToExisting && outcome.delta !== 0) {
       message = `Saved. ${outcome.applied} existing balance${outcome.applied === 1 ? "" : "s"} updated.`
       if (outcome.skipped.length > 0)
         message += ` ${outcome.skipped.length} left unchanged because they have already used or requested more than the new allowance.`

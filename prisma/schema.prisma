@@ -533,6 +533,10 @@ model LeaveType {
   isActive     Boolean        @default(true) // archived types stay for old requests and balances
   madeByApp    Boolean        @default(false) // comp off, when HR has no type for it; not shown in Settings
   lopWhenShort Boolean        @default(false) // paid leave: days beyond the balance are loss of pay instead of refused
+  // How the yearly allowance is given: YEARLY (all on 1 January), HALF_YEARLY (half on 1 January and half
+  // on 1 July) or MONTHLY (a twelfth on the 1st of each month). See lib/leave-accrual.ts.
+  accrual      String         @default("YEARLY")
+  lapseEachPeriod Boolean     @default(false) // HALF_YEARLY: what is left of the first half's days ends on 30 June
   balances     LeaveBalance[]
   requests     LeaveRequest[]
   credits      LeaveCredit[]

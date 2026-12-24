@@ -5,6 +5,7 @@ import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
 import { orgYear } from "@/lib/dates"
 import { LeavePolicy, type LeaveTypeRow } from "@/components/settings/leave-policy"
+import { asAccrual } from "@/lib/leave-accrual"
 
 export const metadata = { title: "Leave policy" }
 
@@ -41,6 +42,8 @@ export default async function LeavePolicyPage({ params }: { params: Promise<{ or
       lopWhenShort: t.lopWhenShort,
       carryForward: t.carryForward,
       maxCarry: t.maxCarry,
+      accrual: asAccrual(t.accrual),
+      lapseEachPeriod: t.lapseEachPeriod,
       color: t.color,
       isActive: t.isActive,
       pendingRequests: pendingBy.get(t.id) ?? 0,

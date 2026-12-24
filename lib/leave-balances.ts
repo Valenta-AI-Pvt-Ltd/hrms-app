@@ -4,6 +4,9 @@ import { unscopedPrisma } from "@/lib/prisma"
 import { openIn, takenIn } from "@/lib/leave-credits"
 import { carryFor, entitled, type BalanceNumbers } from "@/lib/leave-math"
 import { loadCredits } from "@/lib/load-credits"
+import { allocatedSoFar, asAccrual } from "@/lib/leave-accrual"
+import { orgToday } from "@/lib/dates"
+import { getOrgSettings } from "@/lib/settings"
 
 export { available, entitled, carryFor } from "@/lib/leave-math"
 
@@ -23,6 +26,9 @@ type Db = PrismaClient | Prisma.TransactionClient
  * (no limit when maxCarry is empty). Other types carry nothing. Because pending days are
  * excluded, approving last year's pending leave does not change the carry; applying for
  * more of last year's leave, or having it rejected or cancelled, does.
+ *
+ * Allowance: types given in parts (every 6 months, every month) get only the parts that have started,
+ * worked out again on every call for this year and later. See lib/leave-accrual.ts.
  */
 export async function ensureBalances(db: Db, orgId: string, employeeIds: string[], year: number) {
   if (employeeIds.length === 0) return
@@ -30,7 +36,7 @@ export async function ensureBalances(db: Db, orgId: string, employeeIds: string[
   const [types, previous] = await Promise.all([
     db.leaveType.findMany({
       where: { orgId, isActive: true },
-      select: { id: true, daysAllowed: true, carryForward: true, maxCarry: true, madeByApp: true },
+      select: { id: true, daysAllowed: true, carryForward: true, maxCarry: true, madeByApp: true, accrual: true, lapseEachPeriod: true },
     }),
     db.leaveBalance.findMany({
       where: { orgId, employeeId: { in: employeeIds }, year: year - 1 },
@@ -45,6 +51,8 @@ export async function ensureBalances(db: Db, orgId: string, employeeIds: string[
     : []
   const has = new Set(given.map((c) => `${c.employeeId}:${c.leaveTypeId}`))
 
+  const allowance = await allowanceOf(db, orgId, employeeIds, year, types)
+
   if (types.length > 0) {
     const prev = new Map(previous.map((b) => [`${b.employeeId}:${b.leaveTypeId}`, b] as const))
     await db.leaveBalance.createMany({
@@ -54,7 +62,7 @@ export async function ensureBalances(db: Db, orgId: string, employeeIds: string[
           employeeId,
           leaveTypeId: lt.id,
           year,
-          allocated: lt.daysAllowed,
+          allocated: allowance(employeeId, lt),
           used: 0,
           pending: 0,
           carried: carryFor(lt, prev.get(`${employeeId}:${lt.id}`) ?? null),
@@ -65,6 +73,7 @@ export async function ensureBalances(db: Db, orgId: string, employeeIds: string[
   }
 
   await syncCredits(db, orgId, employeeIds)
+  await followAllowance(db, orgId, employeeIds, year, types, allowance)
 
   // Rows that already existed (for example January leave booked in December) follow
   // last year's figures as they change. Same formula as carryFor().
@@ -90,6 +99,61 @@ export async function ensureBalances(db: Db, orgId: string, employeeIds: string[
         AND cur."employeeId" = ANY(${employeeIds})
     ) AS x
     WHERE b."id" = x."id" AND b."carried" IS DISTINCT FROM x.c`
+}
+
+type AccrualType = { id: string; daysAllowed: number; accrual: string; lapseEachPeriod: boolean }
+
+/**
+ * The allowance each person has so far this year for each type. Types given in parts need today and the
+ * joining date; with a lapse at 30 June they also need the paid days booked in the first half.
+ */
+async function allowanceOf(db: Db, orgId: string, employeeIds: string[], year: number, types: AccrualType[]) {
+  const parted = types.filter((t) => asAccrual(t.accrual) !== "YEARLY")
+  if (!parted.length) return (_: string, t: AccrualType) => t.daysAllowed
+  const today = orgToday((await getOrgSettings(orgId)).timezone)
+  const lapsing = parted.filter((t) => asAccrual(t.accrual) === "HALF_YEARLY" && t.lapseEachPeriod).map((t) => t.id)
+  const [people, firstHalf] = await Promise.all([
+    db.employee.findMany({ where: { orgId, id: { in: employeeIds } }, select: { id: true, joinDate: true } }),
+    lapsing.length
+      ? db.leaveRequest.findMany({
+          where: {
+            orgId, employeeId: { in: employeeIds }, leaveTypeId: { in: lapsing },
+            status: { in: ["PENDING", "APPROVED", "AUTO_APPROVED"] },
+            fromDate: { gte: new Date(Date.UTC(year, 0, 1)), lte: new Date(Date.UTC(year, 5, 30)) },
+          },
+          select: { employeeId: true, leaveTypeId: true, days: true, lopDays: true },
+        })
+      : [],
+  ])
+  const joined = new Map(people.map((p) => [p.id, p.joinDate]))
+  return (employeeId: string, t: AccrualType) =>
+    allocatedSoFar({ accrual: asAccrual(t.accrual), daysAllowed: t.daysAllowed, lapseEachPeriod: t.lapseEachPeriod }, {
+      year, today, joined: joined.get(employeeId) ?? null,
+      takenFirstHalf: firstHalf.filter((r) => r.employeeId === employeeId && r.leaveTypeId === t.id).reduce((n, r) => n + r.days - r.lopDays, 0),
+    })
+}
+
+/**
+ * Rows that already exist follow the allowance as parts start (1 July, the 1st of each month) and as
+ * first-half leave changes. Only this year and later: past years keep what they ended with.
+ */
+async function followAllowance(db: Db, orgId: string, employeeIds: string[], year: number, types: AccrualType[], allowance: (employeeId: string, t: AccrualType) => number) {
+  const parted = types.filter((t) => asAccrual(t.accrual) !== "YEARLY")
+  if (!parted.length) return
+  if (year < orgToday((await getOrgSettings(orgId)).timezone).getUTCFullYear()) return
+  const rows = await db.leaveBalance.findMany({
+    where: { orgId, year, employeeId: { in: employeeIds }, leaveTypeId: { in: parted.map((t) => t.id) } },
+    select: { id: true, employeeId: true, leaveTypeId: true, allocated: true },
+  })
+  const changed = rows.flatMap((r) => {
+    const a = allowance(r.employeeId, parted.find((t) => t.id === r.leaveTypeId)!)
+    return a === r.allocated ? [] : [{ id: r.id, a }]
+  })
+  if (!changed.length) return
+  await db.$executeRaw`
+    UPDATE "leave_balances" AS b SET "allocated" = x.a
+    FROM unnest(${changed.map((c) => c.id)}::text[], ${changed.map((c) => c.a)}::float8[]) AS x(id, a)
+    WHERE b."id" = x.id`
 }
 
 /**
