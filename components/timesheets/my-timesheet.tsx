@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { ChevronLeft, ChevronRight, Lock, Pencil, Plus, Trash2 } from "lucide-react"
+import { CalendarRange, ChevronLeft, ChevronRight, Clock3, ListChecks, Lock, MessageSquareText, PartyPopper, Pencil, Plus, Save, Send, Sofa, Trash2, Undo2, UserCheck } from "lucide-react"
 import { useDisplay } from "@/components/display-provider"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
@@ -15,16 +15,16 @@ import { EntriesTable } from "./entries-table"
 import { ProjectPicker, type NewProject } from "./project-picker"
 import { History } from "./history"
 
-const STATE: Record<DayState, { label: string; cls: string }> = {
-  none: { label: "Nothing logged", cls: "bg-page text-muted" },
-  draft: { label: "Draft · not submitted", cls: "bg-amber-100 text-amber-800" },
-  sent_back: { label: "Sent back · change and submit again", cls: "bg-red-50 text-red-700" },
-  submitted: { label: "Waiting for approval", cls: "bg-brand-tint text-brand-dark" },
-  approved: { label: "Approved", cls: "bg-emerald-50 text-emerald-700" },
+const STATE: Record<DayState, { label: string; cls: string; dot: string }> = {
+  none: { label: "Nothing logged", cls: "bg-page text-muted", dot: "bg-gray-400" },
+  draft: { label: "Draft · not submitted", cls: "bg-amber-100 text-amber-800", dot: "bg-amber-500" },
+  sent_back: { label: "Sent back · change and submit again", cls: "bg-red-50 text-red-700", dot: "bg-red-500" },
+  submitted: { label: "Waiting for approval", cls: "bg-brand-tint text-brand-dark", dot: "bg-brand" },
+  approved: { label: "Approved", cls: "bg-emerald-50 text-emerald-700", dot: "bg-emerald-500" },
 }
 const CARD_STATE: Partial<Record<DayState, string>> = { sent_back: "Sent back", submitted: "Waiting", approved: "Approved" }
 
-const card = "rounded-xl border border-line bg-white"
+const card = "rounded-2xl border border-line bg-white"
 const field =
   "h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-ink placeholder:text-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
 const primary = "inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60"
@@ -50,61 +50,114 @@ export function MyTimesheet({ orgSlug, data }: { orgSlug: string; data: MyWeek }
   }
   const remove = (r: EntryRow) => window.confirm(`Delete ${r.client || r.project}, ${duration(r.minutes)} hours?`) && run(() => deleteTimeLog(orgSlug, r.id))
 
+  // Bars are drawn against a normal working day, or the longest day if that is longer
+  const scale = Math.max(8 * 60, ...days.map((d) => d.minutes))
+  const share = chosen.minutes > 0 ? chosen.billable / chosen.minutes : 0
+  const state = STATE[day.state]
+
   return (
     <div className="space-y-4">
       {/* Week */}
-      <section aria-label="Week" className={cn(card, "flex flex-wrap items-center gap-3 px-4 py-3")}>
-        <WeekLink href={data.prev && `${base}?week=${data.prev}`} label="Previous week"><ChevronLeft className="h-4 w-4" /></WeekLink>
-        <span className="text-sm font-semibold text-ink">{show.range(days[0].date, days[6].date)}</span>
-        <WeekLink href={data.next && `${base}?week=${data.next}`} label="Next week"><ChevronRight className="h-4 w-4" /></WeekLink>
-        <span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", STATE[day.state].cls)}>{STATE[day.state].label}</span>
-        <span className="ml-auto text-sm text-muted">Approver <strong className="font-semibold text-ink">{data.approver}</strong></span>
+      <section aria-label="Week" className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-line bg-white p-2.5 sm:p-3">
+        <div className="flex w-full items-center justify-between gap-1 rounded-xl bg-page p-1 sm:w-auto">
+          <WeekLink href={data.prev && `${base}?week=${data.prev}`} label="Previous week"><ChevronLeft className="h-4 w-4" /></WeekLink>
+          <span className="inline-flex items-center gap-2 px-2 text-sm font-semibold text-ink sm:px-3">
+            <CalendarRange className="h-4 w-4 text-brand" aria-hidden />
+            {show.range(days[0].date, days[6].date)}
+          </span>
+          <WeekLink href={data.next && `${base}?week=${data.next}`} label="Next week"><ChevronRight className="h-4 w-4" /></WeekLink>
+        </div>
+        <span className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold", state.cls)}>
+          <span className={cn("h-1.5 w-1.5 rounded-full", state.dot)} aria-hidden />
+          {state.label}
+        </span>
+        <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-2 pr-1">
+          <span className="hidden text-sm text-muted sm:inline">Week <strong className="font-semibold tabular-nums text-ink">{duration(week)}</strong> hrs</span>
+          <span className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-tint text-xs font-bold text-brand-dark" aria-hidden>
+              {data.approver === "Not needed" ? <UserCheck className="h-4 w-4" /> : initials(data.approver)}
+            </span>
+            <span className="leading-tight">
+              <span className="block text-[11px] text-muted">Approver</span>
+              <strong className="block text-sm font-semibold text-ink">{data.approver}</strong>
+            </span>
+          </span>
+        </div>
       </section>
 
       {/* Days */}
-      <nav aria-label="Days" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(8rem,1fr))]">
+      <nav aria-label="Days" className="relative -mx-4 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]">
         {shown.map((d) => {
           const on = d.date === day.date
+          const today = d.date === data.today
+          const tag = CARD_STATE[d.state]
           const body = (
             <>
-              <span className="flex items-center justify-between gap-2 text-xs font-medium text-ink">
-                {show.day(d.date, { weekday: "short", day: "numeric" })}
-                {CARD_STATE[d.state] && <span className={cn("rounded-full px-1.5 py-0.5 text-[10px] font-semibold", STATE[d.state].cls)}>{CARD_STATE[d.state]}</span>}
+              <span className="flex items-start justify-between gap-2">
+                <span className={cn("flex h-11 w-11 flex-shrink-0 flex-col items-center justify-center rounded-xl", on ? "bg-brand text-white" : today ? "bg-ink text-white" : "bg-page text-ink")}>
+                  <span className={cn("text-[9px] font-semibold uppercase tracking-wide", on || today ? "text-white/75" : "text-muted")}>{show.day(d.date, { weekday: "short" })}</span>
+                  <span className="text-base font-bold leading-none">{show.day(d.date, { day: "numeric" })}</span>
+                </span>
+                {tag ? (
+                  <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", STATE[d.state].cls)}>{tag}</span>
+                ) : d.holiday ? (
+                  <PartyPopper className="h-4 w-4 text-amber-600" aria-hidden />
+                ) : today ? (
+                  <span className="rounded-full bg-ink px-2 py-0.5 text-[10px] font-semibold text-white">Today</span>
+                ) : null}
               </span>
-              <span className="mt-1 block text-lg font-semibold tabular-nums text-ink">{duration(d.minutes)}</span>
-              <span className="block truncate text-xs text-muted">
-                {d.minutes > 0 ? `${duration(d.billable)} billable · ${duration(d.minutes - d.billable)} non-bill.` : (d.holiday ?? (d.date === data.today ? "Today" : "Nothing logged"))}
+              <span className={cn("mt-3 block text-xl font-semibold tabular-nums", d.minutes > 0 ? "text-ink" : "text-gray-300")}>
+                {duration(d.minutes)}<span className="ml-1 text-xs font-normal text-muted">hrs</span>
+              </span>
+              <span className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-page" aria-hidden>
+                <span className="bg-brand" style={{ width: `${(d.billable / scale) * 100}%` }} />
+                <span className="bg-gray-300" style={{ width: `${((d.minutes - d.billable) / scale) * 100}%` }} />
+              </span>
+              <span className="mt-2 block truncate text-xs text-muted">
+                {d.minutes > 0 ? `${duration(d.billable)} billable · ${duration(d.minutes - d.billable)} non-bill.` : (d.holiday ?? (today ? "Nothing logged yet" : "Nothing logged"))}
               </span>
             </>
           )
-          const cls = cn("rounded-xl border px-3.5 py-3 text-left", on ? "border-brand bg-brand-tint/50 ring-1 ring-brand" : "border-line bg-white")
+          const cls = cn("w-40 flex-shrink-0 snap-start rounded-2xl border p-3 text-left transition sm:w-auto", on ? "border-brand bg-brand-tint/40 shadow-sm ring-1 ring-brand" : "border-line bg-white")
           return d.future ? (
             <div key={d.date} className={cn(cls, "opacity-60")}>{body}</div>
           ) : (
-            <Link key={d.date} href={`${base}?day=${d.date}`} scroll={false} aria-current={on ? "date" : undefined} className={cn(cls, !on && "hover:border-brand")}>{body}</Link>
+            <Link key={d.date} href={`${base}?day=${d.date}`} scroll={false} aria-current={on ? "date" : undefined} className={cn(cls, !on && "hover:-translate-y-0.5 hover:border-brand-light hover:shadow-sm")}>{body}</Link>
           )
         })}
       </nav>
       {days.some((d) => d.weekend && !d.future && d.minutes === 0) && (
-        <button type="button" onClick={() => setWeekend(!weekend)} className="text-sm font-medium text-brand hover:underline">{weekend ? "Hide weekend" : "Show weekend"}</button>
+        <button type="button" onClick={() => setWeekend(!weekend)} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand hover:underline">
+          <Sofa className="h-4 w-4" aria-hidden />{weekend ? "Hide weekend" : "Show weekend"}
+        </button>
       )}
 
       {data.old && <OldWeek old={data.old} />}
 
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
-        <section aria-labelledby="entries-heading" className={cn(card, "overflow-hidden")}>
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
-            <h2 id="entries-heading" className="text-[15px] font-semibold text-ink">Time entries · {show.day(day.date, short)}</h2>
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <section aria-labelledby="entries-heading" className="overflow-hidden rounded-2xl border border-line bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-brand-tint text-brand" aria-hidden><ListChecks className="h-5 w-5" /></span>
+              <div className="min-w-0">
+                <h2 id="entries-heading" className="text-[15px] font-semibold text-ink">Time entries</h2>
+                <p className="truncate text-xs text-muted">
+                  {show.day(day.date, { weekday: "long", day: "numeric", month: "short" })}
+                  {day.entries.length > 0 && ` · ${day.entries.length} ${day.entries.length === 1 ? "entry" : "entries"} · ${duration(chosen.minutes)} hrs`}
+                </p>
+              </div>
+            </div>
             {day.canEdit ? (
               <button type="button" onClick={() => setEditing("new")} className={cn(primary, "h-9 px-4")}><Plus className="h-4 w-4" aria-hidden /> Add entry</button>
             ) : (
-              <span className="inline-flex items-center gap-1.5 text-sm text-muted"><Lock className="h-4 w-4" aria-hidden /> Can no longer be changed</span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-page px-3 py-1.5 text-xs font-semibold text-muted"><Lock className="h-3.5 w-3.5" aria-hidden /> Can no longer be changed</span>
             )}
           </div>
           {day.state === "sent_back" && day.events[0] && (
-            <p role="status" className="border-t border-line bg-red-50 px-4 py-3 text-sm text-red-800 sm:px-5">
-              <strong>{day.events[0].by}</strong> sent this day back: {day.events[0].note}
-            </p>
+            <div role="status" className="mx-4 mb-4 flex gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 sm:mx-5">
+              <Undo2 className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden />
+              <p><strong>{day.events[0].by}</strong> sent this day back: {day.events[0].note}</p>
+            </div>
           )}
           {editing && day.canEdit && (
             <EntryForm
@@ -116,54 +169,123 @@ export function MyTimesheet({ orgSlug, data }: { orgSlug: string; data: MyWeek }
             />
           )}
           {day.entries.length > 0 ? (
-            <EntriesTable
-              rows={day.entries}
-              last={day.canEdit ? {
-                head: <span className="sr-only">Change</span>,
-                cell: (r) => (
-                  <span className="flex justify-end gap-1">
-                    <IconButton label={`Edit ${r.client || r.project}`} onClick={() => setEditing(r)}><Pencil className="h-4 w-4" aria-hidden /></IconButton>
-                    <IconButton label={`Delete ${r.client || r.project}`} disabled={pending} onClick={() => remove(r)}><Trash2 className="h-4 w-4" aria-hidden /></IconButton>
-                  </span>
-                ),
-              } : undefined}
-            />
+            <div className="border-t border-line">
+              <EntriesTable
+                rows={day.entries}
+                last={day.canEdit ? {
+                  head: <span className="sr-only">Change</span>,
+                  cell: (r) => (
+                    <span className="flex justify-end gap-1">
+                      <IconButton label={`Edit ${r.client || r.project}`} onClick={() => setEditing(r)}><Pencil className="h-4 w-4" aria-hidden /></IconButton>
+                      <IconButton label={`Delete ${r.client || r.project}`} danger disabled={pending} onClick={() => remove(r)}><Trash2 className="h-4 w-4" aria-hidden /></IconButton>
+                    </span>
+                  ),
+                } : undefined}
+              />
+            </div>
           ) : (
-            !editing && <p className="border-t border-line px-5 py-12 text-center text-sm text-muted">Nothing logged on this day yet.{day.canEdit && " Add an entry, or use the timer in Time logs."}</p>
+            !editing && (
+              <div className="flex flex-col items-center border-t border-line px-5 py-12 text-center">
+                <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-page text-muted" aria-hidden><Clock3 className="h-7 w-7" /></span>
+                <p className="mt-3 text-sm font-semibold text-ink">Nothing logged on this day yet</p>
+                {day.canEdit && (
+                  <p className="mt-1 max-w-xs text-sm text-muted">
+                    Add an entry, or use the timer in <Link href={`${base}?tab=logs`} className="font-semibold text-brand hover:underline">Time logs</Link>.
+                  </p>
+                )}
+              </div>
+            )
           )}
-          {day.running && <p className="border-t border-line px-4 py-3 text-sm text-muted sm:px-5">A timer is running. Stop it in <Link href={`${base}?tab=logs`} className="font-semibold text-brand hover:underline">Time logs</Link> before you submit.</p>}
+          {day.running && (
+            <p className="flex items-center gap-2.5 border-t border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:px-5">
+              <span className="relative flex h-2.5 w-2.5" aria-hidden>
+                <span className="absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-60 motion-safe:animate-ping" />
+                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-amber-500" />
+              </span>
+              <span>A timer is running. Stop it in <Link href={`${base}?tab=logs`} className="font-semibold underline underline-offset-2">Time logs</Link> before you submit.</span>
+            </p>
+          )}
           {(day.canEdit || day.note) && (
-            <div className="border-t border-line px-4 py-4 sm:px-5">
-              <label htmlFor="day-note" className="text-sm font-semibold text-ink">Note for approver {day.canEdit && <span className="font-normal text-muted">(optional)</span>}</label>
-              <textarea id="day-note" rows={3} maxLength={500} value={note} disabled={!day.canEdit} onChange={(e) => setNote(e.target.value)} placeholder="Anything your manager should know about this day" className={cn(field, "mt-2 h-auto py-2.5 disabled:bg-page disabled:text-muted")} />
+            <div className="border-t border-line bg-page/40 px-4 py-4 sm:px-5">
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="day-note" className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
+                  <MessageSquareText className="h-4 w-4 text-brand" aria-hidden />
+                  Note for approver {day.canEdit && <span className="font-normal text-muted">(optional)</span>}
+                </label>
+                {day.canEdit && <span className="text-xs tabular-nums text-muted">{note.length}/500</span>}
+              </div>
+              <textarea id="day-note" rows={3} maxLength={500} value={note} disabled={!day.canEdit} onChange={(e) => setNote(e.target.value)} placeholder="Anything your manager should know about this day" className={cn(field, "mt-2 h-auto rounded-xl py-2.5 disabled:bg-page disabled:text-muted")} />
             </div>
           )}
         </section>
 
-        <aside className={cn(card, "p-5")} aria-label="Day total">
-          <p className="text-xs text-muted">{show.day(day.date, short)} · worked</p>
-          <p className="mt-1 text-3xl font-semibold tabular-nums text-ink">{duration(chosen.minutes)} <span className="text-sm font-normal text-muted">hrs</span></p>
-          <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-page" aria-hidden>
-            {chosen.minutes > 0 && <><span className="bg-brand" style={{ width: `${(chosen.billable / chosen.minutes) * 100}%` }} /><span className="flex-1 bg-gray-400" /></>}
-          </div>
-          <dl className="mt-3 divide-y divide-line text-sm">
-            <Figure dot="bg-brand" label="Billable" minutes={chosen.billable} />
-            <Figure dot="bg-gray-400" label="Non-billable" minutes={chosen.minutes - chosen.billable} />
-            <Figure label="Week so far" minutes={week} />
-          </dl>
-          {day.canEdit && (
-            <div className="mt-4 flex flex-wrap gap-2">
-              <button type="button" disabled={pending || chosen.minutes === 0 || day.running} onClick={submit} className={primary}>Submit for approval</button>
-              <button type="button" disabled={pending} onClick={() => run(() => saveTimesheetDraft(orgSlug, day.date, note))} className={secondary}>Save draft</button>
+        <aside className="space-y-4" aria-label="Day total">
+          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-ink via-[#123446] to-brand p-5 text-white shadow-lg shadow-ink/10">
+            <span className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-white/5" aria-hidden />
+            <div className="relative flex items-center gap-4">
+              <span className="relative h-24 w-24 flex-shrink-0" aria-hidden>
+                <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
+                  <circle cx="50" cy="50" r="42" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="9" />
+                  {chosen.minutes > 0 && <circle cx="50" cy="50" r="42" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="9" pathLength={100} strokeDasharray="100" />}
+                  {share > 0 && <circle cx="50" cy="50" r="42" fill="none" stroke="#9db8e0" strokeWidth="9" strokeLinecap="round" pathLength={100} strokeDasharray="100" strokeDashoffset={100 - share * 100} className="transition-[stroke-dashoffset] duration-700" />}
+                </svg>
+                <span className="absolute inset-0 flex flex-col items-center justify-center">
+                  <span className="text-lg font-bold tabular-nums">{Math.round(share * 100)}%</span>
+                  <span className="text-[10px] text-white/60">billable</span>
+                </span>
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs text-white/70">{show.day(day.date, short)} · worked</p>
+                <p className="mt-1 text-4xl font-semibold tabular-nums">{duration(chosen.minutes)}<span className="ml-1 text-sm font-normal text-white/60">hrs</span></p>
+              </div>
             </div>
-          )}
-          <div className="mt-3"><RunMessage message={message} /></div>
-          {day.events.length > 0 && <div className="mt-4 border-t border-line pt-4"><History events={day.events} /></div>}
+            <dl className="relative mt-5 grid grid-cols-2 gap-2">
+              <Figure dot="bg-brand-light" label="Billable" minutes={chosen.billable} />
+              <Figure dot="bg-white/40" label="Non-billable" minutes={chosen.minutes - chosen.billable} />
+            </dl>
+          </div>
+
+          <div className="rounded-2xl border border-line bg-white p-4 sm:p-5">
+            <div className="flex items-baseline justify-between">
+              <p className="text-sm font-semibold text-ink">Week so far</p>
+              <p className="text-sm text-muted"><strong className="font-semibold tabular-nums text-ink">{duration(week)}</strong> hrs</p>
+            </div>
+            <div className="mt-3 grid h-24 grid-cols-7 items-end gap-1.5" aria-hidden>
+              {days.map((d) => {
+                const on = d.date === day.date
+                return (
+                  <span key={d.date} className="flex h-full flex-col items-center justify-end gap-1">
+                    <span className="flex w-full flex-1 items-end overflow-hidden rounded-md bg-page">
+                      <span className={cn("w-full rounded-md", on ? "bg-brand" : d.minutes > 0 ? "bg-brand-light" : "")} style={{ height: `${(d.minutes / scale) * 100}%` }} />
+                    </span>
+                    <span className={cn("text-[10px] font-semibold", on ? "text-brand" : "text-muted")}>{show.day(d.date, { weekday: "narrow" })}</span>
+                  </span>
+                )
+              })}
+            </div>
+
+            {day.canEdit ? (
+              <div className="mt-4 grid gap-2 border-t border-line pt-4">
+                <button type="button" disabled={pending || chosen.minutes === 0 || day.running} onClick={submit} className={cn(primary, "w-full")}><Send className="h-4 w-4" aria-hidden /> Submit for approval</button>
+                <button type="button" disabled={pending} onClick={() => run(() => saveTimesheetDraft(orgSlug, day.date, note))} className={cn(secondary, "w-full gap-1.5")}><Save className="h-4 w-4" aria-hidden /> Save draft</button>
+                {chosen.minutes === 0 && <p className="text-center text-xs text-muted">Add some time before you submit.</p>}
+              </div>
+            ) : (
+              <p className={cn("mt-4 flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium", state.cls)}>
+                <span className={cn("h-2 w-2 flex-shrink-0 rounded-full", state.dot)} aria-hidden />{state.label}
+              </p>
+            )}
+            <div className="mt-3"><RunMessage message={message} /></div>
+            {day.events.length > 0 && <div className="mt-4 border-t border-line pt-4"><History events={day.events} /></div>}
+          </div>
         </aside>
       </div>
     </div>
   )
 }
+
+/** "Manav Rao" → "MR". */
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("")
 
 type Line = { project: string; task: string; billable: boolean; time: string } // time: "1:30"
 
@@ -322,20 +444,20 @@ function OldWeek({ old }: { old: NonNullable<MyWeek["old"]> }) {
   )
 }
 
-function Figure({ dot, label, minutes }: { dot?: string; label: string; minutes: number }) {
+function Figure({ dot, label, minutes }: { dot: string; label: string; minutes: number }) {
   return (
-    <div className="flex items-center justify-between py-2.5">
-      <dt className="flex items-center gap-2 text-muted">{dot && <span className={cn("h-2 w-2 rounded-full", dot)} aria-hidden />}{label}</dt>
-      <dd className="font-semibold tabular-nums text-ink">{duration(minutes)}</dd>
+    <div className="rounded-xl bg-white/10 px-3 py-2.5 ring-1 ring-inset ring-white/10">
+      <dt className="flex items-center gap-1.5 text-xs text-white/70"><span className={cn("h-2 w-2 rounded-full", dot)} aria-hidden />{label}</dt>
+      <dd className="mt-0.5 text-lg font-semibold tabular-nums">{duration(minutes)}</dd>
     </div>
   )
 }
 
 function WeekLink({ href, label, children }: { href: string | null; label: string; children: React.ReactNode }) {
-  const cls = "flex h-9 w-9 items-center justify-center rounded-lg border border-line"
-  return href ? <Link href={href} aria-label={label} className={cn(cls, "bg-white text-ink hover:bg-page")}>{children}</Link> : <span aria-hidden className={cn(cls, "bg-page text-gray-300")}>{children}</span>
+  const cls = "flex h-9 w-9 items-center justify-center rounded-lg"
+  return href ? <Link href={href} aria-label={label} className={cn(cls, "bg-white text-ink shadow-sm hover:text-brand")}>{children}</Link> : <span aria-hidden className={cn(cls, "text-gray-300")}>{children}</span>
 }
 
-function IconButton({ label, children, ...p }: { label: string } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type="button" aria-label={label} title={label} className="flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-page hover:text-ink disabled:opacity-60" {...p}>{children}</button>
+function IconButton({ label, danger, children, ...p }: { label: string; danger?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" aria-label={label} title={label} className={cn("flex h-8 w-8 items-center justify-center rounded-lg text-muted disabled:opacity-60", danger ? "hover:bg-red-50 hover:text-red-700" : "hover:bg-brand-tint hover:text-brand")} {...p}>{children}</button>
 }

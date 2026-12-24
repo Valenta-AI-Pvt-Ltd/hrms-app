@@ -4,7 +4,7 @@ import { useDisplay } from "@/components/display-provider"
 import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { CalendarDays, ChevronLeft, ChevronRight, ArrowRight, Clock, List, Play, Plus, Square, Trash2, X } from "lucide-react"
+import { Briefcase, CalendarDays, ChevronLeft, ChevronRight, ArrowRight, Clock, CircleDollarSign, Coffee, List, ListChecks, Play, Plus, Square, Timer, Trash2, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { hms, useNow } from "@/components/attendance/attendance-time"
 import { RunMessage } from "@/components/ui/run-message"
@@ -24,7 +24,42 @@ type Props = {
 }
 
 const field =
-  "h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-ink placeholder:text-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+  "h-11 w-full rounded-xl border border-line bg-white px-3.5 text-sm text-ink transition placeholder:text-ink/40 focus:border-brand-light focus:outline-none focus:ring-4 focus:ring-brand-light/25 disabled:bg-page disabled:text-ink/50"
+
+/** Sessions of the same work on one day (same project, client, work item and type), shown as one row. */
+type LogGroup = {
+  key: string
+  head: TimeLogRow // the latest session: what is shown and what "start again" repeats
+  ids: string[]
+  sessions: number
+  doneMinutes: number // finished and typed-in time
+  live: TimeLogRow | null // the running session, if any
+  firstStart: string | null
+  lastEnd: number | null // ms, of the finished sessions
+}
+
+function groupLogs(logs: TimeLogRow[]): LogGroup[] {
+  const map = new Map<string, LogGroup>()
+  for (const l of logs) {
+    const key = [l.client, l.project, l.sharedWith.join("+"), l.task, l.billable].join("|")
+    const g = map.get(key) ?? { key, head: l, ids: [], sessions: 0, doneMinutes: 0, live: null, firstStart: null, lastEnd: null }
+    g.ids.push(l.id)
+    g.sessions++
+    if (l.minutes === null) g.live = l
+    else g.doneMinutes += l.minutes
+    if (l.startedAt) {
+      if (!g.firstStart || l.startedAt < g.firstStart) g.firstStart = l.startedAt
+      if (l.minutes !== null) {
+        const end = Date.parse(l.startedAt) + l.minutes * 60000
+        if (!g.lastEnd || end > g.lastEnd) g.lastEnd = end
+      }
+      if (!g.head.startedAt || l.startedAt > g.head.startedAt) g.head = l
+    }
+    map.set(key, g)
+  }
+  // newest work first, the running one on top
+  return [...map.values()].sort((a, b) => Number(!!b.live) - Number(!!a.live) || (b.head.startedAt ?? "").localeCompare(a.head.startedAt ?? ""))
+}
 
 /** The person's own time: a timer, typed hours, a day list and a month. */
 export function TimeLogs(p: Props) {
@@ -43,6 +78,18 @@ export function TimeLogs(p: Props) {
 
   const lengthOf = (l: TimeLogRow) => (l.minutes !== null ? l.minutes / 60 : now && l.startedAt ? Math.max(0, now.getTime() - Date.parse(l.startedAt)) / 3600000 : 0)
   const total = logs.reduce((a, l) => a + lengthOf(l), 0)
+  const groups = useMemo(() => groupLogs(logs), [logs])
+  // the timer continues the same work: it shows the earlier sessions plus this one
+  const runningBefore = groups.find((g) => g.live)?.doneMinutes ?? 0
+  const groupHours = (g: LogGroup) => g.doneMinutes / 60 + (g.live ? lengthOf(g.live) : 0)
+  const removeGroup = (g: LogGroup) =>
+    run(async () => {
+      for (const id of g.ids) {
+        const r = await deleteTimeLog(orgSlug, id)
+        if (!r.ok) return r
+      }
+      return { ok: true, message: "Deleted" }
+    })
   const billableTotal = logs.filter((l) => l.billable).reduce((a, l) => a + lengthOf(l), 0)
 
   const many = chosen.length > 1
@@ -75,19 +122,25 @@ export function TimeLogs(p: Props) {
       {/* Toolbar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         {view === "list" ? (
-          <div className="flex items-center gap-2">
+          <div className="inline-flex items-center gap-1 self-start rounded-xl border border-brand-light/40 bg-white p-1">
             <NavLink href={dayHref(-1)} label="Previous day"><ChevronLeft className="h-4 w-4" /></NavLink>
-            <span className="min-w-[8.5rem] text-center text-sm font-semibold text-ink">{day === today ? "Today" : show.day(day, { weekday: "short", day: "numeric", month: "short" })}</span>
+            <span className="inline-flex min-w-[10rem] items-center justify-center gap-2 px-2 text-sm font-semibold text-ink">
+              <CalendarDays className="h-4 w-4 text-brand" aria-hidden />
+              {day === today ? <>Today <span className="font-normal text-muted">· {show.day(day, { day: "numeric", month: "short" })}</span></> : show.day(day, { weekday: "short", day: "numeric", month: "short" })}
+            </span>
             <NavLink href={dayHref(1)} label="Next day"><ChevronRight className="h-4 w-4" /></NavLink>
           </div>
         ) : (
-          <div className="flex items-center gap-2">
+          <div className="inline-flex items-center gap-1 self-start rounded-xl border border-brand-light/40 bg-white p-1">
             <NavLink href={monthHref(-1)} label="Previous month"><ChevronLeft className="h-4 w-4" /></NavLink>
-            <span className="min-w-[8.5rem] text-center text-sm font-semibold text-ink">{show.day(data.month + "-01", { month: "long", year: "numeric" })}</span>
+            <span className="inline-flex min-w-[10rem] items-center justify-center gap-2 px-2 text-sm font-semibold text-ink">
+              <CalendarDays className="h-4 w-4 text-brand" aria-hidden />
+              {show.day(data.month + "-01", { month: "long", year: "numeric" })}
+            </span>
             <NavLink href={monthHref(1)} label="Next month"><ChevronRight className="h-4 w-4" /></NavLink>
           </div>
         )}
-        <div className="inline-flex self-start rounded-lg bg-page p-1 sm:self-auto" role="tablist" aria-label="View">
+        <div className="inline-flex self-start rounded-xl bg-page p-1 sm:self-auto" role="tablist" aria-label="View">
           {([["list", "List", List], ["calendar", "Calendar", CalendarDays]] as const).map(([id, label, Icon]) => (
             <button
               key={id}
@@ -95,7 +148,7 @@ export function TimeLogs(p: Props) {
               role="tab"
               aria-selected={view === id}
               onClick={() => setView(id)}
-              className={cn("inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm", view === id ? "bg-white font-semibold text-ink shadow-sm" : "font-medium text-muted hover:text-ink")}
+              className={cn("inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-sm transition", view === id ? "bg-white font-semibold text-ink shadow-[0_1px_3px_rgba(10,39,53,0.12)]" : "font-medium text-ink/55 hover:text-ink")}
             >
               <Icon className="h-4 w-4" aria-hidden /> {label}
             </button>
@@ -106,10 +159,19 @@ export function TimeLogs(p: Props) {
       {view === "list" ? (
         <>
           {/* Log form */}
-          <section aria-label="Log time" className="@container rounded-xl border border-line bg-white p-4 sm:p-5">
-            <div className="grid grid-cols-1 gap-3 @lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_9rem] @lg:items-end @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_10rem_auto]">
+          <section aria-labelledby="log-time-heading" className="@container relative z-20 rounded-2xl border border-brand-light/40 bg-white p-4 motion-safe:animate-rise sm:p-5">
+            <div className="mb-4 flex items-center gap-3">
+              <span className={cn("flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl", running ? "bg-ink text-white" : "border border-brand-light text-brand")} aria-hidden>
+                <Timer className={cn("h-5 w-5", running && "motion-safe:animate-pulse")} />
+              </span>
+              <div>
+                <h2 id="log-time-heading" className="text-[15px] font-semibold text-ink">{running ? "Timer running" : "Log time"}</h2>
+                <p className="text-sm text-muted">{running ? [running.project, ...running.sharedWith].join(" + ") + (running.task ? ` · ${running.task}` : "") : "Start a timer, or add the hours you spent"}</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-3 @lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_12rem] @lg:items-end">
               <div className="block">
-                <span id="log-projects" className="mb-1.5 block text-xs font-medium text-muted">Projects or jobs (pick one or more)</span>
+                <span id="log-projects" className="mb-1.5 block text-xs font-semibold text-ink/70">Project or job <span className="font-normal text-muted">(one or more)</span></span>
                 <ProjectPicker
                   choices={data.projects}
                   waiting={data.waiting}
@@ -120,26 +182,65 @@ export function TimeLogs(p: Props) {
                 />
               </div>
               <label className="block">
-                <span className="mb-1.5 block text-xs font-medium text-muted">What are you working on?</span>
+                <span className="mb-1.5 block text-xs font-semibold text-ink/70">Work item <span className="font-normal text-muted">(optional)</span></span>
                 <input value={item} onChange={(e) => setItem(e.target.value)} maxLength={120} placeholder="e.g. HRMS UI work" className={field} disabled={!!running} />
               </label>
-              <label className="block">
-                <span className="mb-1.5 block text-xs font-medium text-muted">Type</span>
-                <select value={billable ? "b" : "n"} onChange={(e) => setBillable(e.target.value === "b")} className={field} disabled={!!running}>
-                  <option value="b">Billable</option>
-                  <option value="n">Non-billable</option>
-                </select>
-              </label>
+              <div className="block">
+                <span id="log-type" className="mb-1.5 block text-xs font-semibold text-ink/70">Type</span>
+                <div role="radiogroup" aria-labelledby="log-type" className="grid h-11 grid-cols-2 gap-1 rounded-xl bg-page p-1">
+                  {([[true, "Billable"], [false, "Non-billable"]] as const).map(([b, label]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      role="radio"
+                      aria-checked={billable === b}
+                      disabled={!!running}
+                      onClick={() => setBillable(b)}
+                      className={cn(
+                        "rounded-lg text-xs font-semibold transition disabled:opacity-60",
+                        billable === b ? "bg-white text-ink shadow-[0_1px_3px_rgba(10,39,53,0.12)]" : "text-ink/55 hover:text-ink"
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
 
-              <div className="flex flex-wrap items-center gap-2 @lg:col-span-3 @4xl:col-span-1">
+            {/* Footer: help and messages on the left, the actions on the right */}
+            <div className="mt-4 flex flex-col-reverse gap-3 border-t border-line pt-4 @2xl:flex-row @2xl:items-center @2xl:justify-between">
+              <div className="min-w-0 space-y-1 text-xs text-muted">
+                {!running && (
+                  <p>
+                    {many ? "A timer on several projects is split evenly between them when you stop it. " : ""}
+                    Project missing? Ask for it at the bottom of the list{data.approver && !data.canAddProjects ? <> (<strong className="font-semibold text-ink">{data.approver}</strong> approves)</> : ""} · <Link href={p.base.replace("tab=logs", "tab=projects")} className="font-semibold text-brand hover:underline">All projects</Link>
+                  </p>
+                )}
+                {running && running.sharedWith.length > 0 && <p>The time is split evenly between the projects when you stop it.</p>}
+                {message && <RunMessage message={message} />}
+              </div>
+              <div className="flex w-full flex-shrink-0 flex-wrap items-center gap-2 [&>button]:flex-1 [&>button]:justify-center @2xl:w-auto @2xl:justify-end @2xl:[&>button]:flex-none">
                 {running ? (
-                  <div className="flex h-10 items-center gap-3 rounded-lg bg-ink pl-3.5 pr-1 text-white">
-                    <span className="h-2 w-2 animate-pulse rounded-full bg-red-400" aria-hidden />
-                    <span className="min-w-[4.75rem] text-[15px] font-semibold tabular-nums" suppressHydrationWarning>
-                      {now ? hms(now.getTime() - Date.parse(running.startedAt)) : "00:00:00"}
+                  <div className="flex h-12 items-center gap-3 rounded-2xl bg-gradient-to-r from-ink to-[#173b52] pl-4 pr-1.5 text-white shadow-[0_8px_20px_rgba(10,39,53,0.18)]">
+                    <span className="relative flex h-2.5 w-2.5" aria-hidden>
+                      <span className="absolute inline-flex h-full w-full rounded-full bg-brand-light opacity-75 motion-safe:animate-ping" />
+                      <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-brand-light" />
                     </span>
-                    <button type="button" disabled={pending} onClick={stop} className="inline-flex h-8 items-center gap-1.5 rounded-md bg-red-500 px-3 text-sm font-semibold hover:bg-red-600">
-                      <Square className="h-3.5 w-3.5 fill-current" aria-hidden /> Stop
+                    <span className="min-w-[5.25rem] text-lg font-bold tabular-nums tracking-wide" suppressHydrationWarning>
+                      {now ? hms(runningBefore * 60000 + now.getTime() - Date.parse(running.startedAt)) : "00:00:00"}
+                    </span>
+                    {/* Stop: a round icon button with a soft ripple */}
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={stop}
+                      aria-label="Stop timer"
+                      title="Stop timer"
+                      className="group relative flex h-9 w-9 items-center justify-center rounded-full bg-[#e5484d] text-white transition hover:scale-105 hover:bg-[#d13c41] active:scale-90 disabled:opacity-60"
+                    >
+                      <span className="absolute inset-0 rounded-full bg-[#e5484d]/50 motion-safe:animate-ping [animation-duration:1.8s]" aria-hidden />
+                      <Square className="relative h-3.5 w-3.5 fill-current" aria-hidden />
                     </button>
                   </div>
                 ) : manual ? (
@@ -160,38 +261,49 @@ export function TimeLogs(p: Props) {
                         className={cn(field, many ? "w-32 text-center" : "w-24 text-center")}
                       />
                     ))}
-                    <button type="button" disabled={pending} onClick={addManual} className="h-10 rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark">Add</button>
-                    <button type="button" onClick={() => setManual(false)} className="flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-page" aria-label="Cancel">
+                    <button type="button" disabled={pending} onClick={addManual} className="h-11 rounded-xl bg-brand px-5 text-sm font-semibold text-white transition hover:bg-ink">Add</button>
+                    <button type="button" onClick={() => setManual(false)} className="flex h-11 w-11 items-center justify-center rounded-xl text-muted hover:bg-page" aria-label="Cancel">
                       <X className="h-4 w-4" aria-hidden />
                     </button>
                   </>
                 ) : (
                   <>
-                    <button type="button" disabled={pending} onClick={startTimer} title={many ? "The time is split evenly between the projects when you stop it" : undefined} className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50">
-                      <Play className="h-4 w-4 fill-current" aria-hidden /> Start timer
-                    </button>
-                    <button type="button" onClick={() => setManual(true)} className="inline-flex h-10 items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-ink hover:bg-page">
+                    <button type="button" onClick={() => setManual(true)} className="inline-flex h-11 items-center gap-2 rounded-xl border border-line bg-white px-4 text-sm font-semibold text-ink transition hover:border-brand-light hover:text-brand">
                       <Plus className="h-4 w-4" aria-hidden /> Add time
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={startTimer}
+                      title={many ? "The time is split evenly between the projects when you stop it" : undefined}
+                      className="group inline-flex h-11 items-center gap-2.5 rounded-xl bg-brand pl-1.5 pr-5 text-sm font-semibold text-white shadow-[0_8px_20px_rgba(58,90,140,0.25)] transition hover:bg-ink active:scale-[0.97] disabled:opacity-50"
+                    >
+                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/15 transition group-hover:bg-white/20" aria-hidden>
+                        <Play className="h-3.5 w-3.5 translate-x-px fill-current" />
+                      </span>
+                      Start timer
                     </button>
                   </>
                 )}
               </div>
             </div>
-            {!running && (
-              <p className="mt-3 text-xs text-muted">
-                {many ? "With several projects, a timer's time is split evenly between them when you stop it; Add time lets you give the hours of each. " : ""}
-                Project not in the list? Ask for it at the bottom of the list{data.approver && !data.canAddProjects ? <>: <strong className="text-ink">{data.approver}</strong> approves it</> : ""}. See all in <Link href={p.base.replace("tab=logs", "tab=projects")} className="font-semibold text-brand hover:underline">Projects</Link>.
-              </p>
-            )}
-            {running && <p className="mt-3 text-sm text-muted">Timer running: <strong className="text-ink">{[running.project, ...running.sharedWith].join(" + ")}</strong>{running.task && `, ${running.task}`}{running.sharedWith.length > 0 && <span className="block text-xs">The time is split evenly between them when you stop it.</span>}</p>}
-            {message && <div className="mt-3"><RunMessage message={message} /></div>}
           </section>
 
           {/* Today's logs */}
-          <section aria-labelledby="logs-heading" className="overflow-hidden rounded-xl border border-line bg-white">
-            <div className="flex items-center justify-between border-b border-line bg-page/60 px-4 py-3 sm:px-5">
-              <h2 id="logs-heading" className="text-sm font-semibold text-ink">{show.day(day)}</h2>
-              <span className="text-sm font-semibold text-emerald-700 tabular-nums">{hhmm(total)}</span>
+          <section aria-labelledby="logs-heading" className="overflow-hidden rounded-2xl border border-brand-light/40 bg-white motion-safe:animate-rise" style={{ animationDelay: "80ms" }}>
+            <div className="flex items-center justify-between gap-3 px-4 py-4 sm:px-5">
+              <div className="flex items-center gap-3">
+                <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border border-brand-light text-brand" aria-hidden>
+                  <ListChecks className="h-5 w-5" />
+                </span>
+                <div>
+                  <h2 id="logs-heading" className="text-[15px] font-semibold text-ink">Time logs</h2>
+                  <p className="text-sm text-muted">{show.day(day)} · {groups.length} {groups.length === 1 ? "entry" : "entries"}</p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-tint px-3 py-1.5 text-sm font-bold text-brand tabular-nums" suppressHydrationWarning>
+                <Clock className="h-4 w-4" aria-hidden /> {hhmm(total)}
+              </span>
             </div>
             {logs.length === 0 ? (
               <div className="flex flex-col items-center px-6 py-14 text-center">
@@ -205,7 +317,7 @@ export function TimeLogs(p: Props) {
               <div className="relative overflow-x-auto">
                 <table className="w-full min-w-[620px] text-sm">
                   <thead>
-                    <tr className="border-b border-line text-left text-xs font-medium text-muted">
+                    <tr className="border-y border-line bg-page/70 text-left text-[11px] font-semibold uppercase tracking-wider text-muted">
                       <th scope="col" className="px-5 py-2.5 font-medium">Project</th>
                       <th scope="col" className="px-3 py-2.5 font-medium">Work item</th>
                       <th scope="col" className="px-3 py-2.5 font-medium">Type</th>
@@ -215,35 +327,51 @@ export function TimeLogs(p: Props) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
-                    {logs.map((l) => {
-                      const live = l.minutes === null
+                    {groups.map((g) => {
+                      const l = g.head
+                      const live = !!g.live
+                      const endText = live ? null : g.lastEnd ? show.time(new Date(g.lastEnd)) : null
                       return (
-                        <tr key={l.id} className={cn(live ? "bg-emerald-50/50" : "hover:bg-page/60")}>
-                          <td className="px-5 py-3 font-medium text-ink">{[l.project, ...l.sharedWith].join(" + ")}{l.client && <span className="block text-xs font-normal text-muted">{l.client}</span>}<ProjectNoteLine note={l.projectNote} /></td>
+                        <tr key={g.key} className={cn("transition-colors", live ? "bg-brand-tint/40" : "hover:bg-brand-tint/20")}>
+                          <td className="px-5 py-3">
+                            <div className="flex items-start gap-3">
+                              <span className={cn("relative mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg", live ? "bg-ink text-white" : "bg-brand-tint text-brand")} aria-hidden>
+                                <Briefcase className="h-4 w-4" />
+                                {live && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-brand-light motion-safe:animate-pulse" />}
+                              </span>
+                              <div className="min-w-0 font-semibold text-ink">
+                                {[l.project, ...l.sharedWith].join(" + ")}
+                                {l.client && <span className="block text-xs font-normal text-muted">{l.client}</span>}
+                                <ProjectNoteLine note={l.projectNote} />
+                              </div>
+                            </div>
+                          </td>
                           <td className="px-3 py-3 text-ink">{l.task || <span className="text-gray-300">—</span>}</td>
                           <td className="px-3 py-3">
-                            <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", l.billable ? "bg-emerald-50 text-emerald-700" : "bg-page text-muted")}>
+                            <span className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold", l.billable ? "bg-brand-tint text-brand" : "bg-page text-muted")}>
+                              {l.billable ? <CircleDollarSign className="h-3.5 w-3.5" aria-hidden /> : <Coffee className="h-3.5 w-3.5" aria-hidden />}
                               {l.billable ? "Billable" : "Non-billable"}
                             </span>
                           </td>
                           <td className="px-3 py-3 text-muted tabular-nums" suppressHydrationWarning>
-                            {!l.startedAt ? "Typed in" : <>{show.time(l.startedAt)} – {live ? <span className="font-medium text-emerald-700">now</span> : show.time(new Date(Date.parse(l.startedAt) + l.minutes! * 60000))}</>}
+                            {!g.firstStart ? "Typed in" : <>{show.time(g.firstStart)} – {live ? <span className="font-semibold text-brand">now</span> : endText}</>}
+                            {g.sessions > 1 && <span className="block text-[11px] text-ink/50">{g.sessions} sessions</span>}
                           </td>
-                          <td className="px-3 py-3 text-right font-semibold text-ink tabular-nums" suppressHydrationWarning>
-                            {live && now && l.startedAt ? hms(now.getTime() - Date.parse(l.startedAt)) : hhmm(lengthOf(l))}
+                          <td className={cn("px-3 py-3 text-right font-semibold tabular-nums", live ? "text-brand" : "text-ink")} suppressHydrationWarning>
+                            {live && now && g.live?.startedAt ? hms(g.doneMinutes * 60000 + (now.getTime() - Date.parse(g.live.startedAt))) : hhmm(groupHours(g))}
                           </td>
                           <td className="px-3 py-3">
                             <div className="flex items-center justify-end gap-1">
                               {live ? (
-                                <button type="button" disabled={pending} onClick={stop} className="flex h-8 w-8 items-center justify-center rounded-full bg-red-50 text-red-600 hover:bg-red-100" aria-label="Stop timer">
+                                <button type="button" disabled={pending} onClick={stop} className="flex h-8 w-8 items-center justify-center rounded-full bg-[#e5484d] text-white transition hover:scale-105 hover:bg-[#d13c41] active:scale-90" aria-label="Stop timer" title="Stop timer">
                                   <Square className="h-3.5 w-3.5 fill-current" aria-hidden />
                                 </button>
                               ) : (
-                                <button type="button" disabled={pending} onClick={() => resume(l)} className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 hover:bg-emerald-100" aria-label={`Start again: ${l.project}`}>
+                                <button type="button" disabled={pending} onClick={() => resume(l)} className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-tint text-brand transition hover:bg-brand hover:text-white active:scale-90 disabled:opacity-40" aria-label={`Continue: ${l.project}`} title="Continue this work">
                                   <Play className="h-3.5 w-3.5 fill-current" aria-hidden />
                                 </button>
                               )}
-                              {!data.locked && <button type="button" disabled={pending} onClick={() => run(() => deleteTimeLog(orgSlug, l.id))} className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-600" aria-label={`Delete log: ${l.project}`}>
+                              {!data.locked && <button type="button" disabled={pending} onClick={() => removeGroup(g)} className="flex h-8 w-8 items-center justify-center rounded-lg text-ink/35 transition hover:bg-red-50 hover:text-red-600" aria-label={`Delete log: ${l.project}`} title={g.sessions > 1 ? `Delete all ${g.sessions} sessions` : "Delete"}>
                                 <Trash2 className="h-4 w-4" aria-hidden />
                               </button>}
                             </div>
@@ -259,9 +387,9 @@ export function TimeLogs(p: Props) {
 
           <Totals
             items={[
-              { label: "Total", value: total, bar: "bg-brand" },
-              { label: "Billable", value: billableTotal, bar: "bg-emerald-500" },
-              { label: "Non-billable", value: total - billableTotal, bar: "bg-gray-300" },
+              { label: "Total", value: total, bar: "bg-ink" },
+              { label: "Billable", value: billableTotal, bar: "bg-brand" },
+              { label: "Non-billable", value: total - billableTotal, bar: "bg-brand-light" },
             ]}
             action={
               <Link href={`${p.timesheetHref}?day=${day}`} className={totalsBtn}>
@@ -282,24 +410,24 @@ export function TimeLogs(p: Props) {
 
 function NavLink({ href, label, children }: { href: string | null; label: string; children: React.ReactNode }) {
   return href ? (
-    <Link href={href} aria-label={label} className="flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-white text-ink hover:bg-page">{children}</Link>
+    <Link href={href} aria-label={label} className="flex h-9 w-9 items-center justify-center rounded-lg text-ink transition hover:bg-brand-tint hover:text-brand">{children}</Link>
   ) : (
-    <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-page text-gray-300">{children}</span>
+    <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-lg text-ink/20">{children}</span>
   )
 }
 
-const totalsBtn = "inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-gray-300 px-4 text-sm font-semibold text-ink hover:border-brand hover:text-brand disabled:opacity-60"
+const totalsBtn = "inline-flex h-11 items-center justify-center gap-1.5 rounded-xl bg-brand px-4 text-sm font-semibold text-white transition hover:bg-ink disabled:opacity-60"
 
 function Totals({ items, action }: { items: { label: string; value: number; bar: string }[]; action: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-4 rounded-xl border border-line bg-white px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-      <dl className="flex flex-wrap gap-x-8 gap-y-3">
+    <div className="flex flex-col gap-4 rounded-2xl border border-brand-light/40 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+      <dl className="grid flex-1 grid-cols-3 gap-2 sm:max-w-xl">
         {items.map(({ label, value, bar }) => (
-          <div key={label} className="flex gap-2.5">
-            <span className={cn("w-[3px] rounded-full", bar)} aria-hidden />
-            <div>
-              <dd className="text-[15px] font-semibold text-ink tabular-nums">{hhmm(value)} hrs</dd>
-              <dt className="text-xs text-muted">{label}</dt>
+          <div key={label} className="flex items-center gap-2.5 rounded-xl bg-page px-3 py-2.5">
+            <span className={cn("h-8 w-1 flex-shrink-0 rounded-full", bar)} aria-hidden />
+            <div className="min-w-0">
+              <dd className="text-base font-bold text-ink tabular-nums" suppressHydrationWarning>{hhmm(value)}</dd>
+              <dt className="truncate text-xs text-muted">{label}</dt>
             </div>
           </div>
         ))}
