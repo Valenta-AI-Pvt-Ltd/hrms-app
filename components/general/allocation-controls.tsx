@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { Plus } from "lucide-react"
 import { mainBtn } from "@/components/it-assets/panel"
 import type { Picked } from "@/components/it-assets/person-picker"
 import { DeskBar } from "@/components/hr-desk/desk-bar"
@@ -41,7 +42,7 @@ export function AllocationControls({ orgSlug, filters, options, lists, mayExport
       )}
       {canAdd && (
         <>
-          <button type="button" onClick={() => setAdding(true)} className={`${mainBtn} flex-1 whitespace-nowrap sm:flex-none`}>+ Add allocation</button>
+          <button type="button" onClick={() => setAdding(true)} className={`${mainBtn} inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap sm:flex-none`}><Plus className="h-4 w-4" aria-hidden /> Add allocation</button>
           {adding && <AllocationForm orgSlug={orgSlug} choices={choices} lines={lists.lines} regions={lists.regions} places={lists.places} editing={null} onClose={() => setAdding(false)} />}
         </>
       )}

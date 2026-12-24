@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Zap } from "lucide-react"
+import { CalendarX2, Check, ClipboardList, FileClock, HelpCircle, MessageSquareText, Send, ThumbsDown, ThumbsUp, UserRound, X, Zap } from "lucide-react"
 import { Field, fieldCls, mainBtn, Panel, plainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
@@ -46,9 +46,9 @@ export function ExitForm({ orgSlug, choices, isHr, editing, onClose }: { orgSlug
         }}
       >
         <p className="-mt-3 text-[13px] text-muted">Fields marked <span className="text-red-600">*</span> are required</p>
-        <section className="space-y-3 rounded-2xl border border-line p-4">
+        <Section n={1} icon={UserRound} title="Employee" about="Who is leaving">
           {editing ? (
-            <p className="text-[13px] font-semibold text-ink">Employee: <span className="font-normal">{editing.person.name} · {editing.person.code}</span></p>
+            <p className="flex items-center gap-2 text-sm text-ink"><span className="font-semibold">{editing.person.name}</span><span className="rounded-full bg-page px-2 py-0.5 text-xs text-muted">#{editing.person.code}</span></p>
           ) : (
             <Field label={<>Employee <span className="text-red-600">*</span></>}>
               <select required value={f.employeeId} onChange={(e) => setF(empty(e.target.value))} disabled={!isHr} className={fieldCls}>
@@ -58,10 +58,9 @@ export function ExitForm({ orgSlug, choices, isHr, editing, onClose }: { orgSlug
             </Field>
           )}
           {person && <PersonCard person={person} />}
-        </section>
+        </Section>
 
-        <section className="space-y-4 rounded-2xl border border-line p-4">
-          <h3 className="text-[15px] font-semibold text-ink">Separation</h3>
+        <Section n={2} icon={CalendarX2} title="Separation" about="The last working day and why">
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={<>Separation date <span className="text-red-600">*</span></>}>
               <input type="date" required min={person?.joinDay ?? undefined} value={f.separation} onChange={(e) => put({ separation: e.target.value })} className={fieldCls} />
@@ -80,28 +79,34 @@ export function ExitForm({ orgSlug, choices, isHr, editing, onClose }: { orgSlug
               </div>
             )}
           </div>
-        </section>
+        </Section>
 
-        <section className="space-y-4 rounded-2xl border border-line p-4">
-          <h3 className="text-[15px] font-semibold text-ink">Questionnaire</h3>
+        <Section n={3} icon={ClipboardList} title="Questionnaire" about="Optional, but it helps HR and leadership">
           <fieldset>
             <legend className="text-[13px] font-semibold text-ink">Would you work for this organisation again?</legend>
-            <div className="mt-1.5 flex flex-wrap gap-2">
-              {REJOIN_KEYS.map((k) => (
-                <button key={k} type="button" aria-pressed={f.rejoin === k} onClick={() => put({ rejoin: f.rejoin === k ? null : k })}
-                  className={cn("min-w-16 rounded-xl border px-4 py-2.5 text-sm font-semibold", f.rejoin === k ? "border-brand bg-brand-tint text-brand-dark" : "border-gray-300 bg-white text-ink hover:border-brand/50")}>
-                  {REJOIN[k]}
-                </button>
-              ))}
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {REJOIN_KEYS.map((k) => {
+                const { icon: Icon, on } = REJOIN_LOOK[k]
+                return (
+                  <button key={k} type="button" aria-pressed={f.rejoin === k} onClick={() => put({ rejoin: f.rejoin === k ? null : k })}
+                    className={cn("relative flex flex-col items-center gap-1.5 rounded-xl border px-3 py-3 text-sm font-semibold transition", f.rejoin === k ? on : "border-line bg-white text-ink hover:border-brand/50 hover:bg-page/50")}>
+                    <Icon className="h-5 w-5" aria-hidden />
+                    {REJOIN[k]}
+                    {f.rejoin === k && <Check className="absolute right-2 top-2 h-3.5 w-3.5" strokeWidth={3} aria-hidden />}
+                  </button>
+                )
+              })}
             </div>
           </fieldset>
           <Field label="What did you like most about the organisation?">
-            <textarea rows={3} maxLength={MAX_ANSWER} value={f.liked} onChange={(e) => put({ liked: e.target.value })} placeholder="e.g. The team, learning opportunities, flexibility" className={cn(fieldCls, "h-auto py-2")} />
+            <textarea rows={3} maxLength={MAX_ANSWER} value={f.liked} aria-describedby="liked-count" onChange={(e) => put({ liked: e.target.value })} placeholder="e.g. The team, learning opportunities, flexibility" className={cn(fieldCls, "h-auto py-2.5")} />
+            <Count id="liked-count" n={f.liked.length} />
           </Field>
           <Field label="Anything else you would like to share with us?">
-            <textarea rows={3} maxLength={MAX_ANSWER} value={f.shared} onChange={(e) => put({ shared: e.target.value })} placeholder="Suggestions or feedback for HR and leadership" className={cn(fieldCls, "h-auto py-2")} />
+            <textarea rows={3} maxLength={MAX_ANSWER} value={f.shared} aria-describedby="shared-count" onChange={(e) => put({ shared: e.target.value })} placeholder="Suggestions or feedback for HR and leadership" className={cn(fieldCls, "h-auto py-2.5")} />
+            <Count id="shared-count" n={f.shared.length} />
           </Field>
-        </section>
+        </Section>
 
         {starts && (
           <div className="flex gap-3 rounded-2xl border border-brand/20 bg-brand-tint/50 p-4">
@@ -118,13 +123,42 @@ export function ExitForm({ orgSlug, choices, isHr, editing, onClose }: { orgSlug
         )}
 
         <RunMessage message={message} />
-        <div className="sticky bottom-0 -mx-5 -mb-5 flex flex-wrap justify-end gap-2 border-t border-line bg-white px-5 py-4">
-          <button type="button" disabled={pending} onClick={onClose} className={plainBtn}>Cancel</button>
-          {starts && <button type="button" disabled={pending} onClick={(e) => { if (e.currentTarget.form?.reportValidity()) send(true, false) }} className={plainBtn}>Save draft</button>}
-          {!editing && isHr && <button type="button" disabled={pending} onClick={(e) => { if (e.currentTarget.form?.reportValidity()) send(false, true) }} className={plainBtn}>Submit &amp; add another</button>}
-          <button type="submit" disabled={pending} className={mainBtn}>{pending ? "Saving…" : starts ? "Submit & start clearance" : "Save changes"}</button>
+        <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:flex-wrap sm:justify-end">
+          <button type="button" disabled={pending} onClick={onClose} className={cn(plainBtn, btnIcon)}><X className="h-4 w-4" aria-hidden /> Cancel</button>
+          {starts && <button type="button" disabled={pending} onClick={(e) => { if (e.currentTarget.form?.reportValidity()) send(true, false) }} className={cn(plainBtn, btnIcon)}><FileClock className="h-4 w-4" aria-hidden /> Save draft</button>}
+          {!editing && isHr && <button type="button" disabled={pending} onClick={(e) => { if (e.currentTarget.form?.reportValidity()) send(false, true) }} className={cn(plainBtn, btnIcon)}>Submit &amp; add another</button>}
+          <button type="submit" disabled={pending} className={cn(mainBtn, btnIcon)}><Send className="h-4 w-4" aria-hidden /> {pending ? "Saving…" : starts ? "Submit & start clearance" : "Save changes"}</button>
         </div>
       </form>
     </Panel>
+  )
+}
+
+const btnIcon = "inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+const REJOIN_LOOK: Record<Rejoin, { icon: React.ComponentType<{ className?: string }>; on: string }> = {
+  yes: { icon: ThumbsUp, on: "border-emerald-500 bg-emerald-50 text-emerald-800" },
+  no: { icon: ThumbsDown, on: "border-red-400 bg-red-50 text-red-800" },
+  maybe: { icon: HelpCircle, on: "border-amber-400 bg-amber-50 text-amber-900" },
+}
+
+function Count({ id, n }: { id: string; n: number }) {
+  return <span id={id} className="mt-1 flex items-center justify-end gap-1 text-[11px] tabular-nums text-muted"><MessageSquareText className="h-3 w-3" aria-hidden />{n}/{MAX_ANSWER}</span>
+}
+
+function Section({ n, icon: Icon, title, about, children }: { n: number; icon: React.ComponentType<{ className?: string }>; title: string; about: string; children: React.ReactNode }) {
+  return (
+    <section className="overflow-hidden rounded-2xl border border-line">
+      <div className="flex items-center gap-3 border-b border-line bg-page/50 px-4 py-3">
+        <span className="relative flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-white text-brand ring-1 ring-line" aria-hidden>
+          <Icon className="h-4.5 w-4.5" />
+          <span className="absolute -right-1.5 -top-1.5 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-brand text-[10px] font-bold text-white">{n}</span>
+        </span>
+        <div className="min-w-0">
+          <h3 className="text-[15px] font-semibold text-ink">{title}</h3>
+          <p className="text-xs text-muted">{about}</p>
+        </div>
+      </div>
+      <div className="space-y-4 p-4">{children}</div>
+    </section>
   )
 }

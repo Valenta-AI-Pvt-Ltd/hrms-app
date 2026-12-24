@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { Plus } from "lucide-react"
 import { mainBtn } from "@/components/it-assets/panel"
 import type { Picked } from "@/components/it-assets/person-picker"
 import { DeskBar } from "@/components/hr-desk/desk-bar"
@@ -42,7 +43,7 @@ export function ExitControls({ orgSlug, filters, options, lists, mayExport, isHr
       )}
       {choices.length > 0 && (
         <>
-          <button type="button" onClick={() => setAdding(true)} className={`${mainBtn} flex-1 whitespace-nowrap sm:flex-none`}>{isHr ? "+ Add exit interview" : "+ Fill in my exit interview"}</button>
+          <button type="button" onClick={() => setAdding(true)} className={`${mainBtn} inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap sm:flex-none`}><Plus className="h-4 w-4" aria-hidden /> {isHr ? "Add exit interview" : "Fill in my exit interview"}</button>
           {adding && <ExitForm orgSlug={orgSlug} choices={choices} isHr={isHr} editing={null} onClose={() => setAdding(false)} />}
         </>
       )}

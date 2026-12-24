@@ -1,7 +1,8 @@
 import { ExitControls } from "@/components/general/exit-controls"
 import { ExitList, ExitSteps } from "@/components/general/exit-list"
 import { GeneralHeader } from "@/components/general/general-header"
-import { Figures } from "@/components/it-assets/parts"
+import { CalendarX2, ClipboardPen, ListChecks, Repeat } from "lucide-react"
+import { TravelFigures } from "@/components/travel/figures"
 import { requirePageRole } from "@/lib/access"
 import { canExport } from "@/lib/export"
 import { readExitFilters } from "@/lib/general"
@@ -25,12 +26,12 @@ export default async function ExitInterviewsPage({ params, searchParams }: { par
     <div className="space-y-4">
       <GeneralHeader orgSlug={orgSlug} page="exits" counts={{ allocations, exits }} />
       <ExitControls orgSlug={orgSlug} filters={filters} options={deskShowing(hr)} lists={r.lists} mayExport={canExport(actor.role)} isHr={hr} canImport={r.canImport} choices={r.choices} />
-      <Figures
+      <TravelFigures
         items={[
-          { label: "Exits this month", value: r.figures.thisMonth, note: `separation date in ${r.monthName}` },
-          { label: "Interviews pending", value: r.figures.pending, note: "resigned, form not filled", alert: r.figures.pending > 0 },
-          { label: "Would rejoin", value: r.figures.rejoin === null ? "—" : `${r.figures.rejoin}%`, note: "share answering Yes" },
-          { label: "Clearances open", value: r.figures.open, note: "started from exit forms" },
+          { label: "Exits this month", value: r.figures.thisMonth, note: `separation date in ${r.monthName}`, icon: CalendarX2, tone: "brand" },
+          { label: "Interviews pending", value: r.figures.pending, note: "resigned, form not filled", icon: ClipboardPen, tone: "amber", alert: r.figures.pending > 0 },
+          { label: "Would rejoin", value: r.figures.rejoin === null ? "—" : `${r.figures.rejoin}%`, note: "share answering Yes", icon: Repeat, tone: "green" },
+          { label: "Clearances open", value: r.figures.open, note: "started from exit forms", icon: ListChecks, tone: "violet" },
         ]}
       />
       <ExitList orgSlug={orgSlug} rows={r.rows} total={r.total} page={r.page} pages={r.pages} size={filters.size} choices={r.choices} isHr={hr} />
