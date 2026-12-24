@@ -28,6 +28,8 @@ const securityHeaders = [
 ]
 
 const nextConfig: NextConfig = {
+  // Lets the dev server be opened from other computers on the network, e.g. DEV_ORIGINS="192.168.1.11"
+  allowedDevOrigins: (process.env.DEV_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   // In dev, Next.js prints the values given to server functions: passwords, bank numbers
   logging: { serverFunctions: false },
   // Documents are up to 10 MB, and the form around the file needs a little more
