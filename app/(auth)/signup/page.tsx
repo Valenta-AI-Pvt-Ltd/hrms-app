@@ -24,8 +24,8 @@ export default function SignupPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (form.password.length < 8) {
-      setError("Password must be at least 8 characters")
+    if (form.password.length < 10 || form.password.length > 72) {
+      setError("Password must be between 10 and 72 characters")
       return
     }
     setError(null)
@@ -48,9 +48,9 @@ export default function SignupPage() {
 
   return (
     <AuthShell>
-      <div className="mb-8">
-        <h2 className="text-[30px] font-bold tracking-tight text-ink">Create your workspace</h2>
-        <p className="text-[15px] text-muted mt-2">Start your 14-day free trial. No card needed.</p>
+      <div className="mb-6 [@media(max-height:760px)]:mb-4">
+        <h2 className="text-[28px] [@media(max-height:760px)]:text-2xl font-bold leading-tight tracking-tight text-ink">Create your workspace</h2>
+        <p className="text-[15px] text-ink/65 mt-1.5">Start your 14-day free trial. No card needed.</p>
       </div>
 
       {error && (
@@ -59,7 +59,7 @@ export default function SignupPage() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form onSubmit={handleSubmit} className="space-y-4 [@media(max-height:760px)]:space-y-3">
         <IconField id="name" label="Your name" icon={User} type="text" autoComplete="name"
           value={form.name}
           onChange={(e) => setForm(p => ({ ...p, name: e.target.value }))}
@@ -71,17 +71,17 @@ export default function SignupPage() {
         <PasswordField id="password" label="Password" icon={Lock} autoComplete="new-password"
           value={form.password}
           onChange={(e) => setForm(p => ({ ...p, password: e.target.value }))}
-          required placeholder="At least 8 characters" />
+          required placeholder="At least 10 characters" minLength={10} maxLength={72} />
         <IconField id="orgName" label="Company name" icon={Building2} type="text" autoComplete="organization"
           value={form.orgName}
           onChange={(e) => setForm(p => ({ ...p, orgName: e.target.value }))}
           required placeholder="Acme Technologies"
           hint={slug ? (
-            <p className="text-xs text-muted mt-1.5">
+            <p className="text-xs text-ink/60 mt-1.5">
               Workspace address: <span className="font-mono text-ink">{slug}</span>
             </p>
           ) : null} />
-        <button type="submit" disabled={isPending} className={`${primaryButtonClass} !mt-7`}>
+        <button type="submit" disabled={isPending} className={`${primaryButtonClass} !mt-6 [@media(max-height:760px)]:!mt-4`}>
           {isPending ? "Creating workspace…" : "Create workspace"}
         </button>
         <p className="text-center text-sm text-muted">

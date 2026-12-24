@@ -48,11 +48,11 @@ export default function LoginPage() {
 
   return (
     <AuthShell>
-      <div className="mb-8">
-        <h2 className="text-[30px] font-bold tracking-tight text-ink">
+      <div className="mb-6 [@media(max-height:760px)]:mb-4">
+        <h2 className="text-[28px] [@media(max-height:760px)]:text-2xl font-bold leading-tight tracking-tight text-ink">
           {choices ? "Choose your workspace" : "Welcome back"}
         </h2>
-        <p className="text-[15px] text-muted mt-2">
+        <p className="text-[15px] text-ink/65 mt-1.5">
           {choices
             ? "Your email belongs to more than one company. Pick one to open."
             : "Sign in with your work email to open your company workspace."}
@@ -66,7 +66,7 @@ export default function LoginPage() {
       )}
 
       {!choices && (
-        <form onSubmit={handleSignIn} className="space-y-5">
+        <form onSubmit={handleSignIn} className="space-y-4 [@media(max-height:760px)]:space-y-3">
           <IconField
             id="email"
             label="Work email"
@@ -96,7 +96,7 @@ export default function LoginPage() {
               </Link>
             }
           />
-          <button type="submit" disabled={isPending} className={`${primaryButtonClass} !mt-7`}>
+          <button type="submit" disabled={isPending} className={`${primaryButtonClass} !mt-6 [@media(max-height:760px)]:!mt-4`}>
             {isPending ? "Signing in…" : "Sign in"}
           </button>
           <p className="text-center text-sm text-muted pt-1">
