@@ -45,4 +45,23 @@ describe("parseLocation", () => {
     expect(parseLocation({ ...good, timezone: "Mars/Base" }).ok).toBe(false)
     expect(parseLocation({ ...good, city: "" }).ok).toBe(false)
   })
+
+  it("leaves the office off the map when latitude and longitude are blank, with the default area", () => {
+    const p = parseLocation({ ...good, latitude: "", longitude: "" })
+    expect(p).toMatchObject({ ok: true, value: { latitude: null, longitude: null, radiusM: 200 } })
+  })
+
+  it("reads the office position and area from the form's text", () => {
+    const p = parseLocation({ ...good, latitude: " 12.9716 ", longitude: "77.5946", radiusM: "350" })
+    expect(p).toMatchObject({ ok: true, value: { latitude: 12.9716, longitude: 77.5946, radiusM: 350 } })
+  })
+
+  it("refuses half a position, out-of-range numbers and a bad area", () => {
+    expect(parseLocation({ ...good, latitude: "12.9", longitude: "" }).ok).toBe(false)
+    expect(parseLocation({ ...good, latitude: "abc", longitude: "77" }).ok).toBe(false)
+    expect(parseLocation({ ...good, latitude: "91", longitude: "77" }).ok).toBe(false)
+    expect(parseLocation({ ...good, latitude: "12", longitude: "181" }).ok).toBe(false)
+    expect(parseLocation({ ...good, radiusM: "10" }).ok).toBe(false)
+    expect(parseLocation({ ...good, radiusM: "250.5" }).ok).toBe(false)
+  })
 })

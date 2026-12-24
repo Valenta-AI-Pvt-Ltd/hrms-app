@@ -22,7 +22,8 @@ const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  // Location is allowed for this site only: check-in by location (geo-fencing) needs it
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self)" },
     // Enforced: blocks anything the policy does not allow
     { key: "Content-Security-Policy", value: csp },
 ]

@@ -212,6 +212,10 @@ model Location {
   city      String
   country   String       @default("India")
   timezone  String       @default("Asia/Kolkata")
+  // The office on the map, for check-in by location (geo-fencing). No position means no fence.
+  latitude  Float?
+  longitude Float?
+  radiusM   Int          @default(200) // how far from the position still counts as in the office, in metres
   employees Employee[]
   holidays  Holiday[]
   org       Organization @relation(fields: [orgId], references: [id])
@@ -603,6 +607,21 @@ model AttendanceRecord {
   isRegularised Boolean   @default(false)
   source        String?
   checkOutNote  String?
+  // Where the person was at check-in and check-out (geo-fencing). Inside is null when there was no
+  // office to compare with or no position; office is the name at that moment, kept if it is renamed.
+  checkInLat      Float?
+  checkInLng      Float?
+  checkInAccuracy Float? // metres, as the device reported it
+  checkInDistance Int? // metres from the nearest office
+  checkInInside   Boolean?
+  checkInOffice   String?
+  checkInReason   String? // why they checked in away from the office
+  checkOutLat      Float?
+  checkOutLng      Float?
+  checkOutAccuracy Float?
+  checkOutDistance Int?
+  checkOutInside   Boolean?
+  checkOutOffice   String?
   employee      Employee  @relation(fields: [employeeId], references: [id])
 
   @@unique([employeeId, date])

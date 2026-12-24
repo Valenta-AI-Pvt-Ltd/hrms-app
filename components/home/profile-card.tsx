@@ -1,10 +1,11 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { Building2, Home, LogOut } from "lucide-react"
-import { checkIn, checkOut } from "@/server/actions/attendance"
 import { useNow } from "@/components/attendance/attendance-time"
+import { useCheckIn } from "@/components/attendance/use-check-in"
+import { MAX_REASON, type GeofenceMode } from "@/lib/geofence"
 import { PhotoMenu } from "@/components/people/photo-menu"
 import { cn } from "@/lib/utils"
 import type { DayStatus } from "@/server/my-space"
@@ -17,23 +18,17 @@ type Props = {
   image: string | null
   designation: string | null
   today: { checkIn: string | null; checkOut: string | null; status: DayStatus }
+  geofence: GeofenceMode
 }
 
 /** Big avatar, today's status, a live timer and the check-in or check-out button. */
-export function ProfileCard({ orgSlug, code, name, image, designation, today }: Props) {
+export function ProfileCard({ orgSlug, code, name, image, designation, today, geofence }: Props) {
   const router = useRouter()
   const now = useNow(1000)
-  const [pending, start] = useTransition()
-  const [message, setMessage] = useState("")
-
-  function run(fn: () => Promise<{ ok: boolean; message?: string }>) {
-    setMessage("")
-    start(async () => {
-      const res = await fn()
-      if (!res.ok) setMessage(res.message ?? "Something went wrong")
-      router.refresh()
-    })
-  }
+  const [reason, setReason] = useState("")
+  const att = useCheckIn(orgSlug, geofence, () => { setReason(""); router.refresh() })
+  const pending = att.pending
+  const locating = att.step === "locating"
 
   const live = !!today.checkIn && !today.checkOut
   const ms = today.checkIn
@@ -78,20 +73,30 @@ export function ProfileCard({ orgSlug, code, name, image, designation, today }: 
 
       {/* Action */}
       <div className="mt-4">
-        {!today.checkIn && today.status !== "leave" && (
+        {!today.checkIn && today.status !== "leave" && att.askReason && (
+          <form onSubmit={(e) => { e.preventDefault(); att.sendReason(reason) }} className="space-y-2 text-left">
+            <p role="alert" className="text-sm text-amber-700">{att.message}</p>
+            <input value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={MAX_REASON} autoFocus aria-label="Reason for checking in away from the office" placeholder="For example: client visit" className="h-10 w-full rounded-lg border border-gray-300 px-3 text-sm text-ink" />
+            <div className="grid grid-cols-2 gap-2">
+              <button type="submit" disabled={pending || !reason.trim()} className="h-10 rounded-lg bg-brand text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60">{pending ? "Checking in…" : "Check in"}</button>
+              <button type="button" disabled={pending} onClick={() => { att.cancelReason(); setReason("") }} className="h-10 rounded-lg border border-gray-300 bg-white text-sm font-semibold text-ink hover:bg-page">Cancel</button>
+            </div>
+          </form>
+        )}
+        {!today.checkIn && today.status !== "leave" && !att.askReason && (
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               disabled={pending}
-              onClick={() => run(() => checkIn(orgSlug, "office"))}
+              onClick={() => att.checkIn("office")}
               className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-brand text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60"
             >
-              <Building2 className="h-4 w-4" aria-hidden /> Check in
+              <Building2 className="h-4 w-4" aria-hidden /> {locating ? "Locating…" : "Check in"}
             </button>
             <button
               type="button"
               disabled={pending}
-              onClick={() => run(() => checkIn(orgSlug, "wfh"))}
+              onClick={() => att.checkIn("wfh")}
               className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white text-sm font-semibold text-ink hover:bg-page disabled:opacity-60"
             >
               <Home className="h-4 w-4" aria-hidden /> From home
@@ -102,14 +107,14 @@ export function ProfileCard({ orgSlug, code, name, image, designation, today }: 
           <button
             type="button"
             disabled={pending}
-            onClick={() => run(() => checkOut(orgSlug))}
+            onClick={() => att.checkOut()}
             className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60"
           >
-            <LogOut className="h-4 w-4" aria-hidden /> {pending ? "Checking out…" : "Check out"}
+            <LogOut className="h-4 w-4" aria-hidden /> {locating ? "Locating…" : pending ? "Checking out…" : "Check out"}
           </button>
         )}
         {today.checkOut && <p className="text-sm text-muted">You&apos;re done for today. See you tomorrow.</p>}
-        {message && <p role="alert" className="mt-2 text-sm text-red-600">{message}</p>}
+        {att.message && !att.askReason && <p role="alert" className="mt-2 text-sm text-red-600">{att.message}</p>}
       </div>
     </section>
   )

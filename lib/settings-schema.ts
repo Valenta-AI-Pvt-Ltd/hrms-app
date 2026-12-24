@@ -1,6 +1,7 @@
 // Workspace settings: what can be set, the defaults, and how stored values are read.
 // No database or server code here, so forms and tests can import it.
 import { z } from "zod"
+import { GEOFENCE_MODES, type GeofenceMode } from "@/lib/geofence"
 
 export const ROLES = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"] as const
 export type SettingsRole = (typeof ROLES)[number]
@@ -27,6 +28,7 @@ export type OrgSettings = {
   leaveApprover: ApproverMode
   timesheetApprover: ApproverMode
   approvalReminderDays: number // a request waiting longer than this reminds its approver once
+  geofence: GeofenceMode // check-in at the office from outside its area: allowed, allowed with a reason, or blocked
   ai: {
     enabled: boolean
     roles: SettingsRole[]
@@ -48,6 +50,7 @@ export function defaultSettings(): OrgSettings {
     leaveApprover: "manager",
     timesheetApprover: "manager",
     approvalReminderDays: 3,
+    geofence: "flag",
     ai: {
       enabled: true,
       roles: [...ROLES],
@@ -84,6 +87,7 @@ const FIELDS = {
   leaveApprover: z.enum(APPROVER_MODES),
   timesheetApprover: z.enum(APPROVER_MODES),
   approvalReminderDays: z.number().int().min(1).max(30),
+  geofence: z.enum(GEOFENCE_MODES),
 }
 
 const PROMPTS = z.array(z.string().trim().min(1).max(120)).max(6)

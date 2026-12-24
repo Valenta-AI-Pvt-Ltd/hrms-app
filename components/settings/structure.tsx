@@ -6,12 +6,19 @@ import {
   createDepartment, updateDepartment, deleteDepartment,
 } from "@/server/actions/departments"
 import {
-  createLocation, updateLocation, deleteLocation,
+  createLocation, updateLocation, deleteLocation, saveGeofenceMode,
 } from "@/server/actions/locations"
 import type { StructureResult } from "@/lib/org-structure"
+import { DEFAULT_RADIUS_M, GEOFENCE_MODE_TEXT, GEOFENCE_MODES, MAX_RADIUS_M, MIN_RADIUS_M, type GeofenceMode } from "@/lib/geofence"
 
 export type DeptRow = { id: string; name: string; code: string; people: number; children: number; postings: number }
-export type LocRow = { id: string; name: string; city: string; country: string; timezone: string; people: number; holidays: number }
+export type LocRow = { id: string; name: string; city: string; country: string; timezone: string; latitude: number | null; longitude: number | null; radiusM: number; people: number; holidays: number }
+
+type LocValues = { name: string; city: string; country: string; timezone: string; latitude: string; longitude: string; radiusM: string }
+const locValues = (l: LocRow): LocValues => ({
+  name: l.name, city: l.city, country: l.country, timezone: l.timezone,
+  latitude: l.latitude === null ? "" : String(l.latitude), longitude: l.longitude === null ? "" : String(l.longitude), radiusM: String(l.radiusM),
+})
 
 const input = "mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-ink"
 const primary = "h-9 rounded-lg bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50"
@@ -63,14 +70,28 @@ function DeptForm({
 function LocForm({
   initial, submitLabel, pending, onSubmit, onCancel,
 }: {
-  initial: { name: string; city: string; country: string; timezone: string }
+  initial: LocValues
   submitLabel: string
   pending: boolean
-  onSubmit: (v: { name: string; city: string; country: string; timezone: string }) => void
+  onSubmit: (v: LocValues) => void
   onCancel: () => void
 }) {
   const [f, setF] = useState(initial)
+  const [locating, setLocating] = useState("")
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
+  // Fill the position from this device: the quickest way when HR is at the office
+  function fillFromDevice() {
+    if (!navigator.geolocation) return setLocating("This browser cannot share its location")
+    setLocating("Getting your location…")
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        setF((cur) => ({ ...cur, latitude: p.coords.latitude.toFixed(6), longitude: p.coords.longitude.toFixed(6) }))
+        setLocating(`Filled from this device (accurate to about ${Math.round(p.coords.accuracy)} m)`)
+      },
+      () => setLocating("Location is blocked or unavailable. Allow it in the browser, or type the numbers."),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    )
+  }
   return (
     <form
       onSubmit={(e) => { e.preventDefault(); onSubmit(f) }}
@@ -80,6 +101,17 @@ function LocForm({
       <label className="text-xs text-muted">City<input required maxLength={80} className={input} value={f.city} onChange={set("city")} /></label>
       <label className="text-xs text-muted">Country<input required maxLength={60} className={input} value={f.country} onChange={set("country")} /></label>
       <label className="text-xs text-muted">Time zone<input required className={input} value={f.timezone} onChange={set("timezone")} placeholder="Asia/Kolkata" /></label>
+      <fieldset className="grid gap-3 border-t border-line pt-3 sm:col-span-2 sm:grid-cols-3">
+        <legend className="pt-3 text-xs font-semibold text-ink">Office on the map (for check-in by location)</legend>
+        <p className="text-xs text-muted sm:col-span-3">Leave latitude and longitude blank to not check location for this office. You can copy them from Google Maps (right-click the office).</p>
+        <label className="text-xs text-muted">Latitude<input inputMode="decimal" className={input} value={f.latitude} onChange={set("latitude")} placeholder="28.459500" /></label>
+        <label className="text-xs text-muted">Longitude<input inputMode="decimal" className={input} value={f.longitude} onChange={set("longitude")} placeholder="77.026600" /></label>
+        <label className="text-xs text-muted">Office area (metres)<input type="number" min={MIN_RADIUS_M} max={MAX_RADIUS_M} step={1} className={input} value={f.radiusM} onChange={set("radiusM")} /></label>
+        <div className="flex flex-wrap items-center gap-3 sm:col-span-3">
+          <button type="button" onClick={fillFromDevice} className="h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-ink hover:bg-page">Use my current location</button>
+          {locating && <span role="status" className="text-xs text-muted">{locating}</span>}
+        </div>
+      </fieldset>
       <div className="flex gap-2 sm:col-span-2">
         <button type="submit" disabled={pending} className={primary}>{pending ? "Saving..." : submitLabel}</button>
         <button type="button" onClick={onCancel} className="px-3 text-sm text-muted">Cancel</button>
@@ -89,11 +121,12 @@ function LocForm({
 }
 
 export function Structure({
-  orgSlug, departments, locations,
+  orgSlug, departments, locations, geofence,
 }: {
   orgSlug: string
   departments: DeptRow[]
   locations: LocRow[]
+  geofence: GeofenceMode
 }) {
   const router = useRouter()
   const [editing, setEditing] = useState<string | null>(null) // "d:<id>", "l:<id>", "d:new", "l:new"
@@ -190,6 +223,11 @@ export function Structure({
                       <span className="font-medium text-ink">{l.name}</span>{" "}
                       <span className="text-xs text-muted">{l.city}, {l.country} · {l.timezone}</span>
                       <p className="text-xs text-muted">
+                        {l.latitude !== null && l.longitude !== null
+                          ? `On the map · ${l.latitude.toFixed(5)}, ${l.longitude.toFixed(5)} · area ${l.radiusM} m`
+                          : "Not on the map: location is not checked for this office"}
+                      </p>
+                      <p className="text-xs text-muted">
                         {l.people} {l.people === 1 ? "person" : "people"}
                         {l.holidays > 0 ? `, ${l.holidays} holiday${l.holidays === 1 ? "" : "s"}` : ""}
                       </p>
@@ -210,7 +248,7 @@ export function Structure({
                   {editing === `l:${l.id}` && (
                     <div className="mt-3">
                       <LocForm
-                        initial={{ name: l.name, city: l.city, country: l.country, timezone: l.timezone }}
+                        initial={locValues(l)}
                         submitLabel="Save"
                         pending={pending}
                         onCancel={() => setEditing(null)}
@@ -225,7 +263,7 @@ export function Structure({
         </div>
         {editing === "l:new" ? (
           <LocForm
-            initial={{ name: "", city: "", country: "India", timezone: "Asia/Kolkata" }}
+            initial={{ name: "", city: "", country: "India", timezone: "Asia/Kolkata", latitude: "", longitude: "", radiusM: String(DEFAULT_RADIUS_M) }}
             submitLabel="Add location"
             pending={pending}
             onCancel={() => setEditing(null)}
@@ -234,6 +272,25 @@ export function Structure({
         ) : (
           <button type="button" className={primary} onClick={() => { setEditing("l:new"); setResult(null) }}>Add location</button>
         )}
+      </section>
+
+      <section className="space-y-3">
+        <div>
+          <h2 className="text-lg font-semibold text-ink">Check-in by location</h2>
+          <p className="text-sm text-muted">When someone checks in at the office, their location is compared with their office on the map (or the nearest office, if theirs is not on the map). Work from home is never blocked.</p>
+        </div>
+        <fieldset className="space-y-2 rounded-2xl border border-line bg-white p-4" disabled={pending}>
+          <legend className="sr-only">Check-in location rule</legend>
+          {GEOFENCE_MODES.map((m) => (
+            <label key={m} className="flex cursor-pointer items-start gap-3 rounded-lg p-2 hover:bg-page">
+              <input type="radio" name="geofence" value={m} defaultChecked={m === geofence} onChange={() => run(() => saveGeofenceMode(orgSlug, m))} className="mt-1" />
+              <span>
+                <span className="block text-sm font-medium text-ink">{GEOFENCE_MODE_TEXT[m].label}</span>
+                <span className="block text-xs text-muted">{GEOFENCE_MODE_TEXT[m].hint}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
       </section>
     </div>
   )
