@@ -1,6 +1,8 @@
+import { AlertTriangle, Headphones, Laptop, PackageOpen } from "lucide-react"
 import { LogTakeHome } from "@/components/it-assets/add-entry"
 import { ListControls } from "@/components/it-assets/list-controls"
-import { AssetHeader, Figures, MoreRows, Person, Table, Tag } from "@/components/it-assets/parts"
+import { AssetHeader, MoreRows, Person, Table, Tag } from "@/components/it-assets/parts"
+import { TravelFigures } from "@/components/travel/figures"
 import { requirePageRole } from "@/lib/access"
 import { readFilters, showingOptions, type Search } from "@/lib/it-assets"
 import { unscopedPrisma } from "@/lib/prisma"
@@ -25,15 +27,15 @@ export default async function TakeHomePage({ params, searchParams }: { params: P
   return (
     <div className="space-y-4">
       <AssetHeader orgSlug={orgSlug} page="takeHome" />
-      <ListControls open filters={filters} options={showingOptions("takeHome")} lists={lists}>
+      <ListControls open title="Filter take-home passes" filters={filters} options={showingOptions("takeHome")} lists={lists}>
         <LogTakeHome orgSlug={orgSlug} me={me && { id: me.id, name: `${me.firstName} ${me.lastName}`.trim() }} isHr={isHr(actor)} today={today} />
       </ListControls>
-      <Figures
+      <TravelFigures
         items={[
-          { label: "Take-home records", value: f.total, note: "in this view" },
-          { label: "Laptops out", value: f.laptops, note: "requests" },
-          { label: "Headphones and headsets out", value: f.headphones, note: "requests" },
-          { label: "Missing issue date", value: f.noDate, note: f.noDate ? "needs fixing" : "none", alert: f.noDate > 0 },
+          { label: "Take-home records", value: f.total, note: "in this view", icon: PackageOpen, tone: "brand" },
+          { label: "Laptops out", value: f.laptops, note: "requests", icon: Laptop, tone: "violet" },
+          { label: "Headphones and headsets out", value: f.headphones, note: "requests", icon: Headphones, tone: "green" },
+          { label: "Missing issue date", value: f.noDate, note: f.noDate ? "needs fixing" : "none", icon: AlertTriangle, tone: "amber", alert: f.noDate > 0 },
         ]}
       />
       <Table label="Take-home passes" width="min-w-[940px]" heads={HEADS} empty={total ? null : "There are no take-home passes in this view."}>

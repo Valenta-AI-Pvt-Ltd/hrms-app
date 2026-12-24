@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { Plus } from "lucide-react"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { ASSET_NAMES } from "@/lib/it-assets"
@@ -11,7 +12,7 @@ import { saveRelatedForm } from "@/server/actions/related-forms"
 import { Field, fieldCls, FormButtons, mainBtn, Panel, Saved } from "./panel"
 import { PersonPicker, type Picked } from "./person-picker"
 
-const openBtn = `${mainBtn} flex-1 whitespace-nowrap sm:flex-none`
+const openBtn = `${mainBtn} inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap sm:flex-none`
 const areaCls = `${fieldCls} h-auto py-2`
 const NOBODY = { ok: false, message: "Choose the employee from the list" }
 
@@ -47,7 +48,7 @@ export function AddAgreement({ orgSlug }: { orgSlug: string }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={openBtn}>Add agreement</button>
+      <button type="button" onClick={() => setOpen(true)} className={openBtn}><Plus className="h-4 w-4" aria-hidden /> Add agreement</button>
       {open && <AgreementForm orgSlug={orgSlug} onClose={() => setOpen(false)} />}
     </>
   )
@@ -141,7 +142,7 @@ export function LogTakeHome(props: TakeHomeProps) {
   if (!props.me && !props.isHr) return null
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={openBtn}>Log take-home</button>
+      <button type="button" onClick={() => setOpen(true)} className={openBtn}><Plus className="h-4 w-4" aria-hidden /> Log take-home</button>
       {open && <TakeHomeForm {...props} onClose={() => setOpen(false)} />}
     </>
   )

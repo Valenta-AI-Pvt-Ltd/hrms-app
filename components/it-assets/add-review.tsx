@@ -24,7 +24,7 @@ export function AddReview({ orgSlug, today }: { orgSlug: string; today: string }
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={`${mainBtn} flex-1 whitespace-nowrap sm:flex-none`}>Add review</button>
+      <button type="button" onClick={() => setOpen(true)} className={`${mainBtn} inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap sm:flex-none`}><Plus className="h-4 w-4" aria-hidden /> Add review</button>
       {open && <ReviewForm orgSlug={orgSlug} today={today} onClose={() => setOpen(false)} />}
     </>
   )

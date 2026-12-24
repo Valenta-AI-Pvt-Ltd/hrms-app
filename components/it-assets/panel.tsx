@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react"
 import { X } from "lucide-react"
 import { cn } from "@/lib/utils"
 
-/** The browser's own modal: keeps focus inside, closes with Escape. side: on the right, for the filters. */
+/** The browser's own modal: keeps focus inside, closes with Escape. side: on the right, one standard width for every side panel; wide only widens a centred one. */
 export function Panel({ title, side = false, wide = false, busy = false, onClose, children }: {
   title: string
   side?: boolean
@@ -35,11 +35,12 @@ export function Panel({ title, side = false, wide = false, busy = false, onClose
       }}
       onMouseDown={(e) => side && e.target === e.currentTarget && onClose()}
       className={cn(
-        "bg-white text-left text-ink shadow-xl backdrop:bg-ink/40",
-        side ? cn("m-0 ml-auto h-dvh max-h-none max-w-[92vw]", wide ? "w-[46rem]" : "w-[21rem]") : cn("m-auto max-h-[92dvh] w-[calc(100vw-1.5rem)] rounded-2xl", wide ? "max-w-5xl" : "max-w-lg")
+        "overflow-hidden bg-white text-left text-ink shadow-xl backdrop:bg-ink/40",
+        side ? "m-0 ml-auto h-dvh max-h-none w-[42rem] max-w-[92vw]" : cn("m-auto max-h-[92dvh] w-[calc(100vw-1.5rem)] rounded-2xl", wide ? "max-w-5xl" : "max-w-lg")
       )}
     >
-      <div className="p-5">
+      {/* It scrolls inside, so the scrollbar never cuts the rounded corners */}
+      <div className={cn("overflow-y-auto overscroll-contain p-5 [scrollbar-width:thin]", side ? "h-full" : "max-h-[92dvh]")}>
         <div className="mb-4 flex items-center justify-between gap-4">
           <h2 className="text-lg font-semibold text-ink">{title}</h2>
           <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-page text-ink hover:bg-line disabled:opacity-60">
@@ -52,7 +53,7 @@ export function Panel({ title, side = false, wide = false, busy = false, onClose
   )
 }
 
-export const fieldCls = "mt-1.5 h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm font-normal text-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand/20"
+export const fieldCls = "mt-1.5 h-10 w-full rounded-xl border border-gray-300 bg-white px-3 text-sm font-normal text-ink placeholder:text-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-page disabled:text-muted"
 export const mainBtn = "inline-flex h-10 items-center justify-center rounded-full bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60"
 export const plainBtn = "inline-flex h-10 items-center justify-center gap-2 rounded-full border border-gray-300 bg-white px-5 text-sm font-semibold text-ink hover:bg-page disabled:opacity-60"
 

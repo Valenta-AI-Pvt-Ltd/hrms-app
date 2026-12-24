@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { FileSignature, HousePlus, Laptop, ShieldCheck } from "lucide-react"
 import { Avatar } from "@/components/ui/avatar"
 import { ASSET_PAGES, ROWS, type AssetPage, type Search } from "@/lib/it-assets"
 import { cn } from "@/lib/utils"
@@ -6,28 +7,37 @@ import type { PersonLine } from "@/server/it-assets"
 
 /* The parts the three IT & Assets pages share. */
 
+const PAGE_ICON: Record<AssetPage, React.ComponentType<{ className?: string }>> = { agreements: FileSignature, takeHome: HousePlus, security: ShieldCheck }
+
 export function AssetHeader({ orgSlug, page }: { orgSlug: string; page: AssetPage }) {
   const { label, about } = ASSET_PAGES[page]
   return (
-    <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-      <div>
-        <p className="text-[13px] text-muted">IT · Assets &amp; security</p>
-        <h1 className="text-xl font-semibold leading-tight text-ink sm:text-2xl">{label}</h1>
-        <p className="mt-1 text-[13px] text-muted">{about}</p>
+    <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-ink text-white" aria-hidden><Laptop className="h-6 w-6" /></span>
+        <div className="min-w-0">
+          <p className="text-[13px] text-muted">IT · Assets &amp; security</p>
+          <h1 className="text-xl font-semibold leading-tight text-ink sm:text-2xl">{label}</h1>
+          <p className="mt-0.5 text-[13px] text-muted">{about}</p>
+        </div>
       </div>
-      <nav aria-label="IT and assets" className="max-w-full self-start overflow-x-auto rounded-full border border-line bg-white p-1 [scrollbar-width:none] lg:self-center">
+      <nav aria-label="IT and assets" className="relative max-w-full self-start overflow-x-auto rounded-2xl border border-line bg-white p-1 [scrollbar-width:none] xl:self-center">
         <ul className="flex">
-          {(Object.keys(ASSET_PAGES) as AssetPage[]).map((k) => (
-            <li key={k}>
-              <Link
-                href={`/${orgSlug}/it-assets${ASSET_PAGES[k].path}`}
-                aria-current={k === page ? "page" : undefined}
-                className={cn("block whitespace-nowrap rounded-full px-4 py-2.5 text-sm font-semibold", k === page ? "bg-ink text-white" : "text-muted hover:text-ink")}
-              >
-                {ASSET_PAGES[k].label}
-              </Link>
-            </li>
-          ))}
+          {(Object.keys(ASSET_PAGES) as AssetPage[]).map((k) => {
+            const Icon = PAGE_ICON[k]
+            return (
+              <li key={k}>
+                <Link
+                  href={`/${orgSlug}/it-assets${ASSET_PAGES[k].path}`}
+                  aria-current={k === page ? "page" : undefined}
+                  className={cn("flex items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-sm font-semibold transition", k === page ? "bg-ink text-white" : "text-muted hover:bg-page hover:text-ink")}
+                >
+                  <Icon className="h-4 w-4" aria-hidden />
+                  {ASSET_PAGES[k].label}
+                </Link>
+              </li>
+            )
+          })}
         </ul>
       </nav>
     </div>
