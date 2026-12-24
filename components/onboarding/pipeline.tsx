@@ -4,7 +4,7 @@ import { useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Download, Plus, Search } from "lucide-react"
-import { AddDrawer, type ManagerChoice, type TemplateChoice } from "@/components/onboarding/add-drawer"
+import { AddDrawer, type ManagerChoice } from "@/components/onboarding/add-drawer"
 import { Bar, Figures, Table, Tag } from "@/components/it-assets/parts"
 import { mainBtn, plainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
@@ -22,7 +22,7 @@ export type Row = {
 const DAY = 24 * 60 * 60 * 1000
 const soon = (iso: string | null) => !!iso && new Date(iso).getTime() - Date.now() < 14 * DAY && new Date(iso).getTime() - Date.now() > -DAY
 
-export function Pipeline({ orgSlug, rows, counts, managers, templates }: { orgSlug: string; rows: Row[]; counts: Record<OnboardingStage, number>; managers: ManagerChoice[]; templates: TemplateChoice[] }) {
+export function Pipeline({ orgSlug, rows, counts, managers }: { orgSlug: string; rows: Row[]; counts: Record<OnboardingStage, number>; managers: ManagerChoice[] }) {
   const router = useRouter()
   const { pending, message, run } = useRun()
   const [q, setQ] = useState("")
@@ -102,7 +102,7 @@ export function Pipeline({ orgSlug, rows, counts, managers, templates }: { orgSl
         ))}
       </Table>
 
-      {adding && <AddDrawer orgSlug={orgSlug} managers={managers} templates={templates} onClose={() => setAdding(false)} onSaved={() => router.refresh()} />}
+      {adding && <AddDrawer orgSlug={orgSlug} managers={managers} onClose={() => setAdding(false)} onSaved={() => router.refresh()} />}
     </div>
   )
 }

@@ -13,7 +13,7 @@ type Section = Custom["sections"][number]
 type Field = Section["fields"][number]
 
 /**
- * The candidate's view of the HR-built template sections. Text/choice answers autosave on blur;
+ * The candidate's view of the extra sections HR added for them. Text/choice answers autosave on blur;
  * files upload immediately. Required fields are enforced by the server at submit.
  */
 export function CustomSections({ data }: { data: Custom }) {
@@ -30,7 +30,7 @@ export function CustomSections({ data }: { data: Custom }) {
   )
 }
 
-/** The fields of one template section, laid out in a two-column grid. Each field autosaves on its own. */
+/** The fields of one extra section, laid out in a two-column grid. Each field autosaves on its own. */
 export function SectionFields({ sec }: { sec: Section }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">

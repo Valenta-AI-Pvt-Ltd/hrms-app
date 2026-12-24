@@ -26,7 +26,7 @@ export type ReviewData = {
   job: Record<string, string | null>
   docs: Doc[]; sections: { key: string; done: boolean }[]; seesPayslips: boolean
   canManage: boolean; convertedEmployeeId: string | null
-  custom: { templateName: string | null; sectionNames: string[]; canAddFields: boolean; sections: { name: string; fields: { key: string; label: string; type: string; options: string[]; value: string; file: { name: string } | null }[] }[] }
+  custom: { sectionNames: string[]; canAddFields: boolean; sections: { name: string; fields: { key: string; label: string; type: string; options: string[]; value: string; file: { name: string } | null }[] }[] }
   entered: Entered
   edit: EditValues
   before: { submitted: boolean; jobComplete: boolean; allVerified: boolean }; canConvert: boolean
@@ -358,7 +358,7 @@ function CustomReview({ orgSlug, id, custom, onChanged }: { orgSlug: string; id:
   return (
     <section className="rounded-2xl border border-line bg-white p-5">
       <div className="mb-1 flex items-start justify-between gap-4">
-        <h2 className="text-sm font-semibold text-ink">Additional details{custom.templateName ? <span className="ml-2 text-xs font-normal text-muted">{custom.templateName}</span> : null}</h2>
+        <h2 className="text-sm font-semibold text-ink">Additional details</h2>
         {canEdit && <button type="button" onClick={() => setAdding(true)} className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs font-semibold text-ink hover:bg-page"><Plus className="h-3.5 w-3.5" aria-hidden /> Add field</button>}
       </div>
       <p className="mb-4 text-xs text-muted">What the candidate filled in for the sections HR configured.{canEdit ? " Add or remove fields and sections for this candidate — it affects only them." : ""}</p>

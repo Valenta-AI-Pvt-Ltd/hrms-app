@@ -104,11 +104,10 @@ const countsOf = (j: FullJoiner) => ({ docs: new Set(j.documents.map((d) => d.sl
 
 type TemplateField = { key: string; label: string; type: string; required: boolean; options: string[]; help: string | null; section: string | null }
 
-/** The template this candidate fills: the one pinned on them, else the org default. Null if neither exists. */
+/** The extra fields this candidate fills: the form pinned on them (HR's per-candidate fields). Null if none. */
 async function templateFor(j: { templateId: string | null; orgId: string }): Promise<{ id: string; name: string; fields: TemplateField[] } | null> {
-  const where = j.templateId
-    ? { id: j.templateId, orgId: j.orgId, archived: false }
-    : { orgId: j.orgId, isDefault: true, archived: false }
+  if (!j.templateId) return null
+  const where = { id: j.templateId, orgId: j.orgId, archived: false }
   const t = await unscopedPrisma.formTemplate.findFirst({ where, include: { fields: { where: { archived: false }, orderBy: { order: "asc" } } } })
   if (!t) return null
   return { id: t.id, name: t.name, fields: t.fields.map((f) => ({ key: f.key, label: f.label, type: f.type as string, required: f.required, options: f.options, help: f.help, section: f.section })) }

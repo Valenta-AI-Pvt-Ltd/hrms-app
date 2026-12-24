@@ -136,7 +136,7 @@ export async function managerChoices(actor: Actor) {
 /* ---------------- Add a candidate ---------------- */
 
 export type AddInput = AddJoinerInput & {
-  serviceLine?: string | null; serviceRegion?: string | null; wfhCategory?: string | null; employeeType?: string | null; templateId?: string | null
+  serviceLine?: string | null; serviceRegion?: string | null; wfhCategory?: string | null; employeeType?: string | null
 }
 
 export async function addJoiner(actor: Actor, v: AddInput, sendLink: boolean): Promise<{ id: string; linkMessage: string | null }> {
@@ -146,13 +146,6 @@ export async function addJoiner(actor: Actor, v: AddInput, sendLink: boolean): P
   const manager = await unscopedPrisma.employee.findFirst({ where: { id: v.reportingManagerId ?? "", orgId: actor.orgId }, select: { firstName: true, lastName: true } })
   if (!manager) throw new UserError("Choose the reporting manager from the list")
 
-  // Pin the chosen template, but only if it is one of this org's live templates; otherwise fall back to default.
-  let templateId: string | null = null
-  if (v.templateId?.trim()) {
-    const tmpl = await unscopedPrisma.formTemplate.findFirst({ where: { id: v.templateId.trim(), orgId: actor.orgId, archived: false }, select: { id: true } })
-    templateId = tmpl?.id ?? null
-  }
-
   const joiner = await unscopedPrisma.joiner.create({
     data: {
       orgId: actor.orgId, firstName: v.firstName.trim(), lastName: v.lastName.trim(), personalEmail: v.personalEmail.trim().toLowerCase(),
@@ -161,7 +154,7 @@ export async function addJoiner(actor: Actor, v: AddInput, sendLink: boolean): P
       reportingManagerId: v.reportingManagerId, reportingManagerName: nameOf(manager),
       level: v.level?.trim() || null, employeeType: v.employeeType?.trim() || null,
       serviceLine: v.serviceLine?.trim() || null, serviceRegion: v.serviceRegion?.trim() || null, wfhCategory: v.wfhCategory?.trim() || null,
-      templateId, stage: "INVITE_NOT_SENT", createdById: actor.userId,
+      stage: "INVITE_NOT_SENT", createdById: actor.userId,
     },
   })
   // issueLink's message carries the link itself when email is off, so pass it back for HR to copy.
@@ -273,10 +266,10 @@ export async function reviewData(actor: Actor, id: string) {
   const required = requiredSlots(j)
   const allVerified = required.every((d) => bySlot.get(d.slot)?.status === "VERIFIED")
 
-  // Template-driven custom sections and the candidate's answers, for HR to see what was filled.
+  // Extra fields HR added for this candidate, and the candidate's answers. Only the candidate's own form counts.
   const tmpl = j.templateId
     ? await unscopedPrisma.formTemplate.findFirst({ where: { id: j.templateId, orgId: actor.orgId, archived: false }, include: { fields: { where: { archived: false }, orderBy: { order: "asc" } } } })
-    : await unscopedPrisma.formTemplate.findFirst({ where: { orgId: actor.orgId, isDefault: true, archived: false }, include: { fields: { where: { archived: false }, orderBy: { order: "asc" } } } })
+    : null
   const responses = tmpl ? await unscopedPrisma.joinerFieldResponse.findMany({ where: { joinerId: j.id } }) : []
   const rByKey = new Map(responses.map((r) => [r.fieldKey, r]))
   const customSections = tmpl ? groupBySection(tmpl.fields).map((sec) => ({
@@ -289,7 +282,6 @@ export async function reviewData(actor: Actor, id: string) {
   // HR admin / super admin can add a field for just this candidate (clone-on-edit), until they convert.
   const canAddFields = (actor.role === "SUPER_ADMIN" || actor.role === "HR_ADMIN") && j.stage !== "CONVERTED"
   const custom = {
-    templateName: tmpl?.name ?? null,
     sectionNames: customSections.map((s) => s.name),
     canAddFields,
     sections: customSections,

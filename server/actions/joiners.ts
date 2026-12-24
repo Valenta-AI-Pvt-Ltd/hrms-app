@@ -23,7 +23,6 @@ const addInput = z.object({
   serviceLine: str(120).optional().default(""),
   serviceRegion: str(120).optional().default(""),
   wfhCategory: str(60).optional().default(""),
-  templateId: z.string().trim().max(100).optional().default(""),
 })
 
 const editInput = addInput.extend({
@@ -34,7 +33,7 @@ export async function addJoinerAction(orgSlug: string, input: z.input<typeof add
   let newId: string | undefined
   const res = await run(orgSlug, "joiner", async (actor) => {
     const v = valid(addInput, input)
-    const r = await addJoiner(actor, { ...v, joiningDate: v.joiningDate || null, mobile: v.mobile || null, designation: v.designation || null, location: v.location || null, level: v.level || null, employeeType: v.employeeType || null, serviceLine: v.serviceLine || null, serviceRegion: v.serviceRegion || null, wfhCategory: v.wfhCategory || null, templateId: v.templateId || null }, !!sendLink)
+    const r = await addJoiner(actor, { ...v, joiningDate: v.joiningDate || null, mobile: v.mobile || null, designation: v.designation || null, location: v.location || null, level: v.level || null, employeeType: v.employeeType || null, serviceLine: v.serviceLine || null, serviceRegion: v.serviceRegion || null, wfhCategory: v.wfhCategory || null }, !!sendLink)
     newId = r.id
     return sendLink ? (r.linkMessage ?? "Candidate added and the link sent") : "Candidate added"
   })

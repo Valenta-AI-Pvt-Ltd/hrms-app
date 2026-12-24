@@ -24,7 +24,7 @@ type Dep = FormView["dependents"][number]
 type Doc = FormView["docs"][number]
 type Section = FormView["custom"]["sections"][number]
 
-// The wizard's steps: the fixed sections, then any HR-built template sections, then Review & submit.
+// The wizard's steps: the fixed sections, then any extra sections HR added for this candidate, then Review & submit.
 type StepItem =
   | { kind: "fixed"; key: string; label: string; fixedKey: StepKey }
   | { kind: "custom"; key: string; label: string; section: Section }

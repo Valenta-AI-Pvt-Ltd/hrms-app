@@ -3,8 +3,6 @@ import {
   normalizeField,
   slugify,
   validateField,
-  validateFields,
-  validateTemplateMeta,
   type FieldDraft,
 } from "./form-templates"
 
@@ -21,19 +19,6 @@ describe("slugify", () => {
   })
 })
 
-describe("validateTemplateMeta", () => {
-  it("needs a name", () => {
-    expect(validateTemplateMeta({ name: " ", country: "", description: "" }).ok).toBe(false)
-  })
-  it("accepts a blank country (any country) and a known country", () => {
-    expect(validateTemplateMeta({ name: "India joiners", country: "", description: "" }).ok).toBe(true)
-    expect(validateTemplateMeta({ name: "UK joiners", country: "United Kingdom", description: "" }).ok).toBe(true)
-  })
-  it("rejects an unknown country", () => {
-    expect(validateTemplateMeta({ name: "X", country: "Narnia", description: "" }).ok).toBe(false)
-  })
-})
-
 describe("validateField", () => {
   it("needs a label", () => {
     expect(validateField(field({ label: "" })).ok).toBe(false)
@@ -47,16 +32,6 @@ describe("validateField", () => {
   })
   it("does not require options for non-choice types", () => {
     expect(validateField(field({ type: "FILE", options: [] })).ok).toBe(true)
-  })
-})
-
-describe("validateFields", () => {
-  it("rejects two fields that resolve to the same key", () => {
-    const res = validateFields([field({ label: "Pan Card" }), field({ label: "PAN card" })])
-    expect(res.ok).toBe(false)
-  })
-  it("accepts distinct fields", () => {
-    expect(validateFields([field({ label: "PAN" }), field({ label: "Aadhaar" })]).ok).toBe(true)
   })
 })
 
