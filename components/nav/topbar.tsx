@@ -84,10 +84,11 @@ export function Topbar({ orgSlug, orgName, userName, userImage, role = "EMPLOYEE
   return (
     <header
       className={cn(
-        "print:hidden fixed top-0 right-0 left-0 h-14 border-b border-line bg-white flex items-center gap-2 sm:gap-4 px-3 sm:px-6 z-20",
-        "lg:left-60"
+        "print:hidden fixed top-0 right-0 left-0 h-14 border-b border-line bg-white/90 backdrop-blur z-20",
+        "lg:left-60 3xl:left-72"
       )}
     >
+      <div className="mx-auto flex h-full w-full max-w-[1920px] items-center gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
       <button
         type="button"
         onClick={onMenu}
@@ -135,6 +136,7 @@ export function Topbar({ orgSlug, orgName, userName, userImage, role = "EMPLOYEE
           )}
         </Link>
         <UserMenu orgSlug={orgSlug} userName={userName} userImage={userImage} role={role} />
+      </div>
       </div>
     </header>
   )
