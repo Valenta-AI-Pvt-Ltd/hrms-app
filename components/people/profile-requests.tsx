@@ -180,10 +180,11 @@ export function WaitingForHr({ orgSlug, labels, isSelf }: { orgSlug: string; lab
     })
 
   return (
-    <div role="note" className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-      <Hourglass className="h-5 w-5 flex-shrink-0" aria-hidden />
+    <div role="note" className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-sm text-amber-900">
+      <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-white text-amber-700 ring-1 ring-amber-200" aria-hidden><Hourglass className="h-5 w-5" /></span>
       <p className="min-w-0 flex-1">
-        <span className="font-semibold">{isSelf ? "Waiting for HR approval:" : "Asked to change:"}</span> {labels.join(", ")}
+        <span className="block font-semibold">{isSelf ? "Waiting for HR approval" : "Asked to change"}</span>
+        <span className="mt-1 flex flex-wrap gap-1.5">{labels.map((l) => <span key={l} className="whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-200">{l}</span>)}</span>
         {error && (
           <span role="alert" className="block text-red-700">
             {error}
@@ -195,14 +196,14 @@ export function WaitingForHr({ orgSlug, labels, isSelf }: { orgSlug: string; lab
           type="button"
           disabled={pending}
           onClick={takeBack}
-          className="h-9 rounded-lg border border-amber-300 bg-white px-3 font-semibold hover:bg-amber-100 disabled:opacity-60"
+          className="h-9 w-full rounded-full border border-amber-300 bg-white px-4 font-semibold hover:bg-amber-100 disabled:opacity-60 sm:w-auto"
         >
           {pending ? "Withdrawing…" : "Withdraw request"}
         </button>
       ) : (
         <Link
           href={`/${orgSlug}/people/approvals?type=Profile`}
-          className="inline-flex h-9 items-center rounded-lg border border-amber-300 bg-white px-3 font-semibold hover:bg-amber-100"
+          className="inline-flex h-9 items-center rounded-full border border-amber-300 bg-white px-4 font-semibold hover:bg-amber-100"
         >
           Review
         </Link>

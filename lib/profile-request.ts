@@ -65,7 +65,7 @@ export function buildChanges(current: Details, waiting: Changes | null, sent: Se
 export const changedKeys = (c: Changes) => [...Object.keys(c.fields), ...LIST_NAMES.filter((n) => c.lists[n])]
 
 export const labelsOf = (keys: string[]) =>
-  keys.map((k) => [...REQUEST_FIELDS, ...PAYMENT_FIELDS].find((f) => f.key === k)?.label ?? PROFILE_LISTS[k as ListName]?.title ?? k)
+  keys.map((k) => [...REQUEST_FIELDS, ...PROFILE_FIELDS, ...PAYMENT_FIELDS].find((f) => f.key === k)?.label ?? PROFILE_LISTS[k as ListName]?.title ?? k)
 
 /** The stored details with the waiting request on top: what the employee's form starts with. */
 export function withChanges(current: Details, c: Changes | null) {

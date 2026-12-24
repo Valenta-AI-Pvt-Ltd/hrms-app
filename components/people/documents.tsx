@@ -62,7 +62,7 @@ export function Documents(props: Props) {
                 {done === types.length ? "Complete" : `${types.length - done} missing`}
               </span>
             </div>
-            <ul className={cn("mt-4 grid items-start gap-3", types.length > 1 && "xl:grid-cols-2")}>
+            <ul className={cn("mt-4 grid gap-3", types.length > 1 && "md:grid-cols-2 2xl:grid-cols-3")}>
               {types.map((t) => (
                 <DocumentTypeRow key={t.key} card type={t} {...props} rows={props.rows.filter((r) => r.type === t.key)} />
               ))}
@@ -108,7 +108,7 @@ export function DocumentTypeRow({ type, formId, compact, card, orgSlug, employee
   const working = busy || refreshing
   const filled = rows.length > 0
   return (
-    <li className={cn(compact ? undefined : card ? "rounded-xl border p-3 transition-colors" : "py-3", card && (filled ? "border-line bg-white" : "border-dashed border-brand-light/70 bg-page/40 hover:border-brand-light"))}>
+    <li className={cn(compact ? undefined : card ? "flex flex-col justify-center rounded-xl border p-3 transition-colors" : "py-3", card && (filled ? "col-span-full border-line bg-white" : "border-dashed border-brand-light/70 bg-page/40 hover:border-brand-light"))}>
       <div className="flex items-center justify-between gap-3">
         {card && (
           <span className={cn("flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg", filled ? "bg-emerald-50 text-emerald-700" : "bg-white text-muted ring-1 ring-inset ring-line")} aria-hidden>
@@ -158,7 +158,7 @@ export function DocumentTypeRow({ type, formId, compact, card, orgSlug, employee
         </p>
       )}
       {rows.length > 0 && (
-        <ul className={cn("mt-2 space-y-1.5", card && "mt-3 border-t border-line pt-3")}>
+        <ul className={cn("mt-2 space-y-1.5", card && "mt-3 grid gap-2 space-y-0 border-t border-line pt-3 md:grid-cols-2 2xl:grid-cols-3")}>
           {rows.map((r) => (
             <FileRow key={r.id} row={r} orgSlug={orgSlug} canDelete={canDelete} />
           ))}
