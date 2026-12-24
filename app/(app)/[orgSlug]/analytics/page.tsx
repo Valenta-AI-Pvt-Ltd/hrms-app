@@ -1,20 +1,11 @@
-import Link from "next/link"
+import { BarChart2 } from "lucide-react"
+import { ComingSoon } from "@/components/ui/coming-soon"
 import { requirePageRole } from "@/lib/access"
+
+export const metadata = { title: "Analytics" }
 
 export default async function Page({ params }: { params: Promise<{ orgSlug: string }> }) {
   const { orgSlug } = await params
   await requirePageRole(orgSlug, ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"])
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <Link href={"/" + orgSlug} className="text-sm text-gray-500 hover:text-ink">← Dashboard</Link>
-        <span className="text-gray-300">/</span>
-        <span className="text-sm font-medium capitalize">analytics</span>
-      </div>
-      <div className="bg-white rounded-xl border p-12 text-center">
-        <h1 className="text-2xl font-bold capitalize mb-2">analytics</h1>
-        <p className="text-gray-500">This module is being built. Check back soon.</p>
-      </div>
-    </div>
-  )
+  return <ComingSoon orgSlug={orgSlug} title="Analytics" group="Intelligence" icon={BarChart2} about="Reports and insights about your workforce will live here." />
 }
