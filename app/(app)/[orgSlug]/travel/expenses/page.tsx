@@ -1,4 +1,5 @@
-import { Figures } from "@/components/it-assets/parts"
+import { BadgeCheck, Hourglass, Receipt, Wallet } from "lucide-react"
+import { TravelFigures } from "@/components/travel/figures"
 import { ExpenseList } from "@/components/travel/expense-list"
 import { TravelBar } from "@/components/travel/travel-bar"
 import { TravelHeader } from "@/components/travel/travel-header"
@@ -24,12 +25,12 @@ export default async function TravelExpensesPage({ params, searchParams }: { par
     <div className="space-y-4">
       <TravelHeader orgSlug={orgSlug} page="expenses" counts={{ requests, expenses: r.total }} showPermissions={hr} />
       <TravelBar orgSlug={orgSlug} tab="expenses" filters={filters} mayExport={canExport(actor.role)} canAdd={r.canAdd} isHr={hr} choices={r.choices} selfId={actor.employeeId} links={links} currency={r.currency} />
-      <Figures
+      <TravelFigures
         items={[
-          { label: "Claimed", value: r.figures.total, note: "in this view" },
-          { label: "Waiting approval", value: r.figures.pending, note: "with the manager", alert: r.figures.pending > 0 },
-          { label: "Waiting payment", value: r.figures.approved, note: "with Finance" },
-          { label: "Paid", value: r.figures.paid, note: "reimbursed" },
+          { label: "Claimed", value: r.figures.total, note: "in this view", icon: Receipt, tone: "brand" },
+          { label: "Waiting approval", value: r.figures.pending, note: "with the manager", icon: Hourglass, tone: "amber", alert: r.figures.pending > 0 },
+          { label: "Waiting payment", value: r.figures.approved, note: "with Finance", icon: Wallet, tone: "violet" },
+          { label: "Paid", value: r.figures.paid, note: "reimbursed", icon: BadgeCheck, tone: "green" },
         ]}
       />
       <ExpenseList orgSlug={orgSlug} rows={r.rows} total={r.total} page={r.page} pages={r.pages} size={filters.size} choices={r.choices} isHr={hr} selfId={actor.employeeId} links={links} currency={r.currency} />

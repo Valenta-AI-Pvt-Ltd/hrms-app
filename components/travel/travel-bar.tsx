@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { useSearchParams } from "next/navigation"
-import { Download, ListFilter } from "lucide-react"
+import { Download, ListFilter, Plus, Search } from "lucide-react"
 import { mainBtn } from "@/components/it-assets/panel"
 import { Chips, Days, FilterForm, wrongDates } from "@/components/hr-desk/filter-fields"
 import { useAddress } from "@/components/hr-desk/use-address"
@@ -12,7 +12,7 @@ import { RequestForm } from "./request-form"
 import { ExpenseForm } from "./expense-form"
 import { statusOptions } from "./status-tag"
 
-const barBtn = "inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-ink hover:bg-page sm:flex-none"
+const barBtn = "inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-full border border-line bg-white px-4 text-sm font-semibold text-ink hover:bg-page sm:flex-none"
 
 type Links = { id: string; employeeId: string; label: string }[]
 
@@ -49,16 +49,19 @@ export function TravelBar({ orgSlug, tab, filters, mayExport, canAdd, isHr, choi
   exported.set("tab", tab)
 
   return (
-    <div className="flex flex-wrap items-center gap-2.5" aria-busy={pending}>
-      <input
-        type="search"
-        aria-label={tab === "requests" ? "Search by person, city or purpose" : "Search by person, place or purpose"}
-        placeholder={tab === "requests" ? "Search person, city or purpose" : "Search person, place or purpose"}
-        maxLength={100}
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-ink placeholder:text-gray-400 sm:w-72"
-      />
+    <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-line bg-white p-2.5 sm:p-3" aria-busy={pending}>
+      <label className="relative w-full sm:w-80">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
+        <input
+          type="search"
+          aria-label={tab === "requests" ? "Search by person, city or purpose" : "Search by person, place or purpose"}
+          placeholder={tab === "requests" ? "Search person, city or purpose" : "Search person, place or purpose"}
+          maxLength={100}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          className="h-10 w-full rounded-xl border border-line bg-page/60 pl-9 pr-3 text-sm text-ink placeholder:text-gray-400 focus:border-brand focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20"
+        />
+      </label>
       <div className="flex w-full flex-wrap items-center gap-2.5 sm:ml-auto sm:w-auto">
         <button type="button" onClick={() => setOpen(true)} className={barBtn}>
           <ListFilter className="h-4 w-4" aria-hidden />
@@ -72,8 +75,9 @@ export function TravelBar({ orgSlug, tab, filters, mayExport, canAdd, isHr, choi
           </a>
         )}
         {canAdd && (
-          <button type="button" onClick={() => setAdding(true)} className={`${mainBtn} flex-1 whitespace-nowrap sm:flex-none`}>
-            {tab === "requests" ? "+ New travel request" : "+ New travel expense"}
+          <button type="button" onClick={() => setAdding(true)} className={`${mainBtn} flex-1 gap-1.5 whitespace-nowrap sm:flex-none`}>
+            <Plus className="h-4 w-4" aria-hidden />
+            {tab === "requests" ? "New travel request" : "New travel expense"}
           </button>
         )}
       </div>

@@ -1,4 +1,5 @@
-import { Figures } from "@/components/it-assets/parts"
+import { CheckCircle2, Hourglass, Plane, XCircle } from "lucide-react"
+import { TravelFigures } from "@/components/travel/figures"
 import { RequestList } from "@/components/travel/request-list"
 import { TravelBar } from "@/components/travel/travel-bar"
 import { TravelHeader } from "@/components/travel/travel-header"
@@ -23,12 +24,12 @@ export default async function TravelRequestsPage({ params, searchParams }: { par
     <div className="space-y-4">
       <TravelHeader orgSlug={orgSlug} page="requests" counts={{ requests: r.total, expenses }} showPermissions={hr} />
       <TravelBar orgSlug={orgSlug} tab="requests" filters={filters} mayExport={canExport(actor.role)} canAdd={r.canAdd} isHr={hr} choices={r.choices} selfId={actor.employeeId} />
-      <Figures
+      <TravelFigures
         items={[
-          { label: "Waiting for approval", value: r.figures.pending, note: "in this view", alert: r.figures.pending > 0 },
-          { label: "Approved", value: r.figures.approved, note: "ready to travel" },
-          { label: "Rejected", value: r.figures.rejected, note: "not going ahead" },
-          { label: "All requests", value: r.figures.total, note: "in this view" },
+          { label: "Waiting for approval", value: r.figures.pending, note: r.figures.pending > 0 ? "needs a decision" : "nothing waiting", icon: Hourglass, tone: "amber", alert: r.figures.pending > 0 },
+          { label: "Approved", value: r.figures.approved, note: "ready to travel", icon: CheckCircle2, tone: "green" },
+          { label: "Rejected", value: r.figures.rejected, note: "not going ahead", icon: XCircle, tone: "red" },
+          { label: "All requests", value: r.figures.total, note: "in this view", icon: Plane, tone: "brand" },
         ]}
       />
       <RequestList orgSlug={orgSlug} rows={r.rows} total={r.total} page={r.page} pages={r.pages} size={filters.size} choices={r.choices} isHr={hr} selfId={actor.employeeId} />
