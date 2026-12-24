@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
+import { CalendarHeart } from "lucide-react"
 import { CountBadge } from "@/components/leave/count-badge"
 import { cn } from "@/lib/utils"
 
@@ -19,11 +20,16 @@ export function LeaveHeader({ orgSlug, name, team, waiting, wfh }: { orgSlug: st
   const active = items.find((i) => i.href !== base && pathname.startsWith(i.href)) ?? items[0]
   return (
     <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-      <div className="min-w-0">
-        <p className="truncate text-sm text-muted">Leave tracker · {name}</p>
-        <h1 className="mt-0.5 text-2xl font-semibold leading-tight text-ink sm:text-[28px]">{active.title}</h1>
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-ink text-white" aria-hidden>
+          <CalendarHeart className="h-6 w-6" />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-sm text-muted">Leave tracker · {name}</p>
+          <h1 className="mt-0.5 text-xl font-semibold leading-tight text-ink sm:text-2xl">{active.title}</h1>
+        </div>
       </div>
-      <nav aria-label="Leave tracker" className="max-w-full self-start overflow-x-auto rounded-full border border-line bg-white p-1 [scrollbar-width:none] md:self-auto">
+      <nav aria-label="Leave tracker" className="relative max-w-full self-start overflow-x-auto rounded-full border border-line bg-white p-1 [scrollbar-width:none] md:self-auto">
         <ul className="flex min-w-max gap-1">
           {items.map((i) => {
             const on = i === active

@@ -1,13 +1,25 @@
 "use client"
 
 import { useState } from "react"
-import { Field, inputClass, primaryButton } from "@/components/leave/form"
-import { StatusChip } from "@/components/leave/status-chip"
+import { Award, CalendarClock, CalendarDays, Check, CheckCircle2, Clock, Gift, Hourglass, Info, Send, Sparkles, X, XCircle, type LucideIcon } from "lucide-react"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { COMP_OFF_ASK_DAYS, COMP_OFF_VALID_DAYS } from "@/lib/leave-credits"
+import { cn } from "@/lib/utils"
 import { requestCompOff, withdrawCompOff } from "@/server/actions/leave-extra"
 import type { CreditRow } from "@/server/leave-credits"
+
+const input = "h-11 w-full rounded-xl border border-line bg-white px-3.5 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
+
+const STATUS: Record<string, { label: string; cls: string; icon: LucideIcon }> = {
+  PENDING: { label: "Awaiting approval", cls: "bg-amber-50 text-amber-800 ring-amber-200", icon: Clock },
+  APPROVED: { label: "Approved", cls: "bg-emerald-50 text-emerald-800 ring-emerald-200", icon: CheckCircle2 },
+  AUTO_APPROVED: { label: "Approved", cls: "bg-emerald-50 text-emerald-800 ring-emerald-200", icon: CheckCircle2 },
+  REJECTED: { label: "Rejected", cls: "bg-red-50 text-red-700 ring-red-200", icon: XCircle },
+  CANCELLED: { label: "Cancelled", cls: "bg-page text-muted ring-line", icon: XCircle },
+}
+
+const dayWord = (n: number) => `${n} ${n === 1 ? "day" : "days"}`
 
 /** My comp off: ask for it, and see it next to the days that were granted to me. */
 export function ExtraDays({ rows, today, orgSlug }: { rows: CreditRow[]; today: string; orgSlug: string }) {
@@ -16,75 +28,179 @@ export function ExtraDays({ rows, today, orgSlug }: { rows: CreditRow[]; today: 
   const { pending, message, run } = useRun()
   const earliest = new Date(Date.parse(today) - COMP_OFF_ASK_DAYS * 86_400_000).toISOString().slice(0, 10)
 
-  return (
-    <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
-      <form
-        className="space-y-4 rounded-xl border border-line bg-white p-5"
-        onSubmit={(e) => {
-          e.preventDefault()
-          run(() => requestCompOff(orgSlug, { ...form, days: form.days === "1" ? 1 : 0.5 }), () => setForm(blank))
-        }}
-      >
-        <div>
-          <h2 className="font-semibold text-ink">Ask for comp off</h2>
-          <p className="mt-0.5 text-sm text-muted">For a weekend day or a holiday that you worked. You can ask up to {COMP_OFF_ASK_DAYS} days later.</p>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Field id="co-day" label="Worked on">
-            <input id="co-day" type="date" required min={earliest} max={today} value={form.workedOn} onChange={(e) => setForm((f) => ({ ...f, workedOn: e.target.value }))} className={inputClass} />
-          </Field>
-          <Field id="co-days" label="How long">
-            <select id="co-days" value={form.days} onChange={(e) => setForm((f) => ({ ...f, days: e.target.value }))} className={inputClass}>
-              <option value="1">Full day</option>
-              <option value="0.5">Half day</option>
-            </select>
-          </Field>
-        </div>
-        <Field id="co-reason" label="What did you work on?">
-          <textarea id="co-reason" required minLength={3} maxLength={500} rows={3} value={form.reason} onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))} className={`${inputClass} h-auto py-2.5`} />
-        </Field>
-        <p className="text-xs text-muted">Use it within {COMP_OFF_VALID_DAYS} days of the day you worked.</p>
-        <button type="submit" disabled={pending} className={primaryButton}>
-          {pending ? "Sending…" : "Send for approval"}
-        </button>
-      </form>
+  const approved = rows.filter((r) => (r.status === "APPROVED" || r.status === "AUTO_APPROVED") && !r.expired)
+  const stats = [
+    { label: "You can use", value: approved.reduce((n, r) => n + r.left, 0), unit: approved.reduce((n, r) => n + r.left, 0) === 1 ? "day" : "days", icon: Sparkles, tile: "bg-ink text-white" },
+    { label: "Waiting", value: rows.filter((r) => r.status === "PENDING").length, unit: rows.filter((r) => r.status === "PENDING").length === 1 ? "request" : "requests", icon: Hourglass, tile: "bg-amber-50 text-amber-700" },
+    { label: "Used", value: rows.reduce((n, r) => n + r.taken, 0), unit: "days", icon: CheckCircle2, tile: "bg-brand-tint text-brand" },
+  ]
 
-      <section aria-labelledby="extra-heading" className="rounded-xl border border-line bg-white xl:col-span-2">
-        <h2 id="extra-heading" className="px-5 py-4 font-semibold text-ink">Your comp off and extra days</h2>
-        {message && (
-          <div className="px-5 pb-3">
-            <RunMessage message={message} />
+  return (
+    <div className="space-y-5">
+      <section aria-label="Comp off summary" className="grid grid-cols-3 gap-3">
+        {stats.map((s) => (
+          <div key={s.label} className="flex flex-col gap-3 rounded-2xl border border-brand-light/40 bg-white p-3.5 sm:flex-row sm:items-center sm:p-4">
+            <span className={cn("flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl", s.tile)} aria-hidden>
+              <s.icon className="h-[18px] w-[18px]" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold text-muted sm:text-sm">{s.label}</p>
+              <p className="flex items-baseline gap-1">
+                <span className="text-2xl font-semibold leading-tight tabular-nums text-ink">{s.value}</span>
+                <span className="text-xs text-muted">{s.unit}</span>
+              </p>
+            </div>
           </div>
-        )}
-        {rows.length === 0 ? (
-          <p className="border-t border-line px-5 py-10 text-center text-sm text-muted">Nothing yet. Approved comp off and days your manager grants you show here.</p>
-        ) : (
-          <ul className="divide-y divide-line border-t border-line">
-            {rows.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3.5">
-                <div className="min-w-0 flex-1 basis-60">
-                  <p className="font-semibold text-ink">
-                    {r.days} {r.days === 1 ? "day" : "days"} of {r.type}
-                    {r.kind === "COMP_OFF" && <span className="font-normal text-muted"> for {r.workedOn}</span>}
-                  </p>
-                  <p className="text-xs text-muted">
-                    {r.status === "APPROVED" ? `${r.expired ? "Expired on" : "Use by"} ${r.validUntil} · ${r.taken} taken, ${r.left} left` : r.reason}
-                    {r.answer && ` · Reason: ${r.answer}`}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <StatusChip status={r.status} label={r.kind === "GRANT" ? "Granted" : undefined} />
-                  {r.status === "PENDING" && (
-                    <button type="button" disabled={pending} onClick={() => run(() => withdrawCompOff(orgSlug, r.id))} className="h-8 rounded-lg border border-gray-300 px-3 text-[13px] font-semibold text-ink hover:bg-page disabled:opacity-60">
-                      Cancel request
-                    </button>
-                  )}
-                </div>
+        ))}
+      </section>
+
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+        <form
+          className="overflow-hidden rounded-2xl border border-brand-light/40 bg-white"
+          onSubmit={(e) => {
+            e.preventDefault()
+            run(() => requestCompOff(orgSlug, { ...form, days: form.days === "1" ? 1 : 0.5 }), () => setForm(blank))
+          }}
+        >
+          <div className="flex items-start gap-3 border-b border-line px-5 py-4">
+            <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-brand-tint text-brand" aria-hidden><Gift className="h-5 w-5" /></span>
+            <div>
+              <h2 className="text-[15px] font-semibold text-ink">Ask for comp off</h2>
+              <p className="mt-0.5 text-xs text-muted">Worked on a weekend or a holiday? Get a day back.</p>
+            </div>
+          </div>
+
+          {/* How it works */}
+          <ol className="grid grid-cols-3 gap-1 bg-page/60 px-5 py-3 text-center text-[11px] font-semibold text-ink">
+            {[
+              { icon: CalendarDays, label: `Ask within ${COMP_OFF_ASK_DAYS} days` },
+              { icon: Check, label: "Manager approves" },
+              { icon: CalendarClock, label: `Use within ${COMP_OFF_VALID_DAYS} days` },
+            ].map((s, i) => (
+              <li key={s.label} className="relative flex flex-col items-center gap-1">
+                {i > 0 && <span className="absolute right-1/2 top-3.5 h-px w-full bg-brand-light/70" aria-hidden />}
+                <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-white text-brand ring-1 ring-brand-light/60" aria-hidden><s.icon className="h-3.5 w-3.5" /></span>
+                <span className="leading-tight">{s.label}</span>
               </li>
             ))}
-          </ul>
-        )}
-      </section>
+          </ol>
+
+          <div className="space-y-4 p-5">
+            <div>
+              <label htmlFor="co-day" className="mb-1.5 block text-sm font-semibold text-ink">Day you worked</label>
+              <input id="co-day" type="date" required min={earliest} max={today} value={form.workedOn} onChange={(e) => setForm((f) => ({ ...f, workedOn: e.target.value }))} className={input} />
+            </div>
+            <div>
+              <span id="co-days-label" className="mb-1.5 block text-sm font-semibold text-ink">How long</span>
+              <div role="radiogroup" aria-labelledby="co-days-label" className="grid grid-cols-2 gap-1 rounded-xl bg-page p-1">
+                {[{ v: "1", l: "Full day" }, { v: "0.5", l: "Half day" }].map((o) => {
+                  const on = form.days === o.v
+                  return (
+                    <button key={o.v} type="button" role="radio" aria-checked={on} onClick={() => setForm((f) => ({ ...f, days: o.v }))}
+                      className={cn("h-9 rounded-lg text-sm font-semibold transition", on ? "bg-white text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink")}>
+                      {o.l}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+            <div>
+              <label htmlFor="co-reason" className="mb-1.5 block text-sm font-semibold text-ink">What did you work on?</label>
+              <div className="relative">
+                <textarea
+                  id="co-reason" required minLength={3} maxLength={500} rows={3} value={form.reason} onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))}
+                  placeholder="For example: the release on Saturday"
+                  className="w-full resize-none rounded-xl border border-line bg-white px-3.5 py-3 pb-7 text-sm text-ink placeholder:text-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
+                />
+                <span className="pointer-events-none absolute bottom-2.5 right-3 text-[11px] tabular-nums text-muted" aria-hidden>{form.reason.length}/500</span>
+              </div>
+            </div>
+            <button type="submit" disabled={pending} className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand text-sm font-semibold text-white shadow-sm shadow-brand/30 transition hover:bg-brand-dark disabled:opacity-60">
+              <Send className="h-4 w-4" aria-hidden /> {pending ? "Sending…" : "Send for approval"}
+            </button>
+          </div>
+        </form>
+
+        <section aria-labelledby="extra-heading" className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 id="extra-heading" className="text-[15px] font-semibold text-ink">Your comp off and extra days</h2>
+            {rows.length > 0 && <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold tabular-nums text-muted ring-1 ring-line">{rows.length}</span>}
+          </div>
+          {message && <RunMessage message={message} />}
+          {rows.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-brand-light/60 bg-white px-6 py-12 text-center">
+              <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-tint text-brand" aria-hidden><Gift className="h-5 w-5" /></span>
+              <p className="mt-3 font-semibold text-ink">Nothing yet</p>
+              <p className="mt-1 text-sm text-muted">Approved comp off and days your manager grants you show here.</p>
+            </div>
+          ) : (
+            <ul className="grid grid-cols-1 gap-3 3xl:grid-cols-2">
+              {rows.map((r) => <CreditCard key={r.id} r={r} busy={pending} onCancel={() => run(() => withdrawCompOff(orgSlug, r.id))} />)}
+            </ul>
+          )}
+        </section>
+      </div>
     </div>
+  )
+}
+
+function CreditCard({ r, busy, onCancel }: { r: CreditRow; busy: boolean; onCancel: () => void }) {
+  const st = STATUS[r.status] ?? STATUS.PENDING
+  const grant = r.kind === "GRANT"
+  const live = (r.status === "APPROVED" || r.status === "AUTO_APPROVED") && !r.expired
+  const closed = r.status === "REJECTED" || r.status === "CANCELLED" || r.expired
+  const usedPct = r.days > 0 ? Math.min(100, (r.taken / r.days) * 100) : 0
+  return (
+    <li className={cn("relative flex flex-col overflow-hidden rounded-2xl border border-brand-light/40 bg-white p-4 pl-5 transition hover:border-brand-light hover:shadow-md hover:shadow-ink/5", closed && "bg-page/40")}>
+      <span className={cn("absolute inset-y-0 left-0 w-1.5", closed ? "bg-gray-300" : grant ? "bg-[#7a5ab8]" : "bg-brand")} aria-hidden />
+      <div className="flex items-start gap-3">
+        <span className={cn("flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl", grant ? "bg-[#efeaf8] text-[#5b3f94]" : "bg-brand-tint text-brand")} aria-hidden>
+          {grant ? <Award className="h-5 w-5" /> : <Gift className="h-5 w-5" />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[15px] font-semibold text-ink">{dayWord(r.days)} of {r.type}</p>
+          <p className="mt-0.5 flex items-center gap-1 truncate whitespace-nowrap text-xs text-muted">
+            {r.kind === "COMP_OFF" ? <><CalendarDays className="h-3.5 w-3.5" aria-hidden /> Worked on {r.workedOn}</> : <>Granted{r.by ? ` by ${r.by}` : ""}</>}
+          </p>
+        </div>
+        <span className={cn("inline-flex flex-shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset", r.expired ? STATUS.CANCELLED.cls : st.cls)}>
+          <st.icon className="h-3.5 w-3.5" aria-hidden />
+          {r.expired ? "Expired" : grant && live ? "Granted" : st.label}
+        </span>
+      </div>
+
+      {r.reason && <p className="mt-3 rounded-xl bg-page/70 px-3 py-2 text-sm text-ink/80">{r.reason}</p>}
+
+      {(r.status === "APPROVED" || r.status === "AUTO_APPROVED") && (
+        <div className="mt-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-ink"><span className="tabular-nums">{r.left}</span> left · <span className="tabular-nums">{r.taken}</span> taken</span>
+            <span className={cn("inline-flex items-center gap-1", r.expired ? "text-red-700" : "text-muted")}>
+              <CalendarClock className="h-3.5 w-3.5" aria-hidden />
+              {r.expired ? "Expired on" : "Use by"} {r.validUntil}
+            </span>
+          </div>
+          <span className="mt-1.5 block h-2 overflow-hidden rounded-full bg-page" aria-hidden>
+            <span className={cn("block h-full rounded-full", r.expired ? "bg-gray-300" : "bg-ink/80")} style={{ width: `${usedPct}%` }} />
+          </span>
+        </div>
+      )}
+
+      {r.answer && (
+        <p className="mt-3 flex items-start gap-2 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-800">
+          <Info className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" aria-hidden /> {r.answer}
+        </p>
+      )}
+
+      {r.status === "PENDING" && (
+        <div className="mt-4 flex items-center justify-between gap-2 border-t border-line pt-3">
+          <span className="text-xs text-muted">Waiting for your manager</span>
+          <button type="button" disabled={busy} onClick={onCancel}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-red-50 px-3 text-[13px] font-semibold text-red-700 ring-1 ring-inset ring-red-100 transition-colors hover:bg-red-100 disabled:opacity-60">
+            <X className="h-3.5 w-3.5" aria-hidden /> Cancel request
+          </button>
+        </div>
+      )}
+    </li>
   )
 }

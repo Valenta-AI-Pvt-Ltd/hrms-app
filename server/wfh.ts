@@ -2,7 +2,7 @@ import "server-only"
 import type { Prisma } from "@prisma/client"
 import type { Actor } from "@/lib/access"
 import { isHrApprover } from "@/lib/approval-routing"
-import { DAY_MS, orgToday } from "@/lib/dates"
+import { DAY_MS, isoDay, orgToday } from "@/lib/dates"
 import { UserError } from "@/lib/employee-edit"
 import { employeeContext, workingDays } from "@/lib/holidays"
 import { getDisplay } from "@/lib/preferences"
@@ -66,7 +66,7 @@ export async function wfhTeamRows(actor: Actor, state: "waiting" | "approved" | 
   })
 }
 
-export type MyWfhRow = { id: string; when: string; days: string; reason: string; status: string; answer: string | null; canCancel: boolean; running: boolean }
+export type MyWfhRow = { id: string; when: string; from: string; to: string; dayCount: number; days: string; reason: string; status: string; answer: string | null; canCancel: boolean; running: boolean }
 
 export async function myWfh(actor: Actor): Promise<MyWfhRow[]> {
   if (!actor.employeeId) return []
@@ -78,6 +78,9 @@ export async function myWfh(actor: Actor): Promise<MyWfhRow[]> {
   return rows.map((r) => ({
     id: r.id,
     when: show.range(r.fromDate, r.toDate),
+    from: isoDay(r.fromDate),
+    to: isoDay(r.toDate),
+    dayCount: Number(r.days),
     days: daysText(r.days),
     reason: r.reason,
     status: r.status,
