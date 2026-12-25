@@ -32,25 +32,30 @@ export function ClearanceSteps({ orgSlug, isHr, signers }: { orgSlug: string; is
           const people = key ? signers[key] : []
           const { icon: Icon, tile, ring } = STEP_LOOK[s.key]
           return (
-            <li key={s.key} className="relative flex gap-4 lg:flex-col lg:items-center">
+            <li key={s.key} className="relative flex gap-4 lg:flex-col lg:items-center lg:h-full">
               <span className={cn("relative z-10 flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl ring-4 ring-white", tile)} aria-hidden>
                 <Icon className="h-5 w-5" />
                 <span className={cn("absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-white text-[10px] font-bold text-ink ring-1", ring)}>{n + 1}</span>
               </span>
-              <div className="flex min-w-0 flex-1 flex-col rounded-2xl border border-line bg-page/40 p-4 lg:mt-4 lg:w-full">
+              <div className="flex min-w-0 flex-1 flex-col rounded-2xl border border-line bg-white p-4 lg:mt-4 lg:w-full">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">Step {n + 1}</p>
-                <h3 className="mt-1 text-sm font-semibold text-ink">{s.title}</h3>
-                <p className="mt-0.5 text-[13px] text-muted">{s.about}</p>
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-ink ring-1 ring-line"><UserRound className="h-3.5 w-3.5 text-muted" aria-hidden />{s.signer}</span>
-                  {people.map((p) => <span key={p.id} className="inline-flex items-center rounded-full bg-brand-tint px-2.5 py-1 text-xs font-medium text-brand-dark">{p.name}</span>)}
+                <h3 className="mt-1 text-[15px] font-semibold leading-snug text-ink">{s.title}</h3>
+                <p className="mt-1 text-[13px] leading-relaxed text-muted lg:min-h-[3.75rem]">{s.about}</p>
+                <div className="mt-auto border-t border-line pt-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">Signed off by</p>
+                  {isHr && key && (
+                    <button type="button" onClick={() => setChoosing(key)} className="-my-1 -mr-2 inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold text-brand hover:bg-brand-tint">
+                      <UserPen className="h-3.5 w-3.5" aria-hidden />{people.length ? "Change" : "Choose"}
+                      <span className="sr-only"> who signs for {s.signer}</span>
+                    </button>
+                  )}
+                    </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-ink ring-1 ring-line"><UserRound className="h-3.5 w-3.5 text-muted" aria-hidden />{s.signer}</span>
+                    {people.map((p) => <span key={p.id} className="inline-flex items-center whitespace-nowrap rounded-full bg-brand-tint px-2.5 py-1 text-xs font-medium text-brand-dark">{p.name}</span>)}
+                  </div>
                 </div>
-                {isHr && key && (
-                  <button type="button" onClick={() => setChoosing(key)} className="mt-3 inline-flex items-center gap-1.5 self-start text-[13px] font-semibold text-brand hover:underline">
-                    <UserPen className="h-3.5 w-3.5" aria-hidden />{people.length ? "Change" : "Choose"}
-                    <span className="sr-only"> who signs for {s.signer}</span>
-                  </button>
-                )}
               </div>
             </li>
           )

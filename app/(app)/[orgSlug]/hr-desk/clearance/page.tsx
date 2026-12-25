@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation"
 import { ClearanceControls } from "@/components/hr-desk/clearance-controls"
 import { ClearanceList } from "@/components/hr-desk/clearance-list"
 import { ClearanceSteps } from "@/components/hr-desk/clearance-steps"
@@ -19,6 +20,8 @@ export const metadata = { title: "Clearance" }
 export default async function ClearancePage({ params, searchParams }: { params: Promise<{ orgSlug: string }>; searchParams: Promise<Search> }) {
   const { orgSlug } = await params
   const sp = await searchParams
+  // Old links and notices opened a pop-up; the clearance is a page now
+  if (typeof sp.open === "string") redirect(`/${orgSlug}/hr-desk/clearance/${sp.open}`)
   const actor = await requirePageRole(orgSlug, ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"])
   const hr = isHr(actor)
   const signers = await loadSigners(actor.orgId)
