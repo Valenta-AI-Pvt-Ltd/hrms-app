@@ -273,7 +273,7 @@ export function EditEmployeeForm({
       </Section>
 
       {/* Stays in view, because the form is long */}
-      <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-line bg-page py-3">
+      <div className="flex flex-wrap items-center gap-2 border-t border-line bg-page py-3">
         {message && (
           <p role="alert" className="w-full text-sm text-red-600">
             {message}
@@ -388,7 +388,7 @@ export function MyDetailsForm({
       </Section>
 
       {/* Stays in view, because the form is long */}
-      <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-line bg-page py-3">
+      <div className="flex flex-wrap items-center gap-2 border-t border-line bg-page py-3">
         {message && (
           <p role="alert" className="w-full text-sm text-red-600">
             {message}

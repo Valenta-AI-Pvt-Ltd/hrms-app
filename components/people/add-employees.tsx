@@ -409,14 +409,14 @@ export function AddEmployees({
         <button
           type="button"
           onClick={() => setOpen("import")}
-          className="h-10 px-4 inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white text-sm font-semibold text-ink hover:bg-page"
+          className="h-10 px-4 inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full border border-line bg-white text-sm font-semibold text-ink hover:border-brand hover:text-brand"
         >
           <Upload className="h-4 w-4" aria-hidden /> Import
         </button>
         <button
           type="button"
           onClick={() => setOpen("add")}
-          className="h-10 px-4 inline-flex items-center justify-center gap-2 rounded-lg bg-brand text-sm font-semibold text-white hover:bg-brand-dark"
+          className="h-10 px-4 inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full bg-brand text-sm font-semibold text-white hover:bg-brand-dark"
         >
           <UserPlus className="h-4 w-4" aria-hidden /> Add employee
         </button>

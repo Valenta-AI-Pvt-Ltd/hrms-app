@@ -2,14 +2,15 @@
 
 import { useState, useTransition } from "react"
 import Link from "next/link"
-import { ArrowRight, Check, Eye, Hourglass } from "lucide-react"
+import { ArrowRight, Check, Eye, Hourglass, UserRoundPen, X } from "lucide-react"
 import { approveProfileRequest, rejectProfileRequest, withdrawMyProfileRequest } from "@/server/actions/profile-requests"
 import { showRequestPayment } from "@/server/actions/payment"
 import { Avatar } from "@/components/ui/avatar"
 import type { ProfileRequestRow } from "@/server/profile-requests"
 
 const FAILED = "Could not reach the server. Check your connection and try again."
-const btn = "inline-flex h-10 items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-semibold disabled:opacity-60"
+const btn = "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold disabled:opacity-60 [&>svg]:h-3.5 [&>svg]:w-3.5"
+export const cardCls = "overflow-hidden rounded-2xl border border-line bg-white"
 
 /** For HR: what each employee wants to change, old next to new. Decided one by one on purpose. */
 export function ProfileRequests({ rows, orgSlug }: { rows: ProfileRequestRow[]; orgSlug: string }) {
@@ -17,7 +18,7 @@ export function ProfileRequests({ rows, orgSlug }: { rows: ProfileRequestRow[]; 
   return (
     <section aria-label="Profile changes" className="space-y-3">
       {message && (
-        <p role={message.ok ? "status" : "alert"} className={`text-sm ${message.ok ? "text-emerald-700" : "text-red-700"}`}>
+        <p role={message.ok ? "status" : "alert"} className={`rounded-xl border px-4 py-2.5 text-sm ${message.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-red-200 bg-red-50 text-red-800"}`}>
           {message.text}
         </p>
       )}
@@ -32,6 +33,7 @@ function RequestCard({ row: r, orgSlug, onDone }: { row: ProfileRequestRow; orgS
   const [pending, start] = useTransition()
   const [full, setFull] = useState<ProfileRequestRow["lines"] | null>(null)
   const target = { id: r.id, version: r.version }
+  const lines = [...r.lines, ...(full ?? r.paymentLines)]
 
   const showNumbers = () =>
     start(async () => {
@@ -47,25 +49,38 @@ function RequestCard({ row: r, orgSlug, onDone }: { row: ProfileRequestRow; orgS
     })
 
   return (
-    <article aria-label={`Profile changes from ${r.name}`} className="rounded-xl border border-line bg-white">
-      <RequestHead orgSlug={orgSlug} employeeId={r.employeeId} name={r.name} image={r.image} line={`${r.code} · Profile changes · sent ${r.sentOn}`} />
+    <article aria-label={`Profile changes from ${r.name}`} className={cardCls}>
+      <RequestHead orgSlug={orgSlug} employeeId={r.employeeId} name={r.name} image={r.image} code={r.code} sentOn={r.sentOn} kind="Profile changes" icon={UserRoundPen} tone="bg-sky-50 text-sky-700" />
 
-      <dl className="divide-y divide-line px-4">
-        {[...r.lines, ...(full ?? r.paymentLines)].map((l, i) => (
-          <div key={i} className="grid gap-x-4 gap-y-1 py-3 text-sm sm:grid-cols-[11rem_minmax(0,1fr)_1rem_minmax(0,1fr)]">
-            <dt className="font-medium text-muted">{l.label}</dt>
-            <dd className="whitespace-pre-line break-words text-muted">
-              <span className="sr-only">Now: </span>
-              {l.from || "Empty"}
-            </dd>
-            <ArrowRight className="hidden h-4 w-4 text-gray-400 sm:block" aria-hidden />
-            <dd className="whitespace-pre-line break-words font-medium text-ink">
-              <span className="sr-only">New: </span>
-              {l.to || "Empty"}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <div className="space-y-2.5 p-4 sm:px-5">
+        {lines.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-muted">No changed details to show. Open the profile to check what was asked.</p>
+        ) : (
+          <>
+            <p className="hidden grid-cols-[11rem_minmax(0,1fr)_1.5rem_minmax(0,1fr)] gap-3 px-1 text-[11px] font-semibold uppercase tracking-wide text-muted sm:grid" aria-hidden>
+              <span>Detail</span><span>Now</span><span /><span>Asked for</span>
+            </p>
+            <dl className="space-y-2">
+              {lines.map((l, i) => (
+                <div key={i} className="grid items-stretch gap-2 rounded-xl border border-line p-2.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)_1.5rem_minmax(0,1fr)] sm:gap-3">
+                  <dt className="self-center px-1 font-semibold text-ink">{l.label}</dt>
+                  <dd className="whitespace-pre-line break-words rounded-lg bg-page px-3 py-2 text-muted">
+                    <span className="mr-1 text-[11px] font-semibold uppercase text-muted sm:hidden">Now</span>
+                    <span className="sr-only">Now: </span>
+                    {l.from || <span className="italic">Empty</span>}
+                  </dd>
+                  <ArrowRight className="hidden h-4 w-4 self-center justify-self-center text-muted sm:block" aria-hidden />
+                  <dd className="whitespace-pre-line break-words rounded-lg bg-emerald-50 px-3 py-2 font-semibold text-emerald-900">
+                    <span className="mr-1 text-[11px] font-semibold uppercase text-emerald-700 sm:hidden">New</span>
+                    <span className="sr-only">New: </span>
+                    {l.to || <span className="font-normal italic">Empty</span>}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </>
+        )}
+      </div>
 
       <DecisionBar
         mine={r.mine}
@@ -79,7 +94,7 @@ function RequestCard({ row: r, orgSlug, onDone }: { row: ProfileRequestRow; orgS
             disabled={pending}
             onClick={showNumbers}
             title="This is recorded"
-            className={`${btn} mr-auto border border-gray-300 bg-white text-ink hover:bg-page`}
+            className={`${btn} mr-auto border border-line bg-white text-ink hover:border-brand hover:text-brand`}
           >
             <Eye className="h-4 w-4" aria-hidden /> Show full numbers
           </button>
@@ -89,17 +104,31 @@ function RequestCard({ row: r, orgSlug, onDone }: { row: ProfileRequestRow; orgS
   )
 }
 
-/** The top of a request: whose it is and what. */
-export function RequestHead({ orgSlug, employeeId, name, image, line }: { orgSlug: string; employeeId: string; name: string; image: string | null; line: string }) {
+/** The top of a request: whose it is, what kind, and when it was sent. */
+export function RequestHead({ orgSlug, employeeId, name, image, code, sentOn, kind, icon: Icon, tone }: {
+  orgSlug: string
+  employeeId: string
+  name: string
+  image: string | null
+  code: string
+  sentOn: string
+  kind: string
+  icon: React.ComponentType<{ className?: string }>
+  tone: string
+}) {
   return (
-    <div className="flex items-center gap-3 border-b border-line px-4 py-3">
+    <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3.5 sm:px-5">
       <Avatar name={name} image={image} className="h-10 w-10 text-[13px]" />
       <div className="min-w-0 flex-1">
-        <Link href={`/${orgSlug}/people/${employeeId}`} className="text-sm font-semibold text-ink hover:underline">
+        <Link href={`/${orgSlug}/people/${employeeId}`} className="text-[15px] font-semibold text-ink hover:underline">
           {name}
         </Link>
-        <p className="text-xs text-muted">{line}</p>
+        <p className="text-xs text-muted">#{code} · <span className="whitespace-nowrap">sent {sentOn}</span></p>
       </div>
+      <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${tone}`}>
+        <Icon className="h-3.5 w-3.5" aria-hidden />
+        {kind}
+      </span>
     </div>
   )
 }
@@ -121,9 +150,9 @@ export function DecisionBar({
   const [rejecting, setRejecting] = useState(false)
   const [reason, setReason] = useState("")
   return (
-    <div className="border-t border-line px-4 py-3">
+    <div className="border-t border-line bg-page/40 px-4 py-3 sm:px-5">
       {mine ? (
-        <p className="text-sm text-muted">This is your own request. Another HR person must decide on it.</p>
+        <p className="flex items-center gap-2 text-sm text-muted"><Hourglass className="h-4 w-4" aria-hidden />This is your own request. Another HR person must decide on it.</p>
       ) : rejecting ? (
         <div className="flex flex-col gap-2 sm:flex-row">
           <input
@@ -133,7 +162,7 @@ export function DecisionBar({
             maxLength={500}
             onChange={(e) => setReason(e.target.value)}
             placeholder="Why? The employee will see this."
-            className="h-10 min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 text-sm text-ink"
+            className="h-9 min-w-0 flex-1 rounded-full border border-gray-300 bg-white px-4 text-sm text-ink focus:border-red-300 focus:outline-none focus:ring-2 focus:ring-red-100"
           />
           <button
             type="button"
@@ -141,17 +170,18 @@ export function DecisionBar({
             onClick={() => onReject(reason)}
             className={`${btn} bg-red-600 text-white hover:bg-red-700`}
           >
-            {pending ? "Working…" : "Reject request"}
+            <X className="h-4 w-4" aria-hidden /> {pending ? "Working…" : "Reject request"}
           </button>
-          <button type="button" disabled={pending} onClick={() => setRejecting(false)} className={`${btn} border border-gray-300 bg-white text-ink hover:bg-page`}>
+          <button type="button" disabled={pending} onClick={() => setRejecting(false)} className={`${btn} border border-line bg-white text-ink hover:bg-page`}>
             Cancel
           </button>
         </div>
       ) : (
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {children}
+          {!children && <span className="mr-auto hidden text-xs text-muted sm:block">Approve to apply it, or reject with a reason the employee will see</span>}
           <button type="button" disabled={pending} onClick={() => setRejecting(true)} className={`${btn} border border-red-200 bg-white text-red-700 hover:bg-red-50`}>
-            Reject
+            <X className="h-4 w-4" aria-hidden /> Reject
           </button>
           <button
             type="button"
