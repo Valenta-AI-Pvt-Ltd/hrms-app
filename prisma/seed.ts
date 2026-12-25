@@ -231,7 +231,7 @@ async function main() {
 
   // A profile change waiting for HR
   await prisma.profileChangeRequest.create({
-    data: { orgId, employeeId: E("esha"), openFor: E("esha"), fields: ["currentAddress"], changes: { currentAddress: "44 Baner Road, Pune 411045" } },
+    data: { orgId, employeeId: E("esha"), openFor: E("esha"), fields: ["permanentAddress"], changes: { fields: { permanentAddress: "44 Baner Road, Pune 411045" }, lists: {} } },
   })
 
   /* ---------------- Leave and WFH ---------------- */
