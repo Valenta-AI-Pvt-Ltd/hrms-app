@@ -23,11 +23,13 @@ const GROUP_LOOK: Record<string, { icon: React.ComponentType<{ className?: strin
   "Training & Policies": { icon: ShieldCheck, tile: "bg-emerald-50 text-emerald-700" },
 }
 const OPTIONS = Object.entries(PROGRESS) as [Progress, string][]
-const Mark = ({ done, small = false }: { done: boolean; small?: boolean }) => (
-  <span aria-hidden className={cn("flex flex-shrink-0 items-center justify-center rounded-full", small ? "mt-px h-4 w-4 [&>svg]:h-2.5 [&>svg]:w-2.5" : "h-5 w-5", done ? "bg-emerald-500 text-white" : "bg-white text-gray-400 ring-1 ring-gray-300")}>
-    {done ? <Check className="h-3 w-3" strokeWidth={3} /> : null}
-  </span>
-)
+// A status mark, not a tick box: items are changed with Edit, so nothing here looks clickable
+const Mark = ({ done }: { done: boolean }) =>
+  done ? (
+    <Check aria-hidden className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-emerald-600" strokeWidth={3} />
+  ) : (
+    <span aria-hidden className="mt-[0.45rem] h-1.5 w-1.5 flex-shrink-0 rounded-full bg-amber-400 mx-1" />
+  )
 
 export function OnboardingList({ orgSlug, isHr, filters, rows, counts, total, page, pages }: Props) {
   const [removing, setRemoving] = useState<ChecklistRow | null>(null)
@@ -38,8 +40,9 @@ export function OnboardingList({ orgSlug, isHr, filters, rows, counts, total, pa
       <div className="flex flex-wrap items-center justify-between gap-3">
         <CountButtons label="Progress" name="progress" options={OPTIONS} value={filters.progress || "all"} counts={counts} />
         <p className="flex items-center gap-3 text-[13px] text-muted">
-          <span className="inline-flex items-center gap-1.5"><Mark done /> Done</span>
-          <span className="inline-flex items-center gap-1.5"><Mark done={false} /> To do</span>
+          <span className="inline-flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-emerald-600" strokeWidth={3} aria-hidden /> Done</span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden /> To do</span>
+          {mayAny && <span className="hidden items-center gap-1.5 sm:inline-flex"><Pencil className="h-3 w-3" aria-hidden /> Use Edit to tick items</span>}
         </p>
       </div>
       {total === 0 ? (
@@ -55,9 +58,8 @@ export function OnboardingList({ orgSlug, isHr, filters, rows, counts, total, pa
               const pct = percent(r.done.length, KEYS.length)
               const complete = r.done.length === KEYS.length
               return (
-                <li key={r.id} className="@container flex overflow-hidden rounded-2xl border border-line bg-white">
-                  <span className={cn("w-1.5 flex-shrink-0", complete ? "bg-emerald-500" : "bg-amber-400")} aria-hidden />
-                  <div className="min-w-0 flex-1">
+                <li key={r.id} className="@container overflow-hidden rounded-2xl border border-line bg-white">
+                  <div>
                     {/* Who and how far */}
                     <div className="flex flex-wrap items-center gap-4 border-b border-line px-4 py-4 sm:px-5">
                       <Ring pct={pct} complete={complete} />
@@ -95,25 +97,28 @@ export function OnboardingList({ orgSlug, isHr, filters, rows, counts, total, pa
                         const todo = g.items.filter((i) => !r.done.includes(i.key))
                         const all = todo.length === 0
                         return (
-                          <section key={g.label} aria-label={g.label} className="rounded-xl bg-page/60 p-3">
+                          <section key={g.label} aria-label={g.label} className="cursor-default select-text rounded-xl border border-line p-3.5">
                             <div className="flex items-center gap-2.5">
                               <span className={cn("flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg", look.tile)} aria-hidden><look.icon className="h-4 w-4" /></span>
                               <span className="min-w-0 flex-1 text-[13px] font-semibold leading-tight text-ink">{g.label}</span>
                               <span className={cn("text-xs font-semibold tabular-nums", all ? "text-emerald-700" : "text-muted")}>{done.length}/{g.items.length}</span>
                             </div>
-                            <span className="mt-2.5 block h-1.5 overflow-hidden rounded-full bg-page" aria-hidden>
+                            <span className="mt-3 block h-1.5 overflow-hidden rounded-full bg-page" aria-hidden>
                               <span className={cn("block h-full rounded-full", all ? "bg-emerald-500" : "bg-brand")} style={{ width: `${(done.length / g.items.length) * 100}%` }} />
                             </span>
                             {all ? (
                               <p className="mt-2.5 flex items-center gap-1.5 text-xs font-semibold text-emerald-700"><Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden /> All done</p>
                             ) : (
-                              <ul className="mt-2.5 space-y-1.5" aria-label="To do">
+                              <>
+                              <p className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-muted">Still to do</p>
+                              <ul className="mt-1.5 space-y-1.5" aria-label="To do">
                                 {todo.map((i) => (
                                   <li key={i.key} className="flex items-start gap-2 text-[13px] leading-snug text-ink">
-                                    <Mark done={false} small />{i.label}
+                                    <Mark done={false} />{i.label}
                                   </li>
                                 ))}
                               </ul>
+                              </>
                             )}
                             {done.length > 0 && (
                               <details className="group mt-2">
@@ -124,7 +129,7 @@ export function OnboardingList({ orgSlug, isHr, filters, rows, counts, total, pa
                                 <ul className="mt-1.5 space-y-1.5">
                                   {done.map((i) => (
                                     <li key={i.key} className="flex items-start gap-2 text-[13px] leading-snug text-muted">
-                                      <Mark done small />{i.label}
+                                      <Mark done />{i.label}
                                     </li>
                                   ))}
                                 </ul>

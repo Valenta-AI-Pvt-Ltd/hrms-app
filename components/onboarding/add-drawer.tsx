@@ -1,6 +1,8 @@
 "use client"
 
 import { useState } from "react"
+import { Briefcase, EyeOff, Layers, Mail, Save, Send, UserRound } from "lucide-react"
+import { Section } from "@/components/general/person-card"
 import { Panel, fieldCls, mainBtn, plainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
@@ -23,61 +25,79 @@ export function AddDrawer({ orgSlug, managers, onClose, onSaved }: { orgSlug: st
 
   const submit = (sendLink: boolean) => run(() => addJoinerAction(orgSlug, f, sendLink), onSaved)
 
+  const req = <span className="text-red-600">*</span>
   return (
     <Panel title="Add candidate" side wide busy={pending} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); submit(true) }} className="space-y-5">
-        <section className="space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Candidate</h3>
-          <div className="grid grid-cols-2 gap-3">
-            <L label="First name"><input required value={f.firstName} onChange={set("firstName")} className={fieldCls} /></L>
-            <L label="Last name"><input required value={f.lastName} onChange={set("lastName")} className={fieldCls} /></L>
-          </div>
-          <L label="Personal email"><input required type="email" value={f.personalEmail} onChange={set("personalEmail")} placeholder="name@gmail.com" className={fieldCls} /></L>
-          <L label="Mobile"><input value={f.mobile} onChange={set("mobile")} className={fieldCls} /></L>
-        </section>
+        <p className="-mt-3 text-[13px] text-muted">Fields marked {req} are required</p>
 
-        <section className="space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Job details</h3>
-          <p className="-mt-1 text-xs text-muted">Not shown to the candidate.</p>
-          <div className="grid grid-cols-2 gap-3">
-            <L label="Designation"><input value={f.designation} onChange={set("designation")} className={fieldCls} /></L>
-            <L label="Joining date"><input type="date" value={f.joiningDate} onChange={set("joiningDate")} className={fieldCls} /></L>
+        <Section n={1} icon={UserRound} title="Candidate" about="Who is joining, and where the link goes">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <L label={<>First name {req}</>}><input required value={f.firstName} onChange={set("firstName")} placeholder="Meera" className={fieldCls} /></L>
+            <L label={<>Last name {req}</>}><input required value={f.lastName} onChange={set("lastName")} placeholder="Pillai" className={fieldCls} /></L>
+            <L label={<>Personal email {req}</>} hint="The pre-onboarding link is sent here">
+              <input required type="email" value={f.personalEmail} onChange={set("personalEmail")} placeholder="name@gmail.com" className={fieldCls} />
+            </L>
+            <L label={<>Mobile <span className="font-normal text-muted">(optional)</span></>}><input type="tel" value={f.mobile} onChange={set("mobile")} placeholder="+91 98765 43210" className={fieldCls} /></L>
           </div>
-          <L label="Location"><input value={f.location} onChange={set("location")} className={fieldCls} /></L>
-          <L label="Reporting manager">
-            <select required value={f.reportingManagerId} onChange={set("reportingManagerId")} className={fieldCls}>
-              <option value="">Choose…</option>
-              {managers.map((m) => <option key={m.id} value={m.id}>{m.name} (#{m.code})</option>)}
-            </select>
-          </L>
-          <div className="grid grid-cols-2 gap-3">
+        </Section>
+
+        <Section n={2} icon={Briefcase} title="Job details" about="The role, start date and manager">
+          <p className="flex items-center gap-2 rounded-xl bg-page px-3 py-2 text-xs text-muted"><EyeOff className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />Job details are not shown to the candidate.</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <L label="Designation"><input value={f.designation} onChange={set("designation")} placeholder="HR Executive" className={fieldCls} /></L>
+            <L label="Joining date"><input type="date" value={f.joiningDate} onChange={set("joiningDate")} className={fieldCls} /></L>
+            <L label="Location"><input value={f.location} onChange={set("location")} placeholder="Pune HQ" className={fieldCls} /></L>
+            <L label={<>Reporting manager {req}</>}>
+              <select required value={f.reportingManagerId} onChange={set("reportingManagerId")} className={fieldCls}>
+                <option value="">Choose a manager</option>
+                {managers.map((m) => <option key={m.id} value={m.id}>{m.name} (#{m.code})</option>)}
+              </select>
+            </L>
+          </div>
+        </Section>
+
+        <Section n={3} icon={Layers} title="Classification" about="Level, type, service line and work from home">
+          <div className="grid gap-4 sm:grid-cols-2">
             <L label="Level"><Select value={f.level} onChange={set("level")} options={LEVELS} /></L>
             <L label="Employee type"><Select value={f.employeeType} onChange={set("employeeType")} options={EMPLOYEE_TYPES} /></L>
             <L label="Service line"><Select value={f.serviceLine} onChange={set("serviceLine")} options={SERVICE_LINES} /></L>
             <L label="Service region"><Select value={f.serviceRegion} onChange={set("serviceRegion")} options={SERVICE_REGIONS} /></L>
+            <L label="WFH category"><Select value={f.wfhCategory} onChange={set("wfhCategory")} options={WFH_CATEGORIES} /></L>
           </div>
-          <L label="WFH category"><Select value={f.wfhCategory} onChange={set("wfhCategory")} options={WFH_CATEGORIES} /></L>
-        </section>
+        </Section>
+
+        <p className="flex gap-2.5 rounded-xl border border-brand/20 bg-brand-tint/50 px-3.5 py-3 text-[13px] text-ink">
+          <Mail className="mt-0.5 h-4 w-4 flex-shrink-0 text-brand" aria-hidden />
+          <span><b className="font-semibold">Save &amp; send link</b> emails the pre-onboarding form to {f.personalEmail.trim() || "the personal email"}. Choose <b className="font-semibold">Save without sending</b> to send it later from the list.</span>
+        </p>
 
         <RunMessage message={message} onlyErrors />
 
-        <div className="flex flex-wrap gap-2.5 border-t border-line pt-4">
-          <button type="submit" disabled={pending} className={mainBtn}>{pending ? "Saving…" : "Save & send link"}</button>
-          <button type="button" disabled={pending} onClick={() => submit(false)} className={plainBtn}>Save without sending</button>
+        <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:items-center">
           <button type="button" disabled={pending} onClick={onClose} className={plainBtn}>Cancel</button>
+          <span className="hidden flex-1 sm:block" />
+          <button type="button" disabled={pending} onClick={(e) => { if (e.currentTarget.form?.reportValidity()) submit(false) }} className={plainBtn}><Save aria-hidden />Save without sending</button>
+          <button type="submit" disabled={pending} className={mainBtn}><Send aria-hidden />{pending ? "Saving…" : "Save & send link"}</button>
         </div>
       </form>
     </Panel>
   )
 }
 
-function L({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="block text-[13px] font-semibold text-ink">{label}{children}</label>
+function L({ label, hint, children }: { label: React.ReactNode; hint?: string; children: React.ReactNode }) {
+  return (
+    <label className="block text-[13px] font-semibold text-ink">
+      {label}
+      {children}
+      {hint && <span className="mt-1 block text-xs font-normal text-muted">{hint}</span>}
+    </label>
+  )
 }
 function Select({ value, onChange, options }: { value: string; onChange: (e: React.ChangeEvent<HTMLSelectElement>) => void; options: readonly string[] }) {
   return (
     <select value={value} onChange={onChange} className={fieldCls}>
-      <option value="">Choose…</option>
+      <option value="">Choose</option>
       {options.map((o) => <option key={o} value={o}>{o}</option>)}
     </select>
   )
