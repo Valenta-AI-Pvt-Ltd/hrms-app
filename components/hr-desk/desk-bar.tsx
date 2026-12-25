@@ -7,7 +7,7 @@ import { SHOWING, type Showing } from "@/lib/it-assets"
 import { cn } from "@/lib/utils"
 import { useAddress } from "./use-address"
 
-const barBtn = "inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-full border border-line bg-white px-4 text-sm font-semibold text-ink hover:bg-page sm:flex-none"
+const barBtn = "inline-flex h-9 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-white px-4 text-[13px] font-semibold text-ink hover:border-brand hover:text-brand sm:flex-none"
 
 type BarProps = {
   orgSlug: string
@@ -45,7 +45,7 @@ export function DeskBar({ orgSlug, showing, options, q: saved, search, filtersIn
       <label className="relative flex w-full items-center sm:w-auto">
         <span className="sr-only">Showing</span>
         <Users className="pointer-events-none absolute left-3 h-4 w-4 text-muted" aria-hidden />
-        <select value={showing} onChange={(e) => go({ showing: e.target.value })} className="h-10 w-full min-w-0 rounded-xl border border-line bg-page/60 pl-9 pr-3 text-sm font-medium text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 sm:w-56">
+        <select value={showing} onChange={(e) => go({ showing: e.target.value })} className="h-9 w-full min-w-0 rounded-full border border-line bg-page/60 pl-9 pr-3 text-[13px] font-medium text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 sm:w-56">
           {options.map((s) => (
             <option key={s} value={s}>{SHOWING[s]}</option>
           ))}
@@ -60,7 +60,7 @@ export function DeskBar({ orgSlug, showing, options, q: saved, search, filtersIn
           maxLength={100}
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          className="h-10 w-full rounded-xl border border-line bg-page/60 pl-9 pr-3 text-sm text-ink placeholder:text-gray-400 focus:border-brand focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20"
+          className="h-9 w-full rounded-full border border-line bg-page/60 pl-9 pr-3 text-[13px] text-ink placeholder:text-gray-400 focus:border-brand focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20"
         />
       </label>
       <div className="flex w-full flex-wrap items-center gap-2.5 sm:ml-auto sm:w-auto">
@@ -106,7 +106,7 @@ export function CountButtons<K extends string>({ label, name, options, value, co
             type="button"
             aria-pressed={on}
             onClick={() => go({ [name]: key === "all" ? "" : key })}
-            className={cn("inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 font-semibold", on ? "border-ink bg-ink text-white" : "border-line bg-white text-ink hover:border-brand-light")}
+            className={cn("inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-semibold", on ? "border-ink bg-ink text-white" : "border-line bg-white text-ink hover:border-brand-light")}
           >
             {text} <span className={cn("rounded-full px-1.5 text-xs tabular-nums", on ? "bg-white/15 text-white" : "bg-page text-muted")}>{counts[key]}</span>
           </button>

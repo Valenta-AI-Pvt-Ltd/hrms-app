@@ -108,7 +108,7 @@ export function RequestForm({ orgSlug, choices, isHr, selfId, editing, onClose }
         </section>
 
         <RunMessage message={message} />
-        <div className="sticky bottom-0 -mx-5 -mb-5 flex flex-wrap justify-end gap-2 border-t border-line bg-white px-5 py-4">
+        <div className="-mx-5 -mb-5 flex flex-wrap justify-end gap-2 border-t border-line bg-white px-5 py-4">
           <button type="button" disabled={pending} onClick={onClose} className={plainBtn}>Cancel</button>
           {(!editing || editing.draft) && <button type="button" disabled={pending} onClick={(e) => { if (e.currentTarget.form?.reportValidity()) send(true) }} className={plainBtn}>Save draft</button>}
           <button type="submit" disabled={pending} className={mainBtn}>{pending ? "Saving…" : editing && !editing.draft ? "Save changes" : "Submit for approval"}</button>

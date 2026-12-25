@@ -12,7 +12,6 @@ import { useAddress } from "./use-address"
 
 const PRIORITY_CLS: Record<string, string> = { High: "bg-red-50 text-red-700", Medium: "bg-amber-100 text-amber-900", Low: "bg-gray-100 text-gray-700" }
 // The colour down the left edge of a card
-const EDGE: Record<RequestStatus, string> = { OPEN: "bg-amber-400", IN_PROGRESS: "bg-brand", COMPLETED: "bg-emerald-500" }
 
 type Props = {
   orgSlug: string
@@ -52,8 +51,7 @@ export function RequestList({ orgSlug, isHr, filters, rows, opened, counts, tota
         <div className="space-y-3">
           <ul aria-label="HR support requests" className="space-y-3">
             {rows.map((r) => (
-              <li key={r.id} className="@container flex overflow-hidden rounded-2xl border border-line bg-white transition hover:shadow-sm">
-                <span className={cn("w-1.5 flex-shrink-0", EDGE[r.status])} aria-hidden />
+              <li key={r.id} className="@container overflow-hidden rounded-2xl border border-line bg-white transition hover:shadow-sm">
                 <div className="min-w-0 flex-1">
                   {/* Who, when, and the tags */}
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3 sm:px-5">

@@ -168,7 +168,7 @@ function FaqForm({ orgSlug, categories, editing, onClose }: { orgSlug: string; c
           <span className="text-[13px] text-ink">Publish on the FAQ tab</span>
         </label>
         <RunMessage message={message} />
-        <div className="sticky bottom-0 -mx-5 -mb-5 flex justify-end gap-2 border-t border-line bg-white px-5 py-4">
+        <div className="-mx-5 -mb-5 flex justify-end gap-2 border-t border-line bg-white px-5 py-4">
           <button type="button" onClick={onClose} disabled={pending} className={plainBtn}>Cancel</button>
           <button type="submit" disabled={pending} className={mainBtn}>{pending ? "Saving…" : "Save"}</button>
         </div>

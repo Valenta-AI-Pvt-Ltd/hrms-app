@@ -10,7 +10,7 @@ import { MAX_ANSWER, MAX_REASON_OTHER, REASON_KEYS, REASONS, REJOIN, REJOIN_KEYS
 import { cn } from "@/lib/utils"
 import { saveExitInterview } from "@/server/actions/allocations-exits"
 import type { ExitPerson, ExitRow } from "@/server/exit-interviews"
-import { PersonCard } from "./person-card"
+import { PersonCard, Section } from "./person-card"
 
 type Form = { employeeId: string; separation: string; reason: Reason | ""; reasonOther: string; rejoin: Rejoin | null; liked: string; shared: string }
 
@@ -143,22 +143,4 @@ const REJOIN_LOOK: Record<Rejoin, { icon: React.ComponentType<{ className?: stri
 
 function Count({ id, n }: { id: string; n: number }) {
   return <span id={id} className="mt-1 flex items-center justify-end gap-1 text-[11px] tabular-nums text-muted"><MessageSquareText className="h-3 w-3" aria-hidden />{n}/{MAX_ANSWER}</span>
-}
-
-function Section({ n, icon: Icon, title, about, children }: { n: number; icon: React.ComponentType<{ className?: string }>; title: string; about: string; children: React.ReactNode }) {
-  return (
-    <section className="overflow-hidden rounded-2xl border border-line">
-      <div className="flex items-center gap-3 border-b border-line bg-page/50 px-4 py-3">
-        <span className="relative flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-white text-brand ring-1 ring-line" aria-hidden>
-          <Icon className="h-4.5 w-4.5" />
-          <span className="absolute -right-1.5 -top-1.5 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-brand text-[10px] font-bold text-white">{n}</span>
-        </span>
-        <div className="min-w-0">
-          <h3 className="text-[15px] font-semibold text-ink">{title}</h3>
-          <p className="text-xs text-muted">{about}</p>
-        </div>
-      </div>
-      <div className="space-y-4 p-4">{children}</div>
-    </section>
-  )
 }

@@ -15,7 +15,6 @@ import type { ExitPerson, ExitRow } from "@/server/exit-interviews"
 import { ExitForm } from "./exit-form"
 
 const TONE: Record<ClearanceState, "grey" | "amber" | "green"> = { none: "grey", open: "amber", cleared: "green" }
-const EDGE: Record<ClearanceState, string> = { none: "bg-gray-300", open: "bg-amber-400", cleared: "bg-emerald-500" }
 const REJOIN_CLS: Record<Rejoin, string> = { yes: "bg-emerald-50 text-emerald-800", no: "bg-red-50 text-red-800", maybe: "bg-amber-50 text-amber-900" }
 
 type Props = { orgSlug: string; rows: ExitRow[]; total: number; page: number; pages: number; size: number; choices: ExitPerson[]; isHr: boolean }
@@ -39,9 +38,8 @@ export function ExitList({ orgSlug, rows, total, page, pages, size, choices, isH
           const [day, month] = dayMonth(r.separation)
           const clearance = <Tag tone={TONE[r.clearance]}>{CLEARANCE_STATE[r.clearance]}</Tag>
           return (
-            <li key={r.id} className={cn("@container flex overflow-hidden rounded-2xl border border-line bg-white transition hover:shadow-sm", r.draft && "bg-page/60")}>
-              <span className={cn("w-1.5 flex-shrink-0", EDGE[r.clearance])} aria-hidden />
-              <div className="min-w-0 flex-1">
+            <li key={r.id} className={cn("@container overflow-hidden rounded-2xl border border-line bg-white transition hover:shadow-sm", r.draft && "bg-page/60")}>
+              <div>
                 <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-4 gap-y-3 p-4 sm:p-5 @xl:grid-cols-[auto_minmax(0,1fr)_auto]">
                   <span className="flex h-14 w-14 flex-shrink-0 flex-col items-center justify-center rounded-xl bg-ink text-white" title="Separation date">
                     <span className="text-lg font-bold leading-none tabular-nums">{day}</span>
@@ -82,7 +80,7 @@ export function ExitList({ orgSlug, rows, total, page, pages, size, choices, isH
                   <span className="flex items-center gap-2">
                     <span className="font-semibold text-ink">Clearance</span>
                     {r.clearanceId && r.clearance !== "none" ? (
-                      <Link href={`/${orgSlug}/hr-desk/clearance?open=${r.clearanceId}`} className="inline-flex items-center gap-1 font-semibold text-brand hover:underline">{clearance}<span className="sr-only">Open the clearance</span><ArrowRight className="h-3.5 w-3.5" aria-hidden /></Link>
+                      <>{clearance}<Link href={`/${orgSlug}/hr-desk/clearance/${r.clearanceId}`} aria-label={`Open the clearance of ${r.person.name}`} className="inline-flex items-center gap-1 rounded-full border border-line bg-white px-3 py-1 font-semibold text-ink hover:border-brand hover:text-brand">Open<ArrowRight className="h-3.5 w-3.5" aria-hidden /></Link></>
                     ) : clearance}
                   </span>
                   <span className="flex flex-wrap gap-x-4 gap-y-1">
@@ -105,7 +103,7 @@ export function ExitList({ orgSlug, rows, total, page, pages, size, choices, isH
 
 function Answer({ icon: Icon, label, text }: { icon: React.ComponentType<{ className?: string }>; label: string; text: string }) {
   return (
-    <div className="min-w-0 rounded-xl bg-page/60 px-3.5 py-3">
+    <div className="min-w-0 rounded-xl border border-line px-3.5 py-3">
       <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted"><Icon className="h-3.5 w-3.5" aria-hidden />{label}</p>
       <p className={cn("mt-1 line-clamp-3 break-words text-sm", text ? "text-ink" : "text-muted")} title={text || undefined}>{text || "No answer"}</p>
     </div>

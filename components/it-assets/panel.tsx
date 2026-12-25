@@ -54,8 +54,8 @@ export function Panel({ title, side = false, wide = false, busy = false, onClose
 }
 
 export const fieldCls = "mt-1.5 h-10 w-full rounded-xl border border-gray-300 bg-white px-3 text-sm font-normal text-ink placeholder:text-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-page disabled:text-muted"
-export const mainBtn = "inline-flex h-10 items-center justify-center rounded-full bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60"
-export const plainBtn = "inline-flex h-10 items-center justify-center gap-2 rounded-full border border-gray-300 bg-white px-5 text-sm font-semibold text-ink hover:bg-page disabled:opacity-60"
+export const mainBtn = "inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-brand px-4 text-[13px] font-semibold text-white hover:bg-brand-dark disabled:opacity-60 [&>svg]:h-4 [&>svg]:w-4"
+export const plainBtn = "inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-white px-4 text-[13px] font-semibold text-ink hover:border-brand hover:text-brand disabled:opacity-60 [&>svg]:h-4 [&>svg]:w-4"
 
 export function Field({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
   return (

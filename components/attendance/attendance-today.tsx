@@ -109,9 +109,10 @@ export function AttendanceToday({ orgSlug, today: d, shift }: { orgSlug: string;
         </form>
       )}
       {!d.checkIn && (
-        <div className="relative mt-5 grid grid-cols-1 gap-2.5 sm:flex sm:flex-wrap">
-          <button type="button" disabled={pending} onClick={() => run(() => checkIn(orgSlug, "office"))} className={cn(button, "bg-white text-ink shadow-lg shadow-black/10 hover:bg-brand-tint")}><Building2 className="h-4 w-4" aria-hidden /> Check in at office</button>
-          <button type="button" disabled={pending} onClick={() => run(() => checkIn(orgSlug, "wfh"))} className={cn(button, "bg-white/10 ring-1 ring-inset ring-white/30 hover:bg-white/15")}><Home className="h-4 w-4" aria-hidden /> Work from home</button>
+        // One button, as on Home: office or home comes from approved work-from-home requests and the work mode
+        <div className="relative mt-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+          <button type="button" disabled={pending} onClick={() => run(() => checkIn(orgSlug, "auto"))} className={cn(button, "min-w-44 bg-white text-ink shadow-lg shadow-black/10 hover:bg-brand-tint")}><LogIn className="h-4 w-4" aria-hidden /> {pending ? "Checking in…" : "Check in"}</button>
+          <p className="text-xs text-white/60">Office or work from home is set for you from approved requests</p>
         </div>
       )}
       {d.checkOut && d.note && <p className="relative mt-4 flex items-start gap-2 break-words rounded-xl bg-white/10 px-3 py-2 text-sm text-white/85"><StickyNote className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden /> {d.note}</p>}

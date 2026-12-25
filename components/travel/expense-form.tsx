@@ -137,7 +137,7 @@ export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, currency, e
         </Section>
 
         <RunMessage message={message} />
-        <div className="sticky bottom-0 -mx-5 -mb-5 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-white px-5 py-4">
+        <div className="-mx-5 -mb-5 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-white px-5 py-4">
           <button type="button" disabled={pending} onClick={onClose} className={cn(plainBtn, "flex-1 sm:flex-none")}>Cancel</button>
           {(!editing || editing.draft) && <button type="button" disabled={pending} onClick={(e) => { if (e.currentTarget.form?.reportValidity()) send(true) }} className={cn(plainBtn, "flex-1 sm:flex-none")}><Save className="h-4 w-4" aria-hidden /> Save draft</button>}
           <button type="submit" disabled={pending || total <= 0} className={cn(mainBtn, "w-full gap-2 sm:w-auto")}><Send className="h-4 w-4" aria-hidden />{pending ? "Saving…" : editing && !editing.draft ? "Save changes" : "Submit for approval"}</button>

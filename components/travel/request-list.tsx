@@ -12,7 +12,7 @@ import { decideTravelRequestAction, removeTravelRequestAction } from "@/server/a
 import type { TravelPerson, TravelRequestRow } from "@/server/travel"
 import { RequestForm } from "./request-form"
 import { StatusTag } from "./status-tag"
-import { btn, Chip, EDGE, tripDays } from "./ticket"
+import { btn, Chip, tripDays } from "./ticket"
 
 type Props = { orgSlug: string; rows: TravelRequestRow[]; total: number; page: number; pages: number; size: number; choices: TravelPerson[]; isHr: boolean; selfId: string | null }
 
@@ -43,8 +43,7 @@ export function RequestList({ orgSlug, rows, total, page, pages, size, choices, 
           const days = tripDays(r.departureDate, r.returnDate)
           const actions = r.mayDecide || r.may
           return (
-            <li key={r.id} className={cn("@container flex overflow-hidden rounded-2xl border bg-white transition hover:shadow-sm", r.draft ? "border-dashed border-gray-300" : "border-line")}>
-              <span className={cn("w-1.5 flex-shrink-0", EDGE[r.status])} aria-hidden />
+            <li key={r.id} className={cn("@container overflow-hidden rounded-2xl border bg-white transition hover:shadow-sm", r.draft ? "border-dashed border-gray-300" : "border-line")}>
               <div className="min-w-0 flex-1">
                 {/* Top line: id, status, who added it */}
                 <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5 sm:px-5">
