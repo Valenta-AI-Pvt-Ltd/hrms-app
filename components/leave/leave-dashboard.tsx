@@ -517,11 +517,10 @@ export function LeaveDashboard({
                       key={req.id}
                       style={{ animationDelay: `${i * 40}ms` }}
                       className={cn(
-                        "relative flex flex-col overflow-hidden rounded-2xl border border-brand-light/40 bg-white p-4 pl-5 transition hover:border-brand-light hover:shadow-lg hover:shadow-ink/5 motion-safe:animate-[rise_.35s_ease-out_both] sm:p-5 sm:pl-6",
+                        "relative flex flex-col overflow-hidden rounded-2xl border border-brand-light/40 bg-white p-4 transition hover:border-brand-light hover:shadow-lg hover:shadow-ink/5 motion-safe:animate-[rise_.35s_ease-out_both] sm:p-5",
                         closed && "bg-page/40"
                       )}
                     >
-                      <span className="absolute inset-y-0 left-0 w-1.5" style={{ background: closed ? "#cbd5e1" : tone.bar }} aria-hidden />
 
                       {/* Type, reason and status */}
                       <div className="flex items-start gap-3">

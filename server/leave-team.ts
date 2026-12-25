@@ -55,7 +55,7 @@ export async function reportees(actor: Actor, today: Date): Promise<Reportee[]> 
   })
 }
 
-export type AwayRow = Person & { key: string; type: string; location: string | null; when: string; asked: string; approved: boolean }
+export type AwayRow = Person & { key: string; type: string; location: string | null; when: string; asked: string; approved: boolean; start: string; end: string }
 
 export const countAwayToday = (actor: Actor, today: Date) =>
   unscopedPrisma.leaveRequest.count({ where: { ...onLeaveTodayWhere(actor.orgId, today), employee: covered(actor) } })
@@ -84,6 +84,8 @@ export async function awayRows(actor: Actor, today: Date): Promise<{ today: Away
     when: show.range(l.fromDate, l.toDate) + (halvesNote(l) ? ` (${halvesNote(l)})` : ""),
     asked: show.on(l.createdAt, SHORT_DATE),
     approved: l.status !== "PENDING",
+    start: l.fromDate.toISOString().slice(0, 10),
+    end: l.toDate.toISOString().slice(0, 10),
   })
   return { today: now.map(row), next: next.slice(0, MOST).map(row), more: next.length > MOST }
 }

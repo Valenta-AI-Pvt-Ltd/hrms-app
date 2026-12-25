@@ -171,8 +171,7 @@ function WfhCard({ r, today, busy, onCancel }: { r: MyWfhRow; today: string; bus
   const closed = r.status === "REJECTED" || r.status === "CANCELLED" || r.to < today
   const one = r.from === r.to
   return (
-    <li className={cn("relative flex flex-col overflow-hidden rounded-2xl border border-brand-light/40 bg-white p-4 pl-5 transition hover:border-brand-light hover:shadow-md hover:shadow-ink/5", closed && "bg-page/40")}>
-      <span className={cn("absolute inset-y-0 left-0 w-1.5", r.running ? "bg-emerald-500" : closed ? "bg-gray-300" : "bg-brand")} aria-hidden />
+    <li className={cn("relative flex flex-col overflow-hidden rounded-2xl border border-brand-light/40 bg-white p-4 transition hover:border-brand-light hover:shadow-md hover:shadow-ink/5", closed && "bg-page/40")}>
       <div className="flex items-start gap-3">
         <span className="flex items-center gap-1" aria-hidden>
           <DateTile day={r.from} dim={closed} />

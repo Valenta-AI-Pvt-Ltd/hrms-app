@@ -314,10 +314,10 @@ export function LeavePolicy({ orgSlug, year, types }: Props) {
           const color = t.color || "#3A5A8C"
           return (
             <li key={t.id} className="relative flex flex-col overflow-hidden rounded-xl border border-line bg-white">
-              <span className="absolute inset-y-0 left-0 w-1" style={{ backgroundColor: color }} aria-hidden />
-              <div className="flex items-start justify-between gap-3 p-5 pl-6">
+              <div className="flex items-start justify-between gap-3 p-5">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
+                    <span className="h-2.5 w-2.5 flex-shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden />
                     <p className="truncate text-[15px] font-semibold text-ink">{t.name}</p>
                     <span className="rounded bg-page px-1.5 py-0.5 text-[11px] font-semibold text-muted">{t.code}</span>
                   </div>

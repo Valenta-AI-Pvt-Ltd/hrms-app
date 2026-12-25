@@ -151,8 +151,7 @@ function CreditCard({ r, busy, onCancel }: { r: CreditRow; busy: boolean; onCanc
   const closed = r.status === "REJECTED" || r.status === "CANCELLED" || r.expired
   const usedPct = r.days > 0 ? Math.min(100, (r.taken / r.days) * 100) : 0
   return (
-    <li className={cn("relative flex flex-col overflow-hidden rounded-2xl border border-brand-light/40 bg-white p-4 pl-5 transition hover:border-brand-light hover:shadow-md hover:shadow-ink/5", closed && "bg-page/40")}>
-      <span className={cn("absolute inset-y-0 left-0 w-1.5", closed ? "bg-gray-300" : grant ? "bg-[#7a5ab8]" : "bg-brand")} aria-hidden />
+    <li className={cn("relative flex flex-col overflow-hidden rounded-2xl border border-brand-light/40 bg-white p-4 transition hover:border-brand-light hover:shadow-md hover:shadow-ink/5", closed && "bg-page/40")}>
       <div className="flex items-start gap-3">
         <span className={cn("flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl", grant ? "bg-[#efeaf8] text-[#5b3f94]" : "bg-brand-tint text-brand")} aria-hidden>
           {grant ? <Award className="h-5 w-5" /> : <Gift className="h-5 w-5" />}
