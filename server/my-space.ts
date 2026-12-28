@@ -1,4 +1,5 @@
 import "server-only"
+import { workAsOn, type WorkAs } from "@/server/work-mode"
 import { unscopedPrisma } from "@/lib/prisma"
 import { orgToday, DAY_MS } from "@/lib/dates"
 import { employeeContext, dayOff } from "@/lib/holidays"
@@ -41,7 +42,7 @@ export type MySpace = {
     employeeRole: string | null
   }
   shift: Shift
-  today: { checkIn: string | null; checkOut: string | null; mode: string | null; status: DayStatus }
+  today: { checkIn: string | null; checkOut: string | null; mode: string | null; workAs: WorkAs; status: DayStatus }
   manager: SpacePerson | null
   members: SpacePerson[]
   memberCount: number
@@ -119,7 +120,7 @@ export async function getMySpace(orgId: string, employeeId: string, timezone: st
 
   // Today's status for me, my manager and the people shown from my department
   const ids = [me.id, ...(me.manager ? [me.manager.id] : []), ...members.map((m) => m.id)]
-  const [todayRecords, leaveToday] = await Promise.all([
+  const [todayRecords, leaveToday, plannedWorkAs] = await Promise.all([
     unscopedPrisma.attendanceRecord.findMany({
       where: { orgId, employeeId: { in: ids }, date: today },
       select: { employeeId: true, checkIn: true, checkOut: true, status: true },
@@ -128,6 +129,7 @@ export async function getMySpace(orgId: string, employeeId: string, timezone: st
       where: { orgId, employeeId: { in: ids }, status: { in: ["APPROVED", "AUTO_APPROVED"] }, fromDate: { lte: today }, toDate: { gte: today } },
       select: { employeeId: true, fromDate: true, toDate: true },
     }),
+    workAsOn(orgId, me.id, today),
   ])
   const off = dayOff(calendar, today)
   const statusOf = (id: string): DayStatus => {
@@ -200,6 +202,8 @@ export async function getMySpace(orgId: string, employeeId: string, timezone: st
       checkIn: mine?.checkIn?.toISOString() ?? null,
       checkOut: mine?.checkOut?.toISOString() ?? null,
       mode: mine?.status ?? null,
+      // what a check-in records: decided by the backend, or what was recorded already
+      workAs: mine?.checkIn ? (mine.status === "wfh" ? "wfh" : "office") : plannedWorkAs,
       status: statusOf(me.id),
     },
     manager: me.manager ? toPerson(me.manager) : null,

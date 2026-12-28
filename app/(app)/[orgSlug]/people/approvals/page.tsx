@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { Inbox, CheckCircle2, AlertTriangle } from "lucide-react"
+import { Inbox, CheckCircle2, AlertTriangle, CheckCheck, Hourglass, Layers, CalendarOff, Clock, UserRoundPen, FileText } from "lucide-react"
+import { TravelFigures, type TravelFigure } from "@/components/travel/figures"
 import { auth } from "@/lib/auth"
 import { getApprovalRows, type ApprovalRow } from "@/server/employees-people"
 import { ApprovalsTable } from "@/components/people/approvals-table"
@@ -38,46 +39,42 @@ export default async function ApprovalsPage({
   const total = rows.length + profiles.length + forms.length
 
   const types = [
-    { key: undefined, label: "All requests" },
-    { key: "Leave", label: "Leave" },
-    { key: "Timesheet", label: "Timesheets" },
-    ...(isHr ? [{ key: "Profile", label: "Profile changes" }, { key: "Forms", label: "Forms" }] : []),
+    { key: undefined, label: "All requests", icon: Layers },
+    { key: "Leave", label: "Leave", icon: CalendarOff },
+    { key: "Timesheet", label: "Timesheets", icon: Clock },
+    ...(isHr ? [{ key: "Profile", label: "Profile changes", icon: UserRoundPen }, { key: "Forms", label: "Forms", icon: FileText }] : []),
   ]
 
   const safe = rows.filter((r) => r.safe).length
-  const figures = [
-    { label: "Waiting for you", value: total, icon: Inbox, tone: "bg-brand-tint text-brand" },
-    { label: "Safe to approve", value: safe, icon: CheckCircle2, tone: "bg-emerald-50 text-emerald-600" },
-    { label: "Check first", value: total - safe, icon: AlertTriangle, tone: "bg-amber-50 text-amber-600" },
+  const overdue = rows.filter((r) => r.overdue).length
+  const figures: TravelFigure[] = [
+    { label: "Waiting for you", value: total, note: total === 1 ? "request" : "requests", icon: Inbox, tone: "brand" },
+    { label: "Safe to approve", value: safe, note: "ticked for you", icon: CheckCircle2, tone: "green" },
+    { label: "Check first", value: total - safe, note: "look before you approve", icon: AlertTriangle, tone: "amber", alert: total - safe > 0 },
+    { label: "Waiting too long", value: overdue, note: overdue ? "past the usual time" : "none overdue", icon: Hourglass, tone: "red" },
   ]
 
   return (
     <div className="space-y-5">
-      <div>
+      <div className="flex items-start gap-3.5">
+        <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-ink text-white" aria-hidden><CheckCheck className="h-6 w-6" /></span>
+        <div className="min-w-0">
+        <p className="text-[13px] text-muted">Employees</p>
         <h1 className="text-xl sm:text-2xl font-semibold text-ink leading-tight">Approvals</h1>
         <p className="text-sm text-muted mt-1">
           {total === 0
             ? "Nothing is waiting for you."
             : `${total} ${total === 1 ? "request is" : "requests are"} waiting for you.${rows.length ? " Safe ones are ticked for you." : ""}`}
         </p>
+        </div>
       </div>
 
       {/* Summary strip */}
-      <section aria-label="Summary" className="grid grid-cols-1 sm:grid-cols-3 gap-px overflow-hidden rounded-xl border border-line bg-line">
-        {figures.map(({ label, value, icon: Icon, tone }) => (
-          <div key={label} className="relative bg-white px-5 py-4">
-            <span className={`absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-lg ${tone}`} aria-hidden>
-              <Icon className="h-[18px] w-[18px]" />
-            </span>
-            <span className="block text-[28px] font-semibold leading-none text-ink tabular-nums">{value}</span>
-            <span className="mt-2 block text-sm text-muted">{label}</span>
-          </div>
-        ))}
-      </section>
+      <TravelFigures items={figures} />
 
       {/* Request type */}
       <nav aria-label="Request type">
-        <ul className="inline-flex max-w-full overflow-x-auto rounded-lg bg-page p-1">
+        <ul className="inline-flex max-w-full gap-1 overflow-x-auto rounded-2xl border border-line bg-white p-1 [scrollbar-width:none]">
           {types.map((t) => {
             const on = sp.type === t.key
             return (
@@ -85,10 +82,11 @@ export default async function ApprovalsPage({
                 <Link
                   href={`/${orgSlug}/people/approvals${t.key ? "?type=" + t.key : ""}`}
                   aria-current={on ? "page" : undefined}
-                  className={`block whitespace-nowrap rounded-md px-3 py-1.5 text-sm transition-colors ${
-                    on ? "bg-white font-semibold text-ink shadow-sm" : "text-muted hover:text-ink"
+                  className={`inline-flex items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-medium transition-colors ${
+                    on ? "bg-ink text-white" : "text-muted hover:bg-page hover:text-ink"
                   }`}
                 >
+                  <t.icon className="h-4 w-4" aria-hidden />
                   {t.label}
                 </Link>
               </li>

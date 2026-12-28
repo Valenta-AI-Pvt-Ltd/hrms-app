@@ -1,4 +1,5 @@
 import { DashboardView, FilterBar } from "@/components/people/dashboard"
+import { LayoutDashboard } from "lucide-react"
 import { AddEmployees } from "@/components/people/add-employees"
 import { AgentHome } from "@/components/home/agent-home"
 import { getEmployeesDashboard } from "@/server/employees-dashboard"
@@ -72,13 +73,15 @@ export default async function EmployeesDashboardPage({
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      <div className="flex flex-col xl:flex-row xl:items-end xl:justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-semibold text-ink leading-tight">People overview</h1>
-          <p className="text-sm text-muted mt-1">Headcount, attendance and approvals for your workspace.</p>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3.5">
+          <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-ink text-white" aria-hidden><LayoutDashboard className="h-6 w-6" /></span>
+          <div className="min-w-0">
+            <p className="text-[13px] text-muted">Employees</p>
+            <h1 className="text-xl sm:text-2xl font-semibold text-ink leading-tight">People overview</h1>
+            <p className="text-sm text-muted mt-0.5">Headcount, attendance and approvals for your workspace</p>
+          </div>
         </div>
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-        <FilterBar departments={data.departments} locations={data.locations} />
         {ADMIN_ROLES.includes(actor.role) && (
           <AddEmployees
             orgSlug={orgSlug}
@@ -88,7 +91,9 @@ export default async function EmployeesDashboardPage({
             initialOpen={sp.add === "1" ? "add" : null}
           />
         )}
-        </div>
+      </div>
+      <div className="rounded-2xl border border-line bg-white p-2.5 sm:px-4">
+        <FilterBar toolbar departments={data.departments} locations={data.locations} />
       </div>
       <DashboardView data={data} orgSlug={orgSlug} assistant={assistant} />
     </div>

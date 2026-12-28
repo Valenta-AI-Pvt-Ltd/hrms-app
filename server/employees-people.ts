@@ -518,6 +518,9 @@ export type OrgCard = {
 
 export type OrgColumn = { title: string; selectedId: string | null; cards: OrgCard[] }
 
+/** A person with everyone reporting to them, for the full org tree. */
+export type OrgNode = OrgCard & { children: OrgNode[] }
+
 export async function getOrgChart(
   orgSlug: string,
   viewer: Viewer,
@@ -574,6 +577,9 @@ export async function getOrgChart(
 
   const roots = sorted(emps.filter((e) => !e.managerId || !byId.has(e.managerId)))
   const root = roots.find((r) => r.id === sel.root) ?? roots[0] ?? null
+  // The whole organisation, top people first (depth guard protects against loops)
+  const nodeOf = (c: OrgCard, depth = 0): OrgNode => ({ ...c, children: depth > 20 ? [] : sorted(kids.get(c.id) ?? []).map((k) => nodeOf(k, depth + 1)) })
+  const tree = roots.map((r) => nodeOf(r))
 
   if (!root) {
     return {
@@ -582,6 +588,7 @@ export async function getOrgChart(
       path: [] as string[],
       summary: "No employees yet.",
       otherRoots: [] as OrgCard[],
+      tree,
     }
   }
 
@@ -632,6 +639,7 @@ export async function getOrgChart(
     path,
     summary,
     otherRoots: roots.filter((r) => r.id !== root.id),
+    tree,
     // The next level down for each person in the shown team (for "expand" on their card)
     teamOf: Object.fromEntries(last.cards.map((m) => [m.id, sorted(kids.get(m.id) ?? [])])) as Record<string, OrgCard[]>,
   }

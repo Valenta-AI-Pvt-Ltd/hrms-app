@@ -63,7 +63,8 @@ export function useCheckIn(orgSlug: string, geofence: GeofenceMode, onDone?: () 
     message,
     askReason,
     cancelReason: () => { setAskReason(false); setMessage(null) },
-    checkIn: (mode: "office" | "wfh") =>
+    // "auto": the server picks office or home from approved requests; the position is only kept for the office
+    checkIn: (mode: "office" | "wfh" | "auto") =>
       send(async () => {
         setAskReason(false)
         const pos = mode === "wfh" ? null : await locate() // working from home: the location is not asked for

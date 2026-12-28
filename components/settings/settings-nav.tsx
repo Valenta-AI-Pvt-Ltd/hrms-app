@@ -34,8 +34,8 @@ export function SettingsNav({ orgSlug, groups }: { orgSlug: string; groups: Grou
                 href={href}
                 aria-current={on ? "page" : undefined}
                 className={cn(
-                  "inline-flex h-10 items-center gap-2 rounded-lg border px-3.5 text-sm",
-                  on ? "border-brand bg-brand-tint font-semibold text-brand-dark" : "border-line bg-white font-medium text-ink hover:border-brand/40"
+                  "inline-flex h-10 items-center gap-2 rounded-full border px-4 text-sm",
+                  on ? "border-ink bg-ink font-semibold text-white" : "border-line bg-white font-medium text-ink hover:border-brand-light"
                 )}
               >
                 <Icon className="h-4 w-4" aria-hidden /> {i.label}
@@ -46,7 +46,7 @@ export function SettingsNav({ orgSlug, groups }: { orgSlug: string; groups: Grou
       </ul>
 
       {/* Desktop: grouped list in a card */}
-      <div className="hidden overflow-hidden rounded-xl border border-line bg-white lg:block">
+      <div className="hidden overflow-hidden rounded-2xl border border-line bg-white lg:block">
         {groups.map((g, gi) => (
           <div key={g.title} className={cn("p-2", gi > 0 && "border-t border-line")}>
             <p className="px-3 pb-1.5 pt-2 text-[11px] font-semibold uppercase tracking-wider text-muted">{g.title}</p>
@@ -61,12 +61,12 @@ export function SettingsNav({ orgSlug, groups }: { orgSlug: string; groups: Grou
                     <Link
                       href={href}
                       aria-current={on ? "page" : undefined}
-                      className={cn("group flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors", on ? "bg-brand-tint" : "hover:bg-page")}
+                      className={cn("group flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors", on ? "bg-brand-tint" : "hover:bg-page")}
                     >
                       <span
                         className={cn(
-                          "flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg",
-                          on ? "bg-brand text-white" : "bg-page text-muted group-hover:text-ink"
+                          "flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl",
+                          on ? "bg-ink text-white" : "bg-page text-muted group-hover:text-ink"
                         )}
                         aria-hidden
                       >

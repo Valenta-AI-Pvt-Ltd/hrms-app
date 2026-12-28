@@ -156,7 +156,7 @@ export async function clearanceExport(actor: Actor, f: ClearanceFilters, signers
 /* ---------------- Changes ---------------- */
 
 type Leaving = { name: string; employeeId: string; managerId: string | null }
-const notice = ({ orgId, orgSlug }: Actor, id: string) => ({ orgId, type: "hrdesk", link: `/${orgSlug}/hr-desk/clearance?open=${id}` })
+const notice = ({ orgId, orgSlug }: Actor, id: string) => ({ orgId, type: "hrdesk", link: `/${orgSlug}/hr-desk/clearance/${id}` })
 
 async function relievingDay(orgId: string, day: string, joinDate: Date | null): Promise<Date> {
   const date = new Date(day)

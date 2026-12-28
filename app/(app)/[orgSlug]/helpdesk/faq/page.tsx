@@ -20,7 +20,7 @@ export default async function FaqPage({ params, searchParams }: { params: Promis
   return (
     <div className="space-y-5">
       <CasesTabs orgSlug={orgSlug} page="faq" isHr={isHrRole(actor.role)} />
-      <FaqView faqs={faqs} initialQuery={typeof sp.q === "string" ? sp.q : ""} />
+      <FaqView orgSlug={orgSlug} faqs={faqs} initialQuery={typeof sp.q === "string" ? sp.q : ""} />
     </div>
   )
 }

@@ -38,7 +38,11 @@ export async function currentDetails(db: Db, orgId: string, employeeId: string):
   }
 }
 
-const read = (json: Prisma.JsonValue) => json as unknown as Changes
+// Tolerates a stored value without one of its parts, so one odd row cannot break the whole list
+const read = (json: Prisma.JsonValue): Changes => {
+  const c = (json ?? {}) as Partial<Changes>
+  return { fields: c.fields ?? {}, lists: c.lists ?? {} }
+}
 
 export async function waitingRequest(db: Db, orgId: string, employeeId: string) {
   const r = await db.profileChangeRequest.findFirst({ where: { orgId, openFor: employeeId }, select: { id: true, changes: true, payment: true, fields: true } })

@@ -43,7 +43,7 @@ export function PaymentView({
 
   return (
     <>
-      <dl className="grid gap-5 sm:grid-cols-2">
+      <dl className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
         {PAYMENT_FIELDS.map((f) => {
           const v = full?.[f.key] ?? values[f.key]
           return (

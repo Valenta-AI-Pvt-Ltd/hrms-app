@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { CalendarClock } from "lucide-react"
 import { notFound } from "next/navigation"
 import { requireActor } from "@/lib/access"
 import { unscopedPrisma } from "@/lib/prisma"
@@ -55,9 +56,14 @@ export default async function TimesheetsPage({ params, searchParams }: { params:
     <div className="space-y-5">
       <div className="space-y-4 print:hidden">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="text-sm text-muted">Time{me && ` · ${me.displayName ?? `${me.firstName} ${me.lastName}`}`}</p>
-            <h1 className="text-xl font-semibold leading-tight text-ink sm:text-2xl">{tab === "approvals" ? "Timesheets to approve" : tab === "timesheet" ? "My timesheet" : "Timesheets"}</h1>
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-ink text-white" aria-hidden>
+              <CalendarClock className="h-6 w-6" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm text-muted">Time{me && ` · ${me.displayName ?? `${me.firstName} ${me.lastName}`}`}</p>
+              <h1 className="text-xl font-semibold leading-tight text-ink sm:text-2xl">{tab === "approvals" ? "Timesheets to approve" : tab === "timesheet" ? "My timesheet" : "Timesheets"}</h1>
+            </div>
           </div>
           {approves && actor.employeeId && (
             <nav aria-label="Whose timesheets" className="flex rounded-full border border-line bg-white p-1">

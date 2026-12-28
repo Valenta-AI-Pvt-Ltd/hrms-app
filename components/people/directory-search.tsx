@@ -97,7 +97,7 @@ export function DirectorySearch({ orgSlug, defaultValue, view, department, locat
           role="combobox"
           aria-expanded={open && shown.length > 0}
           aria-controls="people-suggestions"
-          className="w-full h-10 rounded-lg border border-gray-300 bg-white pl-10 pr-4 text-sm text-ink placeholder:text-gray-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+          className="h-11 w-full rounded-xl border border-brand-light/50 bg-white pl-10 pr-4 text-sm text-ink shadow-sm shadow-ink/[0.03] placeholder:text-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
           style={{ paddingLeft: 40 }}
         />
         {view && <input type="hidden" name="view" value={view} />}
@@ -109,7 +109,7 @@ export function DirectorySearch({ orgSlug, defaultValue, view, department, locat
         <ul
           id="people-suggestions"
           role="listbox"
-          className="absolute left-0 right-0 top-full z-20 mt-1 overflow-hidden rounded-xl border border-line bg-white shadow-lg"
+          className="absolute left-0 right-0 top-full z-20 mt-1.5 overflow-hidden rounded-2xl border border-brand-light/40 bg-white shadow-[0_20px_50px_rgba(10,39,53,0.15)]"
         >
           {shown.map((s, i) => (
             <li key={s.id} role="option" aria-selected={i === active}>
@@ -118,7 +118,7 @@ export function DirectorySearch({ orgSlug, defaultValue, view, department, locat
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pick(s)}
                 onMouseEnter={() => setActive(i)}
-                className={`flex w-full items-center justify-between gap-3 px-4 py-2 text-left text-sm ${
+                className={`flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm ${
                   i === active ? "bg-brand-tint" : "hover:bg-page"
                 }`}
               >

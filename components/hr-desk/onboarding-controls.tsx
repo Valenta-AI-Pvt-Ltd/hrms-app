@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { Plus } from "lucide-react"
 import { mainBtn, Panel, Saved, FormButtons } from "@/components/it-assets/panel"
 import { PersonPicker, type Picked } from "@/components/it-assets/person-picker"
 import { RunMessage } from "@/components/ui/run-message"
@@ -80,7 +81,7 @@ function AddJoiner({ orgSlug }: { orgSlug: string }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={`${mainBtn} flex-1 whitespace-nowrap sm:flex-none`}>Add new joiner</button>
+      <button type="button" onClick={() => setOpen(true)} className={`${mainBtn} flex-1 gap-1.5 whitespace-nowrap sm:flex-none`}><Plus className="h-4 w-4" aria-hidden /> Add new joiner</button>
       {open && <JoinerForm orgSlug={orgSlug} onClose={() => setOpen(false)} />}
     </>
   )

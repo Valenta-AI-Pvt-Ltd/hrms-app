@@ -34,6 +34,7 @@ export default async function NotificationsPage({
         title: n.title,
         body: n.body,
         link: n.link,
+        type: n.type,
         isRead: n.isRead,
         createdAt: n.createdAt.toISOString(),
       }))}

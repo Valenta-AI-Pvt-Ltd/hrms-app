@@ -46,7 +46,7 @@ export function AppShell({ children, unread, ...user }: Props) {
   }, [menuOpen])
 
   return (
-    <div className="min-h-screen bg-white">
+    <div className="min-h-screen bg-page">
       <Sidebar orgSlug={user.orgSlug} orgName={user.orgName} plan={user.plan} role={user.role} open={menuOpen} onClose={() => setMenuOpen(false)} />
 
       {menuOpen && (
@@ -68,8 +68,8 @@ export function AppShell({ children, unread, ...user }: Props) {
         onMenu={() => setMenuOpen(true)}
       />
 
-      <main className="lg:pl-60 pt-14 print:p-0">
-        <div className="w-full max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8 lg:py-6 print:p-0">
+      <main className="lg:pl-60 3xl:pl-72 pt-14 print:p-0">
+        <div className="mx-auto w-full max-w-[1920px] px-4 py-5 sm:px-6 lg:px-8 lg:py-6 print:p-0">
           {children}
         </div>
       </main>

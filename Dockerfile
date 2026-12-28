@@ -19,5 +19,6 @@ COPY . .
 
 EXPOSE 3000
 
-# Apply migrations (a no-op when the seeded dump is already loaded), then start the dev server.
-CMD ["sh", "-c", "npx prisma migrate deploy && npm run dev -- -H 0.0.0.0 -p 3000"]
+# Apply migrations, add the demo data (prisma/seed.ts does nothing when the "demo" workspace
+# already exists), then start the dev server.
+CMD ["sh", "-c", "npx prisma migrate deploy && npx prisma db seed && npm run dev -- -H 0.0.0.0 -p 3000"]

@@ -4,7 +4,7 @@ import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useState, useTransition } from "react"
 import {
-  Users, Briefcase, CalendarOff, Clock, Check, Cake, PartyPopper, Inbox, ChevronDown, X, SlidersHorizontal,
+  Users, Briefcase, CalendarOff, Clock, Check, Cake, PartyPopper, Inbox, ChevronDown, X, SlidersHorizontal, LayoutDashboard, Network, CheckCheck, BarChart3, ChevronRight,
 } from "lucide-react"
 import { Avatar } from "@/components/ui/avatar"
 import type { DashboardData } from "@/server/employees-dashboard"
@@ -17,11 +17,11 @@ export function PeopleTabs({ orgSlug, canManage, canApprove }: { orgSlug: string
   const pathname = usePathname()
   const base = `/${orgSlug}/people`
   const all = [
-    { label: "Dashboard", href: base, show: canManage },
-    { label: "Directory", href: `${base}/directory`, show: true },
-    { label: "Org chart", href: `${base}/org-chart`, show: true },
-    { label: "Approvals", href: `${base}/approvals`, show: canApprove },
-    { label: "Reports", href: `${base}/reports`, show: canManage },
+    { label: "Dashboard", href: base, show: canManage, icon: LayoutDashboard },
+    { label: "Directory", href: `${base}/directory`, show: true, icon: Users },
+    { label: "Org chart", href: `${base}/org-chart`, show: true, icon: Network },
+    { label: "Approvals", href: `${base}/approvals`, show: canApprove, icon: CheckCheck },
+    { label: "Reports", href: `${base}/reports`, show: canManage, icon: BarChart3 },
   ]
   const tabs = all.filter((t) => t.show)
 
@@ -31,21 +31,21 @@ export function PeopleTabs({ orgSlug, canManage, canApprove }: { orgSlug: string
   return (
     <nav
       aria-label="People sections"
-      className="-mx-4 sm:mx-0 mb-6 px-4 sm:px-0 flex gap-1 sm:gap-6 border-b border-line overflow-x-auto [scrollbar-width:none]"
+      className="relative mb-6 flex w-fit max-w-full gap-1 overflow-x-auto rounded-2xl border border-line bg-white p-1 [scrollbar-width:none]"
     >
       {tabs.map((t) => {
         const active = pathname === t.href
+        const Icon = t.icon
         return (
           <Link
             key={t.href}
             href={t.href}
             aria-current={active ? "page" : undefined}
-            className={`-mb-px whitespace-nowrap px-2 sm:px-0 pb-3 pt-1 text-sm border-b-2 transition-colors ${
-              active
-                ? "border-brand font-semibold text-brand"
-                : "border-transparent text-muted hover:text-ink"
+            className={`inline-flex items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
+              active ? "bg-ink text-white" : "text-muted hover:bg-page hover:text-ink"
             }`}
           >
+            <Icon className="h-4 w-4" aria-hidden />
             {t.label}
           </Link>
         )
@@ -73,7 +73,7 @@ function Select({
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="h-10 w-full sm:w-auto sm:min-w-[180px] appearance-none rounded-lg border border-gray-300 bg-white pl-3 pr-9 text-sm text-ink focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+        className="h-10 w-full sm:w-auto sm:min-w-[180px] appearance-none rounded-full border border-line bg-white pl-4 pr-9 text-sm text-ink focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
       >
         {children}
       </select>
@@ -139,10 +139,10 @@ export function FilterBar({
   return (
     <div className="flex flex-col sm:flex-row sm:items-center gap-3">
       <span className="inline-flex items-center gap-2 text-sm font-medium text-ink flex-shrink-0">
-        <SlidersHorizontal className="h-4 w-4 text-brand" aria-hidden /> Filter by
+        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-tint text-brand" aria-hidden><SlidersHorizontal className="h-4 w-4" /></span> Filter by
       </span>
       <div className="grid grid-cols-2 sm:flex gap-2">{selects}</div>
-      <p className="text-sm text-muted sm:ml-auto" aria-live="polite">
+      <p className={`text-sm text-muted sm:ml-auto ${active.length === 0 ? "hidden sm:block" : ""}`} aria-live="polite">
         {active.length === 0 ? "Showing everyone" : <>Showing <span className="font-medium text-ink">{active.join(", ")}</span></>}
         {active.length > 0 && (
           <button type="button" onClick={clearAll} className="ml-3 font-semibold text-brand hover:text-brand-dark">
@@ -168,19 +168,19 @@ function Panel({
   children: React.ReactNode
 }) {
   return (
-    <section className="bg-white border border-line rounded-xl flex flex-col">
-      <div className="flex items-center gap-2.5 px-5 pt-4 pb-2">
-        <Icon className="h-[18px] w-[18px] text-brand flex-shrink-0" />
-        <h2 className="text-[15px] font-semibold text-ink flex-1 min-w-0 truncate">{title}</h2>
+    <section className="flex flex-col overflow-hidden rounded-2xl border border-line bg-white">
+      <div className="flex items-center gap-3 border-b border-line px-5 py-3.5">
+        <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-brand-tint text-brand" aria-hidden><Icon className="h-[18px] w-[18px]" /></span>
+        <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink">{title}</h2>
         {aside}
       </div>
-      <div className="px-5 pb-4 pt-1 flex-1 min-h-0 overflow-y-auto">{children}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
     </section>
   )
 }
 
 function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="py-3 text-sm text-muted">{children}</p>
+  return <p className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-sm text-muted">{children}</p>
 }
 
 /* ---------- Key figures: one strip, split by thin lines (same as Home) ---------- */
@@ -193,36 +193,35 @@ type Figure = {
   attention?: boolean
   /** part of the headcount (0..1): shows a thin bar and a percentage */
   share?: number
+  tone: "brand" | "green" | "violet" | "amber"
+}
+
+const FIGURE_TONES = {
+  brand: { tile: "bg-brand-tint text-brand", bar: "bg-brand" },
+  green: { tile: "bg-emerald-50 text-emerald-700", bar: "bg-emerald-500" },
+  violet: { tile: "bg-violet-50 text-violet-700", bar: "bg-violet-500" },
+  amber: { tile: "bg-amber-50 text-amber-700", bar: "bg-amber-500" },
 }
 
 function FigureStrip({ figures }: { figures: Figure[] }) {
   return (
-    <section
-      aria-label="Key figures"
-      className="grid grid-cols-2 xl:grid-cols-4 rounded-xl border border-line overflow-hidden bg-line gap-px"
-    >
-      {figures.map(({ label, value, sub, icon: Icon, attention, share }) => (
-        <div key={label} className="relative flex flex-col bg-white px-5 py-4">
-          <span
-            className={`absolute right-4 top-4 h-9 w-9 rounded-lg flex items-center justify-center ${attention ? "bg-brand text-white" : "bg-brand-tint text-brand"}`}
-            aria-hidden
-          >
-            <Icon className="h-[18px] w-[18px]" />
-          </span>
-          <span className={`block text-[28px] font-semibold leading-none tabular-nums ${attention ? "text-brand" : "text-ink"}`}>
-            {value.toLocaleString("en-IN")}
-          </span>
-          <span className="mt-2 block text-sm font-medium text-ink">{label}</span>
-          <span className="block text-xs text-muted">{sub}</span>
+    <section aria-label="Key figures" className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+      {figures.map(({ label, value, sub, icon: Icon, attention, share, tone }) => (
+        <div key={label} className={`flex flex-col rounded-2xl border bg-white p-4 sm:p-5 ${attention ? "border-amber-200" : "border-line"}`}>
+          <div className="flex items-center gap-2.5">
+            <span className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl ${FIGURE_TONES[tone].tile}`} aria-hidden>
+              <Icon className="h-[18px] w-[18px]" />
+            </span>
+            <span className="min-w-0 text-sm font-medium leading-tight text-muted">{label}</span>
+          </div>
+          <span className="mt-3 block text-[28px] font-semibold leading-none tabular-nums text-ink">{value.toLocaleString("en-IN")}</span>
+          <span className={`mt-1.5 block truncate text-xs ${attention ? "font-medium text-amber-800" : "text-muted"}`}>{sub}</span>
           {share !== undefined && (
-            <span className="mt-3 flex items-center gap-2">
+            <span className="mt-auto flex items-center gap-2 pt-3">
               <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-page" aria-hidden>
-                <span
-                  className={`block h-full rounded-full ${attention ? "bg-brand" : "bg-brand/60"}`}
-                  style={{ width: `${Math.round(Math.min(1, Math.max(0, share)) * 100)}%` }}
-                />
+                <span className={`block h-full rounded-full ${FIGURE_TONES[tone].bar}`} style={{ width: `${Math.round(Math.min(1, Math.max(0, share)) * 100)}%` }} />
               </span>
-              <span className="text-xs font-medium text-muted tabular-nums">{Math.round(share * 100)}%</span>
+              <span className="text-xs font-semibold tabular-nums text-ink">{Math.round(share * 100)}%</span>
             </span>
           )}
         </div>
@@ -247,21 +246,21 @@ export function DashboardView({
     <div className="space-y-5">
       <FigureStrip
         figures={[
-          { label: "Headcount", value: data.headcount, sub: `${data.newThisMonth} new this month`, icon: Users },
-          { label: "Working today", value: data.workingToday, sub: `${data.workingFromHome} from home`, icon: Briefcase, share: data.headcount ? data.workingToday / data.headcount : 0 },
-          { label: "On leave", value: data.onLeave, sub: `${data.onLeaveInMyTeam} in your team`, icon: CalendarOff, share: data.headcount ? data.onLeave / data.headcount : 0 },
-          { label: "Yet to check in", value: data.yetToCheckIn, sub: `As of ${data.asOf}`, icon: Clock, attention: data.yetToCheckIn > 0, share: data.headcount ? data.yetToCheckIn / data.headcount : 0 },
+          { label: "Headcount", value: data.headcount, sub: `${data.newThisMonth} new this month`, icon: Users, tone: "brand" },
+          { label: "Working today", value: data.workingToday, sub: `${data.workingFromHome} from home`, icon: Briefcase, tone: "green", share: data.headcount ? data.workingToday / data.headcount : 0 },
+          { label: "On leave", value: data.onLeave, sub: `${data.onLeaveInMyTeam} in your team`, icon: CalendarOff, tone: "violet", share: data.headcount ? data.onLeave / data.headcount : 0 },
+          { label: "Yet to check in", value: data.yetToCheckIn, sub: `As of ${data.asOf}`, icon: Clock, tone: "amber", attention: data.yetToCheckIn > 0, share: data.headcount ? data.yetToCheckIn / data.headcount : 0 },
         ]}
       />
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 xl:items-stretch">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-3 xl:items-stretch">
         <div className="xl:col-span-2 space-y-5">
           <ApprovalsInbox items={data.approvals} orgSlug={orgSlug} />
           {assistant}
-          <Celebrations {...data.celebrations} />
         </div>
-        <div className="relative xl:min-h-[24rem] xl:[&>section]:absolute xl:[&>section]:inset-0">
+        <div className="space-y-5">
           <HeadcountByDepartment rows={data.headcountByDepartment} />
+          <Celebrations {...data.celebrations} />
         </div>
       </div>
     </div>
@@ -279,6 +278,8 @@ function ApprovalsInbox({
 }) {
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState("")
+  const MAX = 6
+  const shown = items.slice(0, MAX)
   const [rejectingKey, setRejectingKey] = useState<string | null>(null)
   const [reason, setReason] = useState("")
 
@@ -308,8 +309,9 @@ function ApprovalsInbox({
       title="Approvals inbox"
       icon={Inbox}
       aside={
-        <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-brand-tint text-brand whitespace-nowrap">
-          {items.length} pending
+        <span className="flex items-center gap-2">
+          <span className="whitespace-nowrap rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">{items.length} pending</span>
+          {items.length > 0 && <Link href={`/${orgSlug}/people/approvals`} className="hidden items-center gap-1 rounded-full px-2.5 py-1 text-sm font-semibold text-brand hover:bg-brand-tint sm:inline-flex">Open all <ChevronRight className="h-4 w-4" aria-hidden /></Link>}
         </span>
       }
     >
@@ -321,20 +323,22 @@ function ApprovalsInbox({
       {items.length === 0 ? (
         <Empty>Nothing to approve. New requests will show here.</Empty>
       ) : (
-        <ul className="-my-1 divide-y divide-line">
-          {items.map((a) => {
+        <>
+        <ul className="space-y-2">
+          {shown.map((a) => {
             const k = a.kind + a.id
             return (
-              <li key={k} className="py-3">
-                <div className="flex items-center gap-3">
-                  <Avatar name={a.employeeName} image={a.employeeImage} className="h-9 w-9 bg-page text-xs font-bold text-ink" />
-                  <div className="min-w-0 flex-1">
+              <li key={k} className="rounded-xl border border-line p-3 transition-colors hover:bg-page/50">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Avatar name={a.employeeName} image={a.employeeImage} className="h-10 w-10 text-xs font-bold" />
+                  <div className="min-w-[10rem] flex-1">
                     <p className="text-sm font-semibold text-ink truncate">{a.employeeName}</p>
-                    <p className="text-xs text-muted truncate">
-                      <span className="font-medium text-brand">{a.kind}</span> · {a.detail}
+                    <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted">
+                      <span className={`inline-flex flex-shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${a.kind === "Leave" ? "bg-violet-50 text-violet-700" : "bg-brand-tint text-brand"}`}>{a.kind === "Leave" ? <CalendarOff className="h-3 w-3" aria-hidden /> : <Clock className="h-3 w-3" aria-hidden />}{a.kind}</span>
+                      <span className="truncate">{a.detail}</span>
                     </p>
                   </div>
-                  <div className="flex flex-shrink-0 gap-2">
+                  <div className="ml-auto flex flex-shrink-0 gap-2">
                     {a.kind === "Timesheet" && (
                       <button
                         type="button"
@@ -343,7 +347,7 @@ function ApprovalsInbox({
                           setRejectingKey(rejectingKey === k ? null : k)
                           setReason("")
                         }}
-                        className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white text-[13px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+                        className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-white text-[13px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
                       >
                         {rejectingKey === k ? <X className="h-4 w-4" aria-hidden /> : null}
                         <span className={rejectingKey === k ? "hidden sm:inline" : ""}>
@@ -356,7 +360,7 @@ function ApprovalsInbox({
                       type="button"
                       disabled={pending}
                       onClick={() => approve(a)}
-                      className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 text-white text-[13px] font-semibold hover:bg-emerald-700 disabled:opacity-60"
+                      className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-full bg-emerald-600 text-white text-[13px] font-semibold hover:bg-emerald-700 disabled:opacity-60"
                     >
                       <Check className="h-4 w-4" aria-hidden />
                       <span className="hidden sm:inline">Approve</span>
@@ -373,14 +377,14 @@ function ApprovalsInbox({
                       onChange={(e) => setReason(e.target.value)}
                       maxLength={500}
                       placeholder="Why is it being sent back? The employee will see this."
-                      className="h-10 min-w-0 flex-1 rounded-lg border border-red-200 bg-white px-3 text-sm text-ink focus:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-100"
+                      className="h-10 min-w-0 flex-1 rounded-xl border border-red-200 bg-white px-3 text-sm text-ink focus:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-100"
                       autoFocus
                     />
                     <button
                       type="button"
                       disabled={pending || reason.trim().length < 3}
                       onClick={() => sendBack(a)}
-                      className="h-10 px-4 rounded-lg bg-red-600 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                      className="h-10 px-4 rounded-full bg-red-600 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
                     >
                       Send back
                     </button>
@@ -390,6 +394,12 @@ function ApprovalsInbox({
             )
           })}
         </ul>
+        {items.length > MAX && (
+          <Link href={`/${orgSlug}/people/approvals`} className="mt-3 flex items-center justify-center gap-1 rounded-xl border border-dashed border-line py-2.5 text-sm font-semibold text-brand hover:bg-brand-tint/40">
+            See {items.length - MAX} more in Approvals <ChevronRight className="h-4 w-4" aria-hidden />
+          </Link>
+        )}
+        </>
       )}
     </Panel>
   )
@@ -410,7 +420,7 @@ function HeadcountByDepartment({
   const shown = rows
   return (
     <Panel
-      title="Headcount by department"
+      title="By department"
       icon={Users}
       aside={rows.length > 0 ? <span className="text-xs text-muted">{rows.length} departments</span> : undefined}
     >
@@ -472,7 +482,7 @@ function NameChips({ names, empty }: { names: string[]; empty: string }) {
   return (
     <ul className="flex flex-wrap gap-1.5">
       {shown.map((n) => (
-        <li key={n} className="text-[13px] text-ink bg-page rounded-full px-2.5 py-1">
+        <li key={n} className="rounded-full bg-white px-2.5 py-1 text-[13px] text-ink ring-1 ring-inset ring-line">
           {n}
         </li>
       ))}
@@ -498,15 +508,15 @@ function Celebrations({
 }: DashboardData["celebrations"]) {
   return (
     <Panel title="Celebrations" icon={PartyPopper}>
-      <div className="space-y-4">
-        <div>
-          <p className="flex items-center gap-2 text-sm font-semibold text-ink mb-2">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
+        <div className="rounded-xl bg-page/60 p-3.5">
+          <p className="flex items-center gap-2 text-sm font-semibold text-ink mb-2.5">
             <Cake className="h-4 w-4 text-brand" aria-hidden /> Birthdays this week
           </p>
           <NameChips names={birthdays} empty="No birthdays this week." />
         </div>
-        <div>
-          <p className="flex items-center gap-2 text-sm font-semibold text-ink mb-2">
+        <div className="rounded-xl bg-page/60 p-3.5">
+          <p className="flex items-center gap-2 text-sm font-semibold text-ink mb-2.5">
             <Users className="h-4 w-4 text-brand" aria-hidden /> New hires
           </p>
           <NameChips names={newHires} empty="No new hires recently." />

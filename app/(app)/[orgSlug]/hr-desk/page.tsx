@@ -2,7 +2,8 @@ import { DeskHeader } from "@/components/hr-desk/desk-header"
 import { RaiseRequest } from "@/components/hr-desk/raise-request"
 import { RequestControls } from "@/components/hr-desk/request-controls"
 import { RequestList } from "@/components/hr-desk/request-list"
-import { Figures } from "@/components/it-assets/parts"
+import { CircleCheckBig, Flame, Inbox, MailOpen } from "lucide-react"
+import { TravelFigures } from "@/components/travel/figures"
 import { requirePageRole } from "@/lib/access"
 import { canExport } from "@/lib/export"
 import { deskShowing, readRequestFilters } from "@/lib/hr-desk"
@@ -26,12 +27,12 @@ export default async function HrDeskPage({ params, searchParams }: { params: Pro
       <RequestControls orgSlug={orgSlug} filters={filters} options={deskShowing(hr)} lists={r.lists} mayExport={canExport(actor.role)}>
         <RaiseRequest orgSlug={orgSlug} me={me} isHr={hr} />
       </RequestControls>
-      <Figures
+      <TravelFigures
         items={[
-          { label: "Total requests", value: r.counts.all, note: "in this view" },
-          { label: "Open", value: r.counts.OPEN, note: "waiting for HR" },
-          { label: "Resolved", value: r.counts.COMPLETED, note: "closed by HR" },
-          { label: "High priority", value: r.high, note: "raised as urgent" },
+          { label: "Total requests", value: r.counts.all, note: "in this view", icon: Inbox, tone: "brand" },
+          { label: "Open", value: r.counts.OPEN, note: "waiting for HR", icon: MailOpen, tone: "amber" },
+          { label: "Resolved", value: r.counts.COMPLETED, note: "closed by HR", icon: CircleCheckBig, tone: "green" },
+          { label: "High priority", value: r.high, note: "raised as urgent", icon: Flame, tone: "red", alert: r.high > 0 },
         ]}
       />
       <RequestList orgSlug={orgSlug} isHr={hr} filters={filters} rows={r.rows} opened={r.opened} counts={r.counts} total={r.total} page={r.page} pages={r.pages} />

@@ -1,9 +1,9 @@
 "use client"
 
 import { useState, useTransition } from "react"
-import { FileText } from "lucide-react"
+import { FileText, Laptop, Plane, Receipt } from "lucide-react"
 import { approveRelatedForm, rejectRelatedForm } from "@/server/actions/related-forms"
-import { DecisionBar, RequestHead } from "@/components/people/profile-requests"
+import { cardCls, DecisionBar, RequestHead } from "@/components/people/profile-requests"
 import type { Line } from "@/lib/related-forms"
 import type { FormRequestRow } from "@/server/related-forms"
 
@@ -15,7 +15,7 @@ export function FormRequests({ rows, orgSlug }: { rows: FormRequestRow[]; orgSlu
   return (
     <section aria-label="Forms" className="space-y-3">
       {message && (
-        <p role={message.ok ? "status" : "alert"} className={`text-sm ${message.ok ? "text-emerald-700" : "text-red-700"}`}>
+        <p role={message.ok ? "status" : "alert"} className={`rounded-xl border px-4 py-2.5 text-sm ${message.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-red-200 bg-red-50 text-red-800"}`}>
           {message.text}
         </p>
       )}
@@ -28,17 +28,23 @@ export function FormRequests({ rows, orgSlug }: { rows: FormRequestRow[]; orgSlu
 
 function EntryLines({ lines, children }: { lines: Line[]; children?: React.ReactNode }) {
   return (
-    <dl className="grid gap-x-4 gap-y-3 text-sm sm:grid-cols-2">
+    <dl className="grid gap-2.5 text-sm sm:grid-cols-2">
       {lines.map((l) => (
-        <div key={l.label} className={l.wide ? "min-w-0 sm:col-span-2" : "min-w-0"}>
-          <dt className="text-xs font-medium text-muted">{l.label}</dt>
-          <dd className="whitespace-pre-line break-words font-medium text-ink">{l.value}</dd>
+        <div key={l.label} className={`min-w-0 rounded-xl border border-line px-3.5 py-2.5 ${l.wide ? "sm:col-span-2" : ""}`}>
+          <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted">{l.label}</dt>
+          <dd className="mt-0.5 whitespace-pre-line break-words font-medium text-ink">{l.value}</dd>
         </div>
       ))}
       {children}
     </dl>
   )
 }
+
+/** An icon and colour for each kind of form, by its name. */
+const kindLook = (what: string) =>
+  /travel/i.test(what) ? { icon: Plane, tone: "bg-violet-50 text-violet-700" }
+  : /expense/i.test(what) ? { icon: Receipt, tone: "bg-amber-50 text-amber-800" }
+  : { icon: Laptop, tone: "bg-brand-tint text-brand" }
 
 function FormRequest({ row: r, orgSlug, onDone }: { row: FormRequestRow; orgSlug: string; onDone: (m: { ok: boolean; text: string }) => void }) {
   const [pending, start] = useTransition()
@@ -50,13 +56,13 @@ function FormRequest({ row: r, orgSlug, onDone }: { row: FormRequestRow; orgSlug
     })
 
   return (
-    <article aria-label={`${r.what} from ${r.name}`} className="rounded-xl border border-line bg-white">
-      <RequestHead orgSlug={orgSlug} employeeId={r.employeeId} name={r.name} image={r.image} line={`${r.employeeCode} · ${r.what} · sent ${r.sentOn}`} />
-      <div className="px-4 py-3">
+    <article aria-label={`${r.what} from ${r.name}`} className={cardCls}>
+      <RequestHead orgSlug={orgSlug} employeeId={r.employeeId} name={r.name} image={r.image} code={r.employeeCode} sentOn={r.sentOn} kind={r.what} {...kindLook(r.what)} />
+      <div className="p-4 sm:px-5">
         <EntryLines lines={r.lines}>
           {r.files.length > 0 && (
-            <div className="min-w-0 sm:col-span-2">
-              <dt className="text-xs font-medium text-muted">Files</dt>
+            <div className="min-w-0 rounded-xl border border-line px-3.5 py-2.5 sm:col-span-2">
+              <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted">Files</dt>
               {r.files.map((f) => (
                 <dd key={f.id}>
                   <a
