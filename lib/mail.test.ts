@@ -1,3 +1,6 @@
+import { mkdtemp, readdir, rm } from "fs/promises"
+import { tmpdir } from "os"
+import path from "path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const smtp = vi.hoisted(() => ({ options: [] as unknown[], sent: [] as unknown[], fail: false }))
@@ -104,5 +107,23 @@ describe("mailProvider: picking Gmail or Microsoft 365 from the env file", () =>
     expect(mailProvider()).toBe("gmail")
     set({})
     expect(mailProvider()).toBeNull()
+  })
+})
+
+describe("sendMail into MAIL_DIR", () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs() })
+
+  it("keeps every email sent to one address in the same millisecond", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "hrms-mail-"))
+    try {
+      for (const k of ["SMTP_USER", "SMTP_PASS", "MAIL_PROVIDER", "MS_GRAPH_TENANT_ID", "MS_GRAPH_CLIENT_ID", "MS_GRAPH_CLIENT_SECRET"]) vi.stubEnv(k, "")
+      vi.stubEnv("MAIL_DIR", dir)
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-01T00:00:00Z") })
+      const mail = { to: "same@example.com", subject: "Reset", html: "<p>Hi</p>" }
+      expect(await Promise.all([sendMail(mail), sendMail(mail), sendMail(mail)])).toEqual(["saved", "saved", "saved"])
+      expect(await readdir(dir)).toHaveLength(3)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })

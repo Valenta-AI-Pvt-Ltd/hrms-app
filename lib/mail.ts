@@ -1,4 +1,5 @@
 import "server-only"
+import { randomUUID } from "crypto"
 import { mkdir, writeFile } from "fs/promises"
 import path from "path"
 import nodemailer, { type Transporter } from "nodemailer"
@@ -124,7 +125,8 @@ export async function sendMail(m: Mail): Promise<MailResult> {
   const dir = process.env.MAIL_DIR
   if (!dir) return "off"
   await mkdir(dir, { recursive: true })
-  const name = `${new Date().toISOString().replace(/[:.]/g, "-")}-${m.to.replace(/[^a-z0-9@._-]/gi, "_")}.html`
+  // The random part keeps emails saved in the same millisecond apart
+  const name = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}-${m.to.replace(/[^a-z0-9@._-]/gi, "_")}.html`
   await writeFile(path.join(dir, name), `<!-- To: ${m.to.replace(/--/g, "")} | Subject: ${m.subject.replace(/--/g, "")} -->\n${m.html}`)
   return "saved"
 }
