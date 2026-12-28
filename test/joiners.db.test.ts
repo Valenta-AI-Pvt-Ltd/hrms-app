@@ -95,9 +95,9 @@ describe.skipIf(!enabled)("Onboarding: candidates, verify and convert", () => {
     expect(theirs.total).toBe(0)
   })
 
-  async function submitted(slots: string[]) {
+  async function submitted(slots: string[], personalEmail = sampleAdd.personalEmail) {
     const m = await srv()
-    const { id } = await m.addJoiner(as("hr"), { ...sampleAdd, reportingManagerId: managerId }, false)
+    const { id } = await m.addJoiner(as("hr"), { ...sampleAdd, personalEmail, reportingManagerId: managerId }, false)
     await db.joiner.update({ where: { id }, data: { stage: "SUBMITTED", submittedAt: new Date() } })
     for (const slot of slots) await db.joinerDocument.create({ data: { orgId: people.hr.orgId, joinerId: id, slot, name: `${slot}.pdf`, fileUrl: `local:${slot}`, status: "PENDING" } })
     return id
@@ -119,6 +119,34 @@ describe.skipIf(!enabled)("Onboarding: candidates, verify and convert", () => {
     expect(j?.convertedEmployeeId).toBeTruthy()
     const emp = await db.employee.findUnique({ where: { id: j!.convertedEmployeeId! } })
     expect(emp?.personalEmail).toBe(sampleAdd.personalEmail)
+  })
+
+  it("a candidate's roles at one company carry over to the new employee's profile", async () => {
+    const m = await srv()
+    const id = await submitted(REQUIRED, `roles-${Date.now()}@example.test`) // another candidate was already converted with the sample email
+    await db.joinerExperience.create({
+      data: {
+        joinerId: id, company: "Valenta", jobTitle: "Manager", current: "current", fromDate: "2020-01", toDate: null, order: 0,
+        roles: [
+          { jobTitle: "Developer", fromDate: "2020-01", toDate: "2021-12", description: "Web apps" },
+          { jobTitle: "Manager", fromDate: "2022-01", toDate: null, description: null },
+        ],
+      },
+    })
+    const review = await m.reviewData(as("hr"), id)
+    expect(review.entered.experience[0].roles.map((r) => r.jobTitle)).toEqual(["Developer", "Manager"])
+
+    for (const slot of REQUIRED) await m.decideDoc(as("hr"), id, slot, "verify", "")
+    await m.convertJoiner(as("hr"), id, null)
+    const j = await db.joiner.findUniqueOrThrow({ where: { id } })
+    const job = await db.employeeWorkExperience.findFirstOrThrow({ where: { employeeId: j.convertedEmployeeId! } })
+    expect(job.companyName).toBe("Valenta")
+    // Months become days: a role starts on the first and ends on the last day of its month
+    expect(job.roles).toEqual([
+      { jobTitle: "Developer", fromDate: "2020-01-01", toDate: "2021-12-31", description: "Web apps" },
+      { jobTitle: "Manager", fromDate: "2022-01-01", toDate: null, description: null },
+    ])
+    expect([job.jobTitle, job.fromDate, job.toDate]).toEqual(["Manager", new Date("2020-01-01"), null])
   })
 
   it("verifying the last required document moves a submitted candidate to READY", async () => {

@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
+import { RequiredMark } from "@/components/ui/required-mark"
 import { createGoal, updateGoal } from "@/server/actions/goals"
 
 export type GoalFormValues = {
@@ -71,8 +72,9 @@ export function GoalForm({
 
   return (
     <form onSubmit={submit} className="space-y-4 text-left">
+      <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
       <label className="block text-sm">
-        <span className="text-xs font-medium text-muted">Goal <span className="text-red-500">*</span></span>
+        <span className="text-xs font-medium text-muted">Goal<RequiredMark /></span>
         <input className={inputCls} value={form.title} onChange={set("title")} maxLength={120} required placeholder="For example: Launch 10 HR bots" />
       </label>
       <label className="block text-sm">

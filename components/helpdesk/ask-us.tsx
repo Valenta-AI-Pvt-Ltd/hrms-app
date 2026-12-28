@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils"
 import { raiseCaseAction } from "@/server/actions/helpdesk-cases"
 import type { CategoryCard } from "@/server/helpdesk-cases"
 import { catIcon } from "./cat-icons"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 // With no active categories, a request can still be raised; it is saved as a general one
 const GENERAL: CategoryCard = { id: "", name: "General request", description: "", icon: "HelpCircle", active: true, order: 0, tickets: 0 }
@@ -90,10 +91,10 @@ function RaiseCase({ orgSlug, category, onClose, onDone }: { orgSlug: string; ca
     <Panel title={`Ask Us · ${category.name}`} onClose={onClose} busy={pending}>
       <form className="space-y-4" onSubmit={submit}>
         {category.description && <p className="-mt-2 text-[13px] text-muted">{category.description}</p>}
-        <Field label={<>Subject <span className="text-red-600">*</span></>}>
+        <Field label={<>Subject<RequiredMark /></>}>
           <input required minLength={3} maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="A short summary of your request" className={fieldCls} />
         </Field>
-        <Field label={<>Describe your request <span className="text-red-600">*</span></>}>
+        <Field label={<>Describe your request<RequiredMark /></>}>
           <textarea required minLength={5} maxLength={2000} rows={5} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Add dates, amounts or anything that helps us answer quickly" className={cn(fieldCls, "h-auto py-2")} />
         </Field>
         <RunMessage message={message} />

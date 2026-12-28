@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import {
@@ -45,7 +46,7 @@ function DeptForm({
       className="grid gap-3 rounded-lg border border-line bg-page p-4 sm:grid-cols-2"
     >
       <label className="text-xs text-muted">
-        Name
+        Name<RequiredMark />
         <input required maxLength={80} className={input} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
       </label>
       <label className="text-xs text-muted">
@@ -76,10 +77,11 @@ function LocForm({
       onSubmit={(e) => { e.preventDefault(); onSubmit(f) }}
       className="grid gap-3 rounded-lg border border-line bg-page p-4 sm:grid-cols-2"
     >
-      <label className="text-xs text-muted">Name<input required maxLength={80} className={input} value={f.name} onChange={set("name")} /></label>
-      <label className="text-xs text-muted">City<input required maxLength={80} className={input} value={f.city} onChange={set("city")} /></label>
-      <label className="text-xs text-muted">Country<input required maxLength={60} className={input} value={f.country} onChange={set("country")} /></label>
-      <label className="text-xs text-muted">Time zone<input required className={input} value={f.timezone} onChange={set("timezone")} placeholder="Asia/Kolkata" /></label>
+      <p className="text-xs text-muted sm:col-span-2">Fields marked <span className="text-red-600">*</span> are required.</p>
+      <label className="text-xs text-muted">Name<RequiredMark /><input required maxLength={80} className={input} value={f.name} onChange={set("name")} /></label>
+      <label className="text-xs text-muted">City<RequiredMark /><input required maxLength={80} className={input} value={f.city} onChange={set("city")} /></label>
+      <label className="text-xs text-muted">Country<RequiredMark /><input required maxLength={60} className={input} value={f.country} onChange={set("country")} /></label>
+      <label className="text-xs text-muted">Time zone<RequiredMark /><input required className={input} value={f.timezone} onChange={set("timezone")} placeholder="Asia/Kolkata" /></label>
       <div className="flex gap-2 sm:col-span-2">
         <button type="submit" disabled={pending} className={primary}>{pending ? "Saving..." : submitLabel}</button>
         <button type="button" onClick={onCancel} className="px-3 text-sm text-muted">Cancel</button>

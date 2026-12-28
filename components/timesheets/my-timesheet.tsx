@@ -4,6 +4,7 @@ import { useState } from "react"
 import Link from "next/link"
 import { ChevronLeft, ChevronRight, Lock, Pencil, Plus, Trash2 } from "lucide-react"
 import { useDisplay } from "@/components/display-provider"
+import { RequiredMark } from "@/components/ui/required-mark"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { BREAK, clockMinutes, DAY_MINUTES, duration } from "@/lib/time-log"
@@ -225,8 +226,8 @@ function EntryForm({ orgSlug, date, entry, clients, projects, waiting, ask, star
             <option value="break">Break</option>
           </select>
         </label>
-        <label><span className={label}>From</span><input type="time" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} required className={field} /></label>
-        <label><span className={label}>To</span><input type="time" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} required className={field} /></label>
+        <label><span className={label}>From<RequiredMark /></span><input type="time" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} required className={field} /></label>
+        <label><span className={label}>To<RequiredMark /></span><input type="time" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} required className={field} /></label>
         <p className="col-span-2 self-end pb-2.5 text-sm tabular-nums text-muted sm:col-span-1">{length > 0 ? `${duration(length)} hours` : ""}</p>
       </div>
 
@@ -236,7 +237,7 @@ function EntryForm({ orgSlug, date, entry, clients, projects, waiting, ask, star
         </label>
       ) : (
         <fieldset className="space-y-2">
-          <legend className={label}>{entry ? "Project" : "Projects (pick one or more)"}</legend>
+          <legend className={label}>{entry ? "Project" : "Projects (pick one or more)"}<RequiredMark /></legend>
           {!entry && (
             <ProjectPicker
               choices={choices}

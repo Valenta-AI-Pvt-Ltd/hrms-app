@@ -5,7 +5,7 @@ import { isDay } from "@/lib/hr-desk"
 import { PER_DIEM_BANDS } from "@/lib/travel"
 import { run, valid, type RunResult } from "@/server/run"
 import {
-  decideTravelExpense, decideTravelRequest, markPaidExpense, removeTravelExpense, removeTravelRequest,
+  decideTravelExpense, decideTravelRequest, markPaidExpense, removeTravelExpense, removeTravelReceipt, removeTravelRequest,
   saveTravelExpense, saveTravelRequest, type Decision,
 } from "@/server/travel"
 
@@ -48,8 +48,14 @@ const expense = z.object({
   draft: z.boolean(),
 })
 
-export async function saveTravelExpenseAction(orgSlug: string, input: z.input<typeof expense>, expenseId?: string): Promise<RunResult> {
-  return run(orgSlug, "travel", (actor) => saveTravelExpense(actor, valid(expense, input), expenseId === undefined ? undefined : valid(id, expenseId)))
+export async function saveTravelExpenseAction(orgSlug: string, input: z.input<typeof expense>, expenseId?: string): Promise<RunResult & { id?: string }> {
+  let newId: string | undefined
+  const res = await run(orgSlug, "travel", async (actor) => {
+    const r = await saveTravelExpense(actor, valid(expense, input), expenseId === undefined ? undefined : valid(id, expenseId))
+    newId = r.id
+    return r.message
+  })
+  return { ...res, id: res.ok ? newId : undefined }
 }
 
 const decision = z.enum(["approve", "reject", "cancel"])
@@ -73,4 +79,8 @@ export async function markPaidExpenseAction(orgSlug: string, expenseId: string):
 
 export async function removeTravelExpenseAction(orgSlug: string, expenseId: string): Promise<RunResult> {
   return run(orgSlug, "travel", (actor) => removeTravelExpense(actor, valid(id, expenseId)))
+}
+
+export async function removeTravelReceiptAction(orgSlug: string, receiptId: string): Promise<RunResult> {
+  return run(orgSlug, "travel", (actor) => removeTravelReceipt(actor, valid(id, receiptId)))
 }

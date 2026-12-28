@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useState } from "react"
 import { Field, fieldCls, mainBtn, Panel, plainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
@@ -64,7 +65,7 @@ export function AllocationForm({ orgSlug, choices, lines, regions, places, editi
           {editing ? (
             <p className="text-[13px] font-semibold text-ink">Employee: <span className="font-normal">{editing.person.name} · {editing.person.code}</span></p>
           ) : (
-            <Field label={<>Employee <span className="text-red-600">*</span></>}>
+            <Field label={<>Employee<RequiredMark /></>}>
               <select required value={f.employeeId} onChange={(e) => setF(empty(choices.find((c) => c.id === e.target.value)))} className={fieldCls}>
                 {choices.length === 0 && <option value="">Nobody you can allocate</option>}
                 {choices.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.code}</option>)}
@@ -77,7 +78,7 @@ export function AllocationForm({ orgSlug, choices, lines, regions, places, editi
         <section className="space-y-4 rounded-2xl border border-line p-4">
           <h3 className="text-[15px] font-semibold text-ink">Allocation</h3>
           <fieldset>
-            <legend className="text-[13px] font-semibold text-ink">Status <span className="text-red-600">*</span></legend>
+            <legend className="text-[13px] font-semibold text-ink">Status<RequiredMark /></legend>
             <div className="mt-1.5 flex flex-wrap gap-2">
               {ALLOCATION_STATUSES.map((s) => (
                 <button key={s} type="button" aria-pressed={f.status === s} onClick={() => put({ status: s })}
@@ -88,13 +89,13 @@ export function AllocationForm({ orgSlug, choices, lines, regions, places, editi
             </div>
           </fieldset>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={<>Service region <span className="text-red-600">*</span></>}>
+            <Field label={<>Service region<RequiredMark /></>}>
               <PickOrType key={`r${round}`} what="service region" noComma choices={regions} max={MAX_REGION} value={f.region} onChange={(region) => put({ region })} />
             </Field>
-            <Field label={<>Service line <span className="text-red-600">*</span></>}>
+            <Field label={<>Service line<RequiredMark /></>}>
               <PickOrType key={`l${round}`} what="service line" choices={lines} max={80} value={f.line} onChange={(line) => put({ line })} />
             </Field>
-            <Field label={<>Start date <span className="text-red-600">*</span></>}>
+            <Field label={<>Start date<RequiredMark /></>}>
               <input type="date" required min={person?.joinDay ?? undefined} value={f.start} onChange={(e) => put({ start: e.target.value })} className={fieldCls} />
             </Field>
             <Field label={<>End date <span className="font-normal text-muted">(leave blank if ongoing)</span></>}>

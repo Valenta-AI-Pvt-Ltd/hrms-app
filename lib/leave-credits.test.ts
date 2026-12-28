@@ -50,7 +50,7 @@ it("gives comp off a code that HR can save again in Settings", () => {
 })
 
 describe("leaveDays", () => {
-  const calendar = (holidays: string[] = []) => contextFor({ weekendDays: [0, 6], holidays: holidays.map((date) => ({ date, name: "x", locationId: null, isOptional: false })) }, null)
+  const calendar = (holidays: string[] = []) => contextFor({ weekendDays: [0, 6], holidays: holidays.map((date) => ({ date, name: "x", locationId: null })) }, null)
   const days = (...a: Parameters<typeof leaveDays>) => leaveDays(...a).map((x) => [x.day.toISOString().slice(8, 10), x.part])
   it("are the working days", () => {
     expect(days(calendar(), d("2026-12-18"), d("2026-12-23"), 4)).toEqual([["18", 1], ["21", 1], ["22", 1], ["23", 1]])

@@ -28,7 +28,7 @@ describe.skipIf(!enabled)("get_holidays chat tool", () => {
         { orgId, date: new Date("2027-01-26"), name: "Republic Day" },
         { orgId, date: new Date("2027-02-10"), name: "Pune Day", locationId: pune.id },
         { orgId, date: new Date("2027-02-11"), name: "Delhi Day", locationId: delhi.id },
-        { orgId, date: new Date("2027-03-01"), name: "Optional Day", isOptional: true },
+        { orgId, date: new Date("2027-03-01"), name: "Year End" },
       ],
     })
   })
@@ -48,14 +48,14 @@ describe.skipIf(!enabled)("get_holidays chat tool", () => {
     const { executeTool } = await import("@/lib/agent/tools")
     const r = (await executeTool("get_holidays", { from: "2027-01-01", to: "2027-12-31" }, orgId, userId, "EMPLOYEE")) as {
       weekendDays: string[]
-      holidays: { name: string; weekday: string; appliesTo: string; optional: boolean; appliesToYou: boolean }[]
+      holidays: { name: string; weekday: string; appliesTo: string; appliesToYou: boolean }[]
     }
     expect(r.weekendDays).toEqual(["Saturday", "Sunday"])
     const by = Object.fromEntries(r.holidays.map((h) => [h.name, h]))
     expect(by["Republic Day"]).toMatchObject({ weekday: "Tuesday", appliesTo: "everyone", appliesToYou: true })
     expect(by["Pune Day"]).toMatchObject({ appliesTo: "Pune only", appliesToYou: true })
     expect(by["Delhi Day"]).toMatchObject({ appliesTo: "Delhi only", appliesToYou: false })
-    expect(by["Optional Day"].optional).toBe(true)
+    expect(by["Year End"]).toMatchObject({ appliesTo: "everyone", appliesToYou: true })
   })
 
   it("ignores a holiday from another workspace and bad dates", async () => {

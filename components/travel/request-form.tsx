@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useState } from "react"
 import { Field, fieldCls, mainBtn, Panel, plainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
@@ -52,7 +53,7 @@ export function RequestForm({ orgSlug, choices, isHr, selfId, editing, onClose }
           {editing ? (
             <p className="text-[13px] font-semibold text-ink">Employee: <span className="font-normal">{editing.person.name} · #{editing.person.code}</span></p>
           ) : (
-            <Field label={<>Employee <span className="text-red-600">*</span></>}>
+            <Field label={<>Employee<RequiredMark /></>}>
               <select required value={f.employeeId} onChange={(e) => setF(empty(e.target.value))} disabled={!isHr && choices.length <= 1} className={fieldCls}>
                 {choices.length === 0 && <option value="">Nobody to choose</option>}
                 {choices.map((c) => <option key={c.id} value={c.id}>{c.name} · #{c.code}</option>)}
@@ -64,20 +65,20 @@ export function RequestForm({ orgSlug, choices, isHr, selfId, editing, onClose }
         <section className="space-y-4 rounded-2xl border border-line p-4">
           <h3 className="text-[15px] font-semibold text-ink">The trip</h3>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={<>From (city) <span className="text-red-600">*</span></>}>
+            <Field label={<>From (city)<RequiredMark /></>}>
               <input required maxLength={80} value={f.fromCity} onChange={(e) => put({ fromCity: e.target.value })} placeholder="e.g. Pune" className={fieldCls} />
             </Field>
-            <Field label={<>To (city) <span className="text-red-600">*</span></>}>
+            <Field label={<>To (city)<RequiredMark /></>}>
               <input required maxLength={80} value={f.toCity} onChange={(e) => put({ toCity: e.target.value })} placeholder="e.g. Dubai" className={fieldCls} />
             </Field>
-            <Field label={<>Departure date <span className="text-red-600">*</span></>}>
+            <Field label={<>Departure date<RequiredMark /></>}>
               <input type="date" required value={f.departureDate} onChange={(e) => put({ departureDate: e.target.value })} className={fieldCls} />
             </Field>
-            <Field label={<>Return date <span className="text-red-600">*</span></>}>
+            <Field label={<>Return date<RequiredMark /></>}>
               <input type="date" required min={f.departureDate || undefined} value={f.returnDate} onChange={(e) => put({ returnDate: e.target.value })} className={fieldCls} />
             </Field>
           </div>
-          <Field label={<>Purpose of the visit <span className="text-red-600">*</span></>}>
+          <Field label={<>Purpose of the visit<RequiredMark /></>}>
             <textarea required rows={3} maxLength={2000} value={f.purpose} onChange={(e) => put({ purpose: e.target.value })} placeholder="e.g. Customer workshop and project kick-off" className={cn(fieldCls, "h-auto py-2")} />
           </Field>
         </section>
@@ -92,7 +93,7 @@ export function RequestForm({ orgSlug, choices, isHr, selfId, editing, onClose }
             </span>
           </label>
           {f.billable && (
-            <Field label={<>Customer name <span className="text-red-600">*</span></>}>
+            <Field label={<>Customer name<RequiredMark /></>}>
               <input required autoFocus maxLength={120} value={f.customerName} onChange={(e) => put({ customerName: e.target.value })} placeholder="e.g. Acme Corp" className={fieldCls} />
             </Field>
           )}

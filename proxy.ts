@@ -9,6 +9,7 @@ const PUBLIC_ROUTES = [
   "/onboard", // candidate pre-onboarding link: no account, guarded by its own token + one-time code
   "/api/auth", "/api/billing/webhook", "/api/signup",
   "/api/onboard", // candidate document upload during pre-onboarding (uses the joiner cookie)
+  "/api/places", // country, state and city lists for address dropdowns (public data; the onboarding form has no account)
   "/api/cron", // checks CRON_SECRET itself
 ]
 

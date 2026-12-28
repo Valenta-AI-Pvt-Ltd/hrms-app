@@ -99,7 +99,7 @@ async function compute(actor: Actor, month: string | undefined, only?: string) {
       const date = new Date(m.from.getTime() + i * DAY_MS)
       const bits = mine.filter((l) => l.fromDate <= date && l.toDate >= date).flatMap((l) => leaveOnDay(ctx, l, date, shares.get(l.id)))
       const off = dayOff(ctx, date)
-      const row = attendanceDay({ date, today, off, optional: ctx.optional.get(isoDay(date)), record: record.get(`${p.id}|${date.getTime()}`), leaves: bits, joined: p.joinDate, left: p.exitDate })
+      const row = attendanceDay({ date, today, off, record: record.get(`${p.id}|${date.getTime()}`), leaves: bits, joined: p.joinDate, left: p.exitDate })
       return { row, lop: lopOfDay(row, bits, tracked.has(p.id), !!off, date.getTime() < today.getTime()) }
     })
     const adjusted = adjustments.filter((a) => a.employeeId === p.id).reduce((a, x) => a + x.days, 0)

@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { ArrowLeft, Info, Lock } from "lucide-react"
 import { AuthShell, inputClass, labelClass, primaryButtonClass } from "@/components/auth/auth-shell"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 /*
   UI ONLY: the "set a new password" screen people will reach from the reset email.
@@ -33,7 +34,7 @@ export default function ResetPasswordPage() {
         <fieldset disabled className="space-y-5">
           {FIELDS.map((f) => (
             <div key={f.id}>
-              <label htmlFor={f.id} className={labelClass}>{f.label}</label>
+              <label htmlFor={f.id} className={labelClass}>{f.label}<RequiredMark /></label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-[18px] w-[18px] text-gray-400" aria-hidden />
                 <input

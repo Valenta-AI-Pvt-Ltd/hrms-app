@@ -154,8 +154,8 @@ describe.skipIf(!enabled)("Leave tracker, team", () => {
     const place = async (name: string, country: string) => (await db.location.create({ data: { orgId, name, city: name, country } })).id
     const [pune, delhi, kl] = [await place("Pune", "India"), await place("Delhi", "India"), await place("KL", "Malaysia")]
     await db.employee.update({ where: { id: people.emp.employeeId }, data: { locationId: kl } })
-    const add = (locationId: string | null, n: number, name: string, isOptional = false) => db.holiday.create({ data: { orgId, locationId, date: day(n), name, isOptional } })
-    await add(pune, 2, "Optional day", true)
+    const add = (locationId: string | null, n: number, name: string) => db.holiday.create({ data: { orgId, locationId, date: day(n), name } })
+    await add(pune, 2, "Winter break")
     await add(pune, 3, "Festival")
     await add(delhi, 3, "Festival")
     await add(kl, 4, "Malaysia Day")
@@ -172,8 +172,8 @@ describe.skipIf(!enabled)("Leave tracker, team", () => {
     const india = await all("India")
     expect(india.countries).toEqual(["India", "Malaysia"])
     expect(india.cards.map((c) => [c.name, c.where, c.next])).toEqual([
-      ["Optional day", "Pune", null],
-      ["Festival", null, "Next holiday, in 3 days"],
+      ["Winter break", "Pune", "Next holiday, in 2 days"],
+      ["Festival", null, null],
       ["Company day", null, null],
     ])
     const own = await all(undefined, "emp") // opens on the country of the person

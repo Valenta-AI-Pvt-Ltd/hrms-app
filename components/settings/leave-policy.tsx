@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useEffect, useState, useTransition } from "react"
 import { createPortal } from "react-dom"
 import { Archive, CalendarRange, Clock, Pencil, Plus, Repeat, RotateCcw, Wallet, X } from "lucide-react"
@@ -103,16 +104,17 @@ function TypeForm({
   return (
     <form onSubmit={(e) => { e.preventDefault(); onSubmit(f, allowanceChanged && apply) }}>
       <div className="grid grid-cols-1 gap-4 px-5 py-5 sm:grid-cols-2 sm:px-6">
+        <p className="text-xs text-muted sm:col-span-2">Fields marked <span className="text-red-600">*</span> are required.</p>
         <label className="text-xs font-medium text-muted">
-          Name <span className="text-red-500">*</span>
+          Name<RequiredMark />
           <input required maxLength={60} value={f.name} onChange={(e) => set("name", e.target.value)} className={input} placeholder="Annual Leave" />
         </label>
         <label className="text-xs font-medium text-muted">
-          Code (short, unique) <span className="text-red-500">*</span>
+          Code (short, unique)<RequiredMark />
           <input required maxLength={10} value={f.code} onChange={(e) => set("code", e.target.value.toUpperCase())} className={input} placeholder="AL" />
         </label>
         <label className="text-xs font-medium text-muted">
-          Days per year <span className="text-red-500">*</span>
+          Days per year<RequiredMark />
           <input required type="number" min={0} max={365} step={0.5} value={f.daysAllowed} onChange={(e) => set("daysAllowed", e.target.value)} className={input} />
         </label>
         <div className="text-xs font-medium text-muted">

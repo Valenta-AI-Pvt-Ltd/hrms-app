@@ -7,6 +7,7 @@ import Link from "next/link"
 import { CalendarDays, ChevronLeft, ChevronRight, ArrowRight, Clock, List, Play, Plus, Square, Trash2, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { hms, useNow } from "@/components/attendance/attendance-time"
+import { RequiredMark } from "@/components/ui/required-mark"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { addTimeLogs, deleteTimeLog, startTimeLog, stopTimeLog } from "@/server/actions/time-logs"
@@ -109,7 +110,7 @@ export function TimeLogs(p: Props) {
           <section aria-label="Log time" className="@container rounded-xl border border-line bg-white p-4 sm:p-5">
             <div className="grid grid-cols-1 gap-3 @lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_9rem] @lg:items-end @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_10rem_auto]">
               <div className="block">
-                <span id="log-projects" className="mb-1.5 block text-xs font-medium text-muted">Projects or jobs (pick one or more)</span>
+                <span id="log-projects" className="mb-1.5 block text-xs font-medium text-muted">Projects or jobs (pick one or more)<RequiredMark /></span>
                 <ProjectPicker
                   choices={data.projects}
                   waiting={data.waiting}

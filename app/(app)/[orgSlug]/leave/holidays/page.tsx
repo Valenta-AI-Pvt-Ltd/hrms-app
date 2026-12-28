@@ -68,7 +68,7 @@ export default async function HolidaysPage({
               <div className="min-w-0 self-center px-5 py-4">
                 <h2 className="break-words font-semibold text-ink">{h.name}</h2>
                 <p className="text-sm text-muted">
-                  {show.day(h.date, { weekday: "long" })} · {h.optional ? "Optional holiday" : "Public holiday"}
+                  {show.day(h.date, { weekday: "long" })} · Public holiday
                   {h.where && ` · Only ${h.where}`}
                 </p>
                 {h.next && <span className="mt-2 inline-block rounded-full bg-brand-tint px-2.5 py-1 text-xs font-semibold text-brand-dark">{h.next}</span>}

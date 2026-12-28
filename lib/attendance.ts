@@ -35,7 +35,6 @@ export type DayFacts = {
   date: Date
   today: Date
   off: DayOff
-  optional?: string // an optional holiday: shown, but a working day
   leaves?: { name: string; isPaid: boolean; half: boolean }[] // every approved leave that covers the day
   record?: { checkIn: Date | null; checkOut: Date | null; hoursWorked: number | null; status: string | null; checkOutNote: string | null }
   joined?: Date | null
@@ -73,15 +72,15 @@ export function attendanceDay(f: DayFacts): AttendanceRow {
   })
 
   if (r) {
-    const name = half ? leave!.name : f.off?.kind === "holiday" ? f.off.name : (f.optional ?? null)
+    const name = half ? leave!.name : f.off?.kind === "holiday" ? f.off.name : null
     if (r.checkOut) return row("present", half ? 0.5 + paidLeave : 1, name)
     return t === now ? row("in_progress", half && paidLeave ? paidLeave : null, name) : row("no_checkout", half ? paidLeave : 0, name)
   }
   if ((f.joined && f.date < f.joined) || (f.left && f.date > f.left)) return row("outside", 0)
   if (f.off) return row(f.off.kind, 1, f.off.kind === "holiday" ? f.off.name : null)
   if (leave) return row(half ? "half_leave" : "leave", paidLeave, leave.name)
-  if (t === now) return row("today", null, f.optional)
-  return t > now ? row("upcoming", null, f.optional) : row("absent", 0, f.optional)
+  if (t === now) return row("today", null)
+  return t > now ? row("upcoming", null) : row("absent", 0)
 }
 
 /** The figures above the list. A day is counted once, or as two halves. */

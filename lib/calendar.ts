@@ -7,7 +7,6 @@ export type HolidayEntry = {
   date: string // YYYY-MM-DD
   name: string
   locationId: string | null // null: everyone in the workspace
-  isOptional: boolean
 }
 
 /** What a page or action needs to count days: weekend days (0 = Sunday) and holidays. */
@@ -16,8 +15,7 @@ export type CalendarData = { weekendDays: number[]; holidays: HolidayEntry[] }
 /** The calendar as one employee sees it. */
 export type DayContext = {
   weekend: Set<number>
-  off: Map<string, string> // date -> holiday name, only holidays that are days off for this person
-  optional: Map<string, string> // optional holidays: shown, still working days
+  off: Map<string, string> // date -> holiday name, the holidays that are days off for this person
 }
 
 const iso = (d: Date) => d.toISOString().slice(0, 10)
@@ -29,12 +27,11 @@ const iso = (d: Date) => d.toISOString().slice(0, 10)
  */
 export function contextFor(cal: CalendarData, locationId: string | null): DayContext {
   const off = new Map<string, string>()
-  const optional = new Map<string, string>()
   for (const h of cal.holidays) {
     if (h.locationId !== null && h.locationId !== locationId) continue
-    ;(h.isOptional ? optional : off).set(h.date, h.name)
+    off.set(h.date, h.name)
   }
-  return { weekend: new Set(cal.weekendDays), off, optional }
+  return { weekend: new Set(cal.weekendDays), off }
 }
 
 export type DayOff = { kind: "weekend" } | { kind: "holiday"; name: string } | null
