@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useState } from "react"
 import { Loader2, UploadCloud } from "lucide-react"
 import { Panel, fieldCls, mainBtn, plainBtn } from "@/components/it-assets/panel"
@@ -42,13 +43,13 @@ export function UploadModal({ targets, folderId, canManage, onClose, onDone }: {
     <Panel title="Upload files" busy={busy} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
         {!folderId && (
-          <label className="block text-[13px] font-semibold text-ink">Folder
+          <label className="block text-[13px] font-semibold text-ink">Folder<RequiredMark />
             <select value={target} onChange={(e) => setTarget(e.target.value)} className={fieldCls}>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
           </label>
         )}
         <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-gray-300 bg-page px-4 py-8 text-center hover:border-brand">
           <UploadCloud className="h-7 w-7 text-gray-400" aria-hidden />
-          <span className="text-sm font-semibold text-ink">{files.length ? `${files.length} file${files.length === 1 ? "" : "s"} chosen` : "Choose files"}</span>
+          <span className="text-sm font-semibold text-ink">{files.length ? `${files.length} file${files.length === 1 ? "" : "s"} chosen` : <>Choose files<RequiredMark /></>}</span>
           <span className="text-xs text-muted">PDF, JPG, PNG or Word · up to 10 MB each</span>
           <input type="file" multiple accept={DOCUMENT_ACCEPT} className="sr-only" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
         </label>

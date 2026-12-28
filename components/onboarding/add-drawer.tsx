@@ -8,6 +8,7 @@ import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { EMPLOYEE_TYPES, LEVELS, SERVICE_LINES, SERVICE_REGIONS, WFH_CATEGORIES } from "@/lib/joiners"
 import { addJoinerAction } from "@/server/actions/joiners"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 export type ManagerChoice = { id: string; name: string; code: string }
 
@@ -23,6 +24,7 @@ export function AddDrawer({ orgSlug, managers, onClose, onSaved }: { orgSlug: st
   const [f, setF] = useState(empty)
   const set = (k: keyof typeof empty) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((p) => ({ ...p, [k]: e.target.value }))
 
+  // Dev helper: the result message carries the pre-onboarding link when email is off, so log it.
   const submit = (sendLink: boolean) => run(() => addJoinerAction(orgSlug, f, sendLink), onSaved)
 
   const req = <span className="text-red-600">*</span>
@@ -33,9 +35,9 @@ export function AddDrawer({ orgSlug, managers, onClose, onSaved }: { orgSlug: st
 
         <Section n={1} icon={UserRound} title="Candidate" about="Who is joining, and where the link goes">
           <div className="grid gap-4 sm:grid-cols-2">
-            <L label={<>First name {req}</>}><input required value={f.firstName} onChange={set("firstName")} placeholder="Meera" className={fieldCls} /></L>
-            <L label={<>Last name {req}</>}><input required value={f.lastName} onChange={set("lastName")} placeholder="Pillai" className={fieldCls} /></L>
-            <L label={<>Personal email {req}</>} hint="The pre-onboarding link is sent here">
+            <L label="First name" required><input required value={f.firstName} onChange={set("firstName")} placeholder="Meera" className={fieldCls} /></L>
+            <L label="Last name" required><input required value={f.lastName} onChange={set("lastName")} placeholder="Pillai" className={fieldCls} /></L>
+            <L label="Personal email" required hint="The pre-onboarding link is sent here">
               <input required type="email" value={f.personalEmail} onChange={set("personalEmail")} placeholder="name@gmail.com" className={fieldCls} />
             </L>
             <L label={<>Mobile <span className="font-normal text-muted">(optional)</span></>}><input type="tel" value={f.mobile} onChange={set("mobile")} placeholder="+91 98765 43210" className={fieldCls} /></L>
@@ -45,10 +47,10 @@ export function AddDrawer({ orgSlug, managers, onClose, onSaved }: { orgSlug: st
         <Section n={2} icon={Briefcase} title="Job details" about="The role, start date and manager">
           <p className="flex items-center gap-2 rounded-xl bg-page px-3 py-2 text-xs text-muted"><EyeOff className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />Job details are not shown to the candidate.</p>
           <div className="grid gap-4 sm:grid-cols-2">
-            <L label="Designation"><input value={f.designation} onChange={set("designation")} placeholder="HR Executive" className={fieldCls} /></L>
-            <L label="Joining date"><input type="date" value={f.joiningDate} onChange={set("joiningDate")} className={fieldCls} /></L>
-            <L label="Location"><input value={f.location} onChange={set("location")} placeholder="Pune HQ" className={fieldCls} /></L>
-            <L label={<>Reporting manager {req}</>}>
+            <L label="Designation" required><input value={f.designation} onChange={set("designation")} placeholder="HR Executive" className={fieldCls} /></L>
+            <L label="Joining date" required><input type="date" value={f.joiningDate} onChange={set("joiningDate")} className={fieldCls} /></L>
+            <L label="Location" required><input value={f.location} onChange={set("location")} placeholder="Pune HQ" className={fieldCls} /></L>
+            <L label="Reporting manager" required>
               <select required value={f.reportingManagerId} onChange={set("reportingManagerId")} className={fieldCls}>
                 <option value="">Choose a manager</option>
                 {managers.map((m) => <option key={m.id} value={m.id}>{m.name} (#{m.code})</option>)}
@@ -85,10 +87,10 @@ export function AddDrawer({ orgSlug, managers, onClose, onSaved }: { orgSlug: st
   )
 }
 
-function L({ label, hint, children }: { label: React.ReactNode; hint?: string; children: React.ReactNode }) {
+function L({ label, required = false, hint, children }: { label: React.ReactNode; required?: boolean; hint?: string; children: React.ReactNode }) {
   return (
     <label className="block text-[13px] font-semibold text-ink">
-      {label}
+      {label}{required && <RequiredMark />}
       {children}
       {hint && <span className="mt-1 block text-xs font-normal text-muted">{hint}</span>}
     </label>

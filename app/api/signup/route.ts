@@ -104,8 +104,10 @@ export async function POST(req: Request) {
 
           await tx.leaveType.createMany({
             data: [
-              { orgId: organization.id, name: "Annual Leave", code: "AL", daysAllowed: 18, carryForward: true, isPaid: true },
-              { orgId: organization.id, name: "Sick Leave", code: "SL", daysAllowed: 12, isPaid: true },
+              // 9 days on 1 January and 9 on 1 July; the January half's unused days end on 30 June
+              { orgId: organization.id, name: "Annual Leave", code: "AL", daysAllowed: 18, carryForward: true, isPaid: true, accrual: "HALF_YEARLY", lapseEachPeriod: true },
+              // 1 day on the 1st of each month, adding up to 12 by December
+              { orgId: organization.id, name: "Sick Leave", code: "SL", daysAllowed: 12, isPaid: true, accrual: "MONTHLY" },
             ],
           })
 

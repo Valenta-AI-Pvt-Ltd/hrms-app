@@ -13,11 +13,12 @@ import { DOCUMENT_ACCEPT } from "@/lib/document-types"
 import { CATEGORIES, FILE_TOO_LARGE, MAX_FILE_BYTES, MAX_SOLUTION, MAX_TEXT, NOT_SET, PRIORITIES, wallTime } from "@/lib/hr-desk"
 import { cn } from "@/lib/utils"
 import type { MyLine } from "@/server/hr-desk"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 type Props = { orgSlug: string; me: MyLine; isHr: boolean }
 const CATEGORY_ICON: Record<string, React.ComponentType<{ className?: string }>> = { "General query": MessageCircleQuestion, Leave: CalendarHeart, Payroll: Banknote, Others: Shapes }
 const PRIORITY_DOT: Record<string, string> = { High: "bg-red-500", Medium: "bg-amber-500", Low: "bg-gray-400" }
-const star = <span className="text-red-600" aria-hidden> *</span>
+const star = <RequiredMark />
 
 /** Everybody raises their own requests. HR can also raise one for somebody else. */
 export function RaiseRequest(props: Props) {
@@ -75,8 +76,9 @@ function RequestForm({ orgSlug, me, isHr, onClose }: Props & { onClose: () => vo
         <Saved text={done} onClose={onClose} />
       ) : (
         <form className="space-y-5" onSubmit={submit}>
+          <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
           {isHr ? (
-            <PersonPicker label="Employee" placeholder="Type a name" value={person} onChange={setPerson} />
+            <PersonPicker label="Employee" placeholder="Type a name" value={person} onChange={setPerson} required />
           ) : (
             <div className="flex items-center gap-3 rounded-2xl bg-gradient-to-br from-ink via-[#123446] to-brand p-3.5 text-white">
               <Avatar name={me?.name ?? "?"} className="h-11 w-11 text-sm ring-2 ring-white/20" />

@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useState } from "react"
 import { CalendarRange, Check, Info, Layers, Save, UserRound } from "lucide-react"
 import { Avatar } from "@/components/ui/avatar"
@@ -61,7 +62,7 @@ export function AllocationForm({ orgSlug, choices, lines, regions, places, editi
           send(false, false)
         }}
       >
-        <p className="-mt-3 text-[13px] text-muted">Fields marked <span className="text-red-600">*</span> are required</p>
+        <p className="-mt-3 text-[13px] text-muted">Fields marked<RequiredMark /> are required</p>
 
         <Section n={1} icon={UserRound} title="Employee" about={editing ? "The person stays the same when an allocation changes" : "Who is being allocated"}>
           {editing ? (
@@ -73,7 +74,7 @@ export function AllocationForm({ orgSlug, choices, lines, regions, places, editi
               </div>
             </div>
           ) : (
-            <Field label={<>Employee <span className="text-red-600">*</span></>}>
+            <Field label={<>Employee<RequiredMark /></>}>
               <select required value={f.employeeId} onChange={(e) => setF(empty(choices.find((c) => c.id === e.target.value)))} className={fieldCls}>
                 {choices.length === 0 && <option value="">Nobody you can allocate</option>}
                 {choices.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.code}</option>)}
@@ -85,7 +86,7 @@ export function AllocationForm({ orgSlug, choices, lines, regions, places, editi
 
         <Section n={2} icon={Layers} title="Allocation" about="Status, service region and line, and where they work">
           <fieldset>
-            <legend className="text-[13px] font-semibold text-ink">Status <span className="text-red-600">*</span></legend>
+            <legend className="text-[13px] font-semibold text-ink">Status<RequiredMark /></legend>
             <div className="mt-1.5 grid gap-2 sm:grid-cols-3">
               {ALLOCATION_STATUSES.map((s) => {
                 const on = f.status === s
@@ -103,10 +104,10 @@ export function AllocationForm({ orgSlug, choices, lines, regions, places, editi
             </div>
           </fieldset>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={<>Service region <span className="text-red-600">*</span></>}>
+            <Field label={<>Service region<RequiredMark /></>}>
               <PickOrType key={`r${round}`} what="service region" noComma choices={regions} max={MAX_REGION} value={f.region} onChange={(region) => put({ region })} />
             </Field>
-            <Field label={<>Service line <span className="text-red-600">*</span></>}>
+            <Field label={<>Service line<RequiredMark /></>}>
               <PickOrType key={`l${round}`} what="service line" choices={lines} max={80} value={f.line} onChange={(line) => put({ line })} />
             </Field>
             <div className="sm:col-span-2">
@@ -119,7 +120,7 @@ export function AllocationForm({ orgSlug, choices, lines, regions, places, editi
 
         <Section n={3} icon={CalendarRange} title="Period" about="When it starts, and when it ends if known">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={<>Start date <span className="text-red-600">*</span></>}>
+            <Field label={<>Start date<RequiredMark /></>}>
               <input type="date" required min={person?.joinDay ?? undefined} value={f.start} onChange={(e) => put({ start: e.target.value })} className={fieldCls} />
             </Field>
             <Field label={<>End date <span className="font-normal text-muted">(optional)</span></>}>

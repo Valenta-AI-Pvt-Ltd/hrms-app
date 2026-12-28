@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation"
 import { Review } from "@/components/onboarding/review"
 import { requireActor } from "@/lib/access"
-import { isHr, reviewData } from "@/server/joiners"
+import { isHr, managerChoices, reviewData } from "@/server/joiners"
 
 export const metadata = { title: "Review candidate" }
 
@@ -21,6 +21,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ orgSlug
   } catch {
     notFound()
   }
+  const managers = await managerChoices(actor)
 
-  return <Review orgSlug={orgSlug} data={data} />
+  return <Review orgSlug={orgSlug} data={data} managers={managers} />
 }

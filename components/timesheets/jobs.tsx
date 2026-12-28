@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react"
 import { Briefcase, CalendarDays, Check, CheckCircle2, Info, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react"
 import { useDisplay } from "@/components/display-provider"
+import { RequiredMark } from "@/components/ui/required-mark"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { SHORT_DATE } from "@/lib/display"
@@ -193,15 +194,16 @@ function JobForm({ orgSlug, job, people, onClose }: { orgSlug: string; job?: Job
           <p className="text-sm text-muted">People on the job can log time against it</p>
         </div>
       </div>
+      <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
       <div className="grid gap-4 text-sm font-medium text-ink sm:grid-cols-2">
-        <label>Job name *<input required maxLength={80} value={v.name} onChange={set("name")} className={field} /></label>
+        <label>Job name<RequiredMark /><input required maxLength={80} value={v.name} onChange={set("name")} className={field} /></label>
         <label>Estimated hours<input type="number" min={0.25} step={0.25} value={v.hours} onChange={set("hours")} className={field} /></label>
         <label>Start date<input type="date" value={v.startDate} onChange={set("startDate")} className={field} /></label>
         <label>End date<input type="date" min={v.startDate || undefined} value={v.endDate} onChange={set("endDate")} className={field} /></label>
         <label className="sm:col-span-2">Description<textarea rows={2} maxLength={1000} value={v.description} onChange={set("description")} className={cn(field, "h-auto py-2.5")} /></label>
       </div>
       <fieldset className="text-sm">
-        <legend className="font-medium text-ink">People * <span className="font-normal text-muted">({members.length} chosen)</span></legend>
+        <legend className="font-medium text-ink">People<RequiredMark /> <span className="font-normal text-muted">({members.length} chosen)</span></legend>
         {all.length > 8 && <input type="search" aria-label="Find a person" placeholder="Find a person" value={find} onChange={(e) => setFind(e.target.value)} className={field} />}
         <div className="mt-1.5 grid max-h-52 gap-1 overflow-y-auto rounded-xl border border-line p-2 sm:grid-cols-2">
           {shown.map((p) => (

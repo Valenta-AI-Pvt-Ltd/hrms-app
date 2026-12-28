@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { adjustLeaveBalance } from "@/server/actions/leave-types"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 type Props = {
   orgSlug: string
@@ -64,7 +65,7 @@ export function AdjustLeave({ orgSlug, employeeId, types }: Props) {
           </select>
         </label>
         <label className="w-28 text-xs text-gray-600">
-          Days (+/−)
+          Days (+/−)<RequiredMark />
           <input
             type="number"
             step="0.5"
@@ -77,7 +78,7 @@ export function AdjustLeave({ orgSlug, employeeId, types }: Props) {
         </label>
       </div>
       <label className="block text-xs text-gray-600">
-        Reason (kept in the audit log)
+        Reason (kept in the audit log)<RequiredMark />
         <input
           required
           minLength={3}

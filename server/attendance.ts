@@ -1,6 +1,8 @@
 import "server-only"
 import type { Actor } from "@/lib/access"
-import { attendanceDay, readPeriod, type AttendanceRow, type Period } from "@/lib/attendance"
+import { attendanceDay, readPeriod, spotsOf, type AttendanceRow, type Period, type Spot } from "@/lib/attendance"
+import { everyoneUnder } from "@/lib/it-assets"
+import { isHr } from "@/server/it-assets"
 import { DAY_MS, isoDay, orgToday } from "@/lib/dates"
 import { dayOff, employeeContext } from "@/lib/holidays"
 import { leaveOnDay } from "@/lib/loss-of-pay"
@@ -43,7 +45,7 @@ export async function myAttendance(actor: Actor, asked: { from?: string; to?: st
   const dayAt = (date: Date) => {
     const covering = leaves.filter((x) => x.fromDate <= date && x.toDate >= date)
     return attendanceDay({
-      date, today, off: dayOff(calendar, date), optional: calendar.optional.get(isoDay(date)), record: byDate.get(date.getTime()),
+      date, today, off: dayOff(calendar, date), record: byDate.get(date.getTime()),
       leaves: covering.flatMap((l) => leaveOnDay(wide, l, date)), joined: me.joinDate, left: me.exitDate,
     })
   }
@@ -56,4 +58,45 @@ export async function myAttendance(actor: Actor, asked: { from?: string; to?: st
     shift: parseShift(me.shiftTimings),
     name: me.displayName ?? `${me.firstName} ${me.lastName}`,
   }
+}
+
+export type OutsideCheckIn = { id: string; date: string; name: string; checkIn: string | null; spot: Spot }
+
+/**
+ * Check-ins at the office that were outside its area or came with a reason (no location), in a period,
+ * for the people this person looks after: HR everyone, a manager everyone under them. Null for anyone
+ * else, so the list is not shown at all. Newest first, at most 200.
+ */
+export async function outsideCheckIns(actor: Actor, period: Period): Promise<OutsideCheckIn[] | null> {
+  const { orgId } = actor
+  let ids: string[] | null = null // null: everyone
+  if (!isHr(actor)) {
+    if (!actor.employeeId) return null
+    const people = await unscopedPrisma.employee.findMany({ where: { orgId }, select: { id: true, managerId: true } })
+    ids = [...everyoneUnder(people, actor.employeeId)]
+    if (!ids.length) return null
+  }
+  const rows = await unscopedPrisma.attendanceRecord.findMany({
+    where: {
+      orgId,
+      ...(ids ? { employeeId: { in: ids } } : {}),
+      date: { gte: new Date(period.from), lte: new Date(period.to) },
+      status: { not: "wfh" },
+      OR: [{ checkInInside: false }, { checkInReason: { not: null } }],
+    },
+    orderBy: [{ date: "desc" }, { checkIn: "desc" }],
+    take: 200,
+    select: {
+      id: true, date: true, checkIn: true,
+      checkInLat: true, checkInLng: true, checkInInside: true, checkInOffice: true, checkInDistance: true, checkInReason: true,
+      employee: { select: { firstName: true, lastName: true, displayName: true } },
+    },
+  })
+  return rows.map((r) => ({
+    id: r.id,
+    date: isoDay(r.date),
+    name: r.employee.displayName || `${r.employee.firstName} ${r.employee.lastName}`.trim(),
+    checkIn: r.checkIn?.toISOString() ?? null,
+    spot: spotsOf(r).in ?? { position: null, inside: null, office: null, distance: null, reason: r.checkInReason },
+  }))
 }

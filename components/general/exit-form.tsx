@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useState } from "react"
 import { CalendarX2, Check, ClipboardList, FileClock, HelpCircle, MessageSquareText, Send, ThumbsDown, ThumbsUp, UserRound, X, Zap } from "lucide-react"
 import { Field, fieldCls, mainBtn, Panel, plainBtn } from "@/components/it-assets/panel"
@@ -50,7 +51,7 @@ export function ExitForm({ orgSlug, choices, isHr, editing, onClose }: { orgSlug
           {editing ? (
             <p className="flex items-center gap-2 text-sm text-ink"><span className="font-semibold">{editing.person.name}</span><span className="rounded-full bg-page px-2 py-0.5 text-xs text-muted">#{editing.person.code}</span></p>
           ) : (
-            <Field label={<>Employee <span className="text-red-600">*</span></>}>
+            <Field label={<>Employee<RequiredMark /></>}>
               <select required value={f.employeeId} onChange={(e) => setF(empty(e.target.value))} disabled={!isHr} className={fieldCls}>
                 {choices.length === 0 && <option value="">Nobody to choose</option>}
                 {choices.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.code}</option>)}
@@ -62,10 +63,10 @@ export function ExitForm({ orgSlug, choices, isHr, editing, onClose }: { orgSlug
 
         <Section n={2} icon={CalendarX2} title="Separation" about="The last working day and why">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={<>Separation date <span className="text-red-600">*</span></>}>
+            <Field label={<>Separation date<RequiredMark /></>}>
               <input type="date" required min={person?.joinDay ?? undefined} value={f.separation} onChange={(e) => put({ separation: e.target.value })} className={fieldCls} />
             </Field>
-            <Field label={<>Reason for leaving <span className="text-red-600">*</span></>}>
+            <Field label={<>Reason for leaving<RequiredMark /></>}>
               <select required value={f.reason} onChange={(e) => put({ reason: e.target.value as Reason })} className={fieldCls}>
                 <option value="">Select a reason</option>
                 {REASON_KEYS.map((k) => <option key={k} value={k}>{REASONS[k]}</option>)}
@@ -73,7 +74,7 @@ export function ExitForm({ orgSlug, choices, isHr, editing, onClose }: { orgSlug
             </Field>
             {f.reason === "other" && (
               <div className="sm:col-span-2">
-                <Field label={<>What is the other reason? <span className="text-red-600">*</span></>}>
+                <Field label={<>What is the other reason?<RequiredMark /></>}>
                   <input required autoFocus maxLength={MAX_REASON_OTHER} value={f.reasonOther} onChange={(e) => put({ reasonOther: e.target.value })} placeholder="e.g. Starting my own business" className={fieldCls} />
                 </Field>
               </div>

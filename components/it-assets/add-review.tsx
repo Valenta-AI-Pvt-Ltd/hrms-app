@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useState } from "react"
 import { Plus, Trash2 } from "lucide-react"
 import { RunMessage } from "@/components/ui/run-message"
@@ -64,28 +65,29 @@ function ReviewForm({ orgSlug, today, onClose }: { orgSlug: string; today: strin
             run(save)
           }}
         >
+          <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
           <div className="sm:w-56">
-            <Field label="Review date">
+            <Field label={<>Review date<RequiredMark /></>}>
               <input type="date" required max={today} value={date} onChange={(e) => setDate(e.target.value)} className={fieldCls} />
             </Field>
           </div>
           <p className="text-[13px] text-muted">To add people to an earlier review, choose its date. A person who is already in that review gets the new results.</p>
           <div className="space-y-3">
             <div aria-hidden className={`${COLS} hidden text-xs font-semibold text-muted md:grid`}>
-              <span>Employee</span>
+              <span>Employee<RequiredMark /></span>
               {NUMBERS.map((n) => (
-                <span key={n.key}>{n.label}</span>
+                <span key={n.key}>{n.label}{n.key !== "days" && <RequiredMark />}</span>
               ))}
               <span>Action taken</span>
             </div>
             {lines.map((l, i) => (
               <div key={l.key} role="group" aria-label={`Person ${i + 1}`} className={`grid ${COLS} rounded-xl border border-line p-3 md:border-0 md:p-0`}>
                 <div className="col-span-2 md:col-span-1">
-                  <PersonPicker hideLabel label="Employee" placeholder="Type a name" value={l.person} onChange={(person) => change(l.key, { person })} />
+                  <PersonPicker hideLabel required label="Employee" placeholder="Type a name" value={l.person} onChange={(person) => change(l.key, { person })} />
                 </div>
                 {NUMBERS.map((n) => (
                   <label key={n.key} className="block text-xs font-semibold text-muted">
-                    <span className="md:sr-only">{n.label}</span>
+                    <span className="md:sr-only">{n.label}{n.key !== "days" && <RequiredMark />}</span>
                     <input
                       type="number"
                       inputMode="numeric"

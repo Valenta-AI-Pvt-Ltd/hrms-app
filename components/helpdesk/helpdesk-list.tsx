@@ -32,6 +32,7 @@ import { createTicket } from "@/server/actions/helpdesk"
 import { cn } from "@/lib/utils"
 import { categoryOptions } from "@/lib/helpdesk-cases"
 import { catIcon } from "./cat-icons"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 export type Ticket = {
   id: string
@@ -389,6 +390,7 @@ export function NewTicket({ orgSlug, onClose }: { orgSlug: string; onClose: () =
         </div>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 [scrollbar-width:thin] sm:px-6">
+          <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
           <fieldset>
             <legend className="text-sm font-medium text-ink">What is it about?</legend>
             <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -417,12 +419,12 @@ export function NewTicket({ orgSlug, onClose }: { orgSlug: string; onClose: () =
             </div>
           </fieldset>
           <label className="block">
-            <span className="text-sm font-medium text-ink">Title <span className="text-red-500">*</span></span>
+            <span className="text-sm font-medium text-ink">Title<RequiredMark /></span>
             <input value={title} onChange={(e) => setTitle(e.target.value)} required minLength={3} maxLength={120} placeholder="For example: Laptop not charging" className={cn(field, "h-11 py-0")} />
           </label>
           <label className="block">
             <span className="flex items-baseline justify-between gap-2">
-              <span className="text-sm font-medium text-ink">Describe the request <span className="text-red-500">*</span></span>
+              <span className="text-sm font-medium text-ink">Describe the request<RequiredMark /></span>
               <span className="text-xs tabular-nums text-muted">{description.length}/2000</span>
             </span>
             <textarea value={description} onChange={(e) => setDescription(e.target.value)} required minLength={5} maxLength={2000} rows={4} placeholder="What happened, when, and anything that helps us sort it quickly" className={cn(field, "resize-y")} />

@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useState, useTransition } from "react"
 import { saveApprovalSettings } from "@/server/actions/approval-settings"
 
@@ -61,7 +62,7 @@ export function ApprovalSettings({
       {group("Who approves leave", "leaveApprover", leave, setLeave)}
       {group("Who approves timesheets", "timesheetApprover", sheet, setSheet)}
       <div className="rounded-xl border bg-white p-4">
-        <label className="block text-sm font-semibold" htmlFor="reminder-days">Reminder</label>
+        <label className="block text-sm font-semibold" htmlFor="reminder-days">Reminder<RequiredMark /></label>
         <p className="mt-1 text-xs text-gray-500">
           A request waiting longer than this is flagged on Home and the Approvals page, and its approver gets one notification.
         </p>

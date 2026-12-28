@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { CalendarCheck2, CalendarRange, Check, ChevronDown, ChevronLeft, ChevronRight, Globe2, MapPin, PartyPopper, Settings2, Sofa, Sparkles, Sun } from "lucide-react"
+import { CalendarCheck2, CalendarRange, Check, ChevronDown, ChevronLeft, ChevronRight, Globe2, MapPin, PartyPopper, Settings2, Sofa, Sun } from "lucide-react"
 import { requireActor } from "@/lib/access"
 import { DAY_MS, orgToday } from "@/lib/dates"
 import { getDisplay } from "@/lib/preferences"
@@ -38,10 +38,10 @@ export default async function HolidaysPage({
 
   const next = list.cards.find((h) => h.next)
   const daysTo = next ? Math.round((Date.parse(`${next.date}T00:00:00Z`) - today.getTime()) / DAY_MS) : 0
-  const publicCount = list.cards.filter((h) => !h.optional).length
-  const optionalCount = list.cards.length - publicCount
+  const publicCount = list.cards.length
+  const someOffices = list.cards.filter((h) => h.where).length
   const ahead = list.cards.filter((h) => !h.past).length
-  const longWeekends = list.cards.filter((h) => !h.optional && extra(h) === "long").length
+  const longWeekends = list.cards.filter((h) => extra(h) === "long").length
 
   const upcoming = list.cards.filter((h) => !h.past)
   const earlier = list.cards.filter((h) => h.past)
@@ -55,7 +55,7 @@ export default async function HolidaysPage({
 
   const stats = [
     { label: "Public holidays", value: publicCount, icon: CalendarCheck2, tile: "bg-brand-tint text-brand" },
-    { label: "Optional", value: optionalCount, icon: Sparkles, tile: "bg-[#efeaf8] text-[#5b3f94]" },
+    { label: "For some offices", value: someOffices, icon: MapPin, tile: "bg-[#efeaf8] text-[#5b3f94]" },
     { label: "Still ahead", value: ahead, icon: CalendarRange, tile: "bg-emerald-50 text-emerald-700" },
     { label: "Long weekends", value: longWeekends, icon: Sofa, tile: "bg-amber-50 text-amber-700" },
   ]
@@ -166,10 +166,6 @@ export default async function HolidaysPage({
           <section aria-labelledby="glance-heading" className="rounded-2xl border border-brand-light/40 bg-white p-4 sm:p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 id="glance-heading" className="text-[15px] font-semibold text-ink">{list.year} at a glance</h2>
-              <span className="flex items-center gap-3 text-[11px] font-semibold text-muted">
-                <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-brand" aria-hidden />Public</span>
-                <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#7a5ab8]" aria-hidden />Optional</span>
-              </span>
             </div>
             <ol className="grid grid-cols-4 gap-2 sm:grid-cols-6 xl:grid-cols-12">
               {Array.from({ length: 12 }, (_, m) => {
@@ -181,7 +177,7 @@ export default async function HolidaysPage({
                   <>
                     <span className={cn("text-xs font-semibold", isNow ? "text-white" : gone ? "text-muted" : "text-ink")}>{show.day(`${key}-01`, { month: "short" })}</span>
                     <span className="mt-1.5 flex h-2 items-center justify-center gap-1" aria-hidden>
-                      {items.map((h) => <span key={h.date + h.name} className={cn("h-2 w-2 rounded-full", h.optional ? "bg-[#7a5ab8]" : isNow ? "bg-amber-300" : "bg-brand", gone && "opacity-40")} />)}
+                      {items.map((h) => <span key={h.date + h.name} className={cn("h-2 w-2 rounded-full", isNow ? "bg-amber-300" : "bg-brand", gone && "opacity-40")} />)}
                     </span>
                     <span className={cn("mt-1 text-[10px]", isNow ? "text-white/70" : "text-muted")}>{items.length ? `${items.length} ${items.length === 1 ? "holiday" : "holidays"}` : "—"}</span>
                   </>
@@ -254,7 +250,7 @@ function TimelineItem({ h, first, last, show, daysTo }: { h: HolidayCard; first:
           <span
             className={cn(
               "relative mt-4 h-3.5 w-3.5 rounded-full ring-4 ring-white",
-              h.past ? "bg-gray-300" : isNext ? "bg-brand outline outline-2 outline-offset-2 outline-brand/40 motion-safe:animate-pulse" : h.optional ? "bg-[#7a5ab8]" : "bg-brand"
+              h.past ? "bg-gray-300" : isNext ? "bg-brand outline outline-2 outline-offset-2 outline-brand/40 motion-safe:animate-pulse" : "bg-brand"
             )}
           />
         </div>
@@ -265,11 +261,11 @@ function TimelineItem({ h, first, last, show, daysTo }: { h: HolidayCard; first:
               {isNext && <span className="flex-shrink-0 rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-semibold text-white">{daysTo === 0 ? "Today" : daysTo === 1 ? "Tomorrow" : `In ${daysTo} days`}</span>}
             </div>
             <p className="mt-1.5 flex flex-wrap gap-1.5">
-              <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold", h.optional ? "bg-[#efeaf8] text-[#5b3f94]" : "bg-brand-tint text-brand", h.past && "opacity-70")}>
-                {h.optional ? <Sparkles className="h-3 w-3" aria-hidden /> : <Sun className="h-3 w-3" aria-hidden />}
-                {h.optional ? "Optional" : "Public"}
+              <span className={cn("inline-flex items-center gap-1 rounded-full bg-brand-tint px-2 py-0.5 text-[11px] font-semibold text-brand", h.past && "opacity-70")}>
+                <Sun className="h-3 w-3" aria-hidden />
+                Public
               </span>
-              {e === "long" && !h.optional && (
+              {e === "long" && (
                 <span className={cn("inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800", h.past && "opacity-70")}><Sofa className="h-3 w-3" aria-hidden /> Long weekend</span>
               )}
               {e === "weekend" && <span className="rounded-full bg-page px-2 py-0.5 text-[11px] font-semibold text-muted ring-1 ring-inset ring-line">On a weekend</span>}

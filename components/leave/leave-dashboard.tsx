@@ -442,7 +442,6 @@ export function LeaveDashboard({
                         <span className="block truncate text-sm font-semibold text-ink">{h.name}</span>
                         <span className="block text-xs text-muted">{weekday(h.date)}</span>
                       </span>
-                      {h.isOptional && <span className="rounded-full bg-page px-2 py-0.5 text-[11px] font-semibold text-muted ring-1 ring-inset ring-line">Optional</span>}
                     </li>
                   ))}
                 </ul>

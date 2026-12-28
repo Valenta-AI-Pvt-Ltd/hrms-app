@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { Plus } from "lucide-react"
@@ -20,7 +21,7 @@ function AssetField({ value, onChange }: { value: string; onChange: (v: string) 
   const [kind, setKind] = useState((ASSET_NAMES as readonly string[]).includes(value) ? value : "Other")
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <Field label="Asset">
+      <Field label={<>Asset<RequiredMark /></>}>
         <select
           value={kind}
           onChange={(e) => {
@@ -35,7 +36,7 @@ function AssetField({ value, onChange }: { value: string; onChange: (v: string) 
         </select>
       </Field>
       {kind === "Other" && (
-        <Field label="Name of the asset">
+        <Field label={<>Name of the asset<RequiredMark /></>}>
           <input required maxLength={160} value={value} onChange={(e) => onChange(e.target.value)} className={fieldCls} />
         </Field>
       )}
@@ -105,10 +106,11 @@ function AgreementForm({ orgSlug, onClose }: { orgSlug: string; onClose: () => v
             run(save)
           }}
         >
-          <PersonPicker label="Employee" placeholder="Type a name" value={person} onChange={setPerson} />
+          <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
+          <PersonPicker label="Employee" placeholder="Type a name" value={person} onChange={setPerson} required />
           <AssetField value={asset} onChange={setAsset} />
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Agreement start date">
+            <Field label={<>Agreement start date<RequiredMark /></>}>
               <input type="date" required value={v.agreementStartDate} onChange={set("agreementStartDate")} className={fieldCls} />
             </Field>
             <Field label="Return date">
@@ -175,12 +177,13 @@ function TakeHomeForm({ orgSlug, me, isHr, today, onClose }: TakeHomeProps & { o
             run(save)
           }}
         >
-          {isHr ? <PersonPicker label="Employee" placeholder="Type a name" value={person} onChange={setPerson} /> : <p className="text-sm text-muted">For {me?.name}</p>}
+          <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
+          {isHr ? <PersonPicker label="Employee" placeholder="Type a name" value={person} onChange={setPerson} required /> : <p className="text-sm text-muted">For {me?.name}</p>}
           <AssetField value={asset} onChange={setAsset} />
-          <Field label="Taken home on">
+          <Field label={<>Taken home on<RequiredMark /></>}>
             <input type="date" required value={issueDate} onChange={(e) => setIssueDate(e.target.value)} className={fieldCls} />
           </Field>
-          <Field label="Purpose">
+          <Field label={<>Purpose<RequiredMark /></>}>
             <textarea required rows={2} maxLength={1000} value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="For example: work from home" className={areaCls} />
           </Field>
           <p className="text-[13px] text-muted">Everyone in the company can see this pass and its purpose.</p>

@@ -1,9 +1,10 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { checkIn, checkOut } from "@/server/actions/attendance"
+import { useCheckIn } from "@/components/attendance/use-check-in"
+import { MAX_REASON, type GeofenceMode } from "@/lib/geofence"
 import { useNow } from "@/components/attendance/attendance-time"
 import { PhotoMenu } from "@/components/people/photo-menu"
 import { Avatar } from "@/components/ui/avatar"
@@ -30,6 +31,8 @@ type Props = {
   me: Me | null
   /** Who I report to, shown under my name */
   manager?: { id: string; code: string; name: string; image: string | null } | null
+  /** The workspace rule for checking in by location */
+  geofence: GeofenceMode
   base: string
 }
 
@@ -37,7 +40,7 @@ type Props = {
  * Top of the Home overview: one navy card with the date, greeting and who you are on the left,
  * and today's work status, timer and check-in / check-out on the right.
  */
-export function ProfileHero({ orgSlug, greeting, firstName, dateLine, orgName, menu, me, manager, base }: Props) {
+export function ProfileHero({ orgSlug, greeting, firstName, dateLine, orgName, menu, me, manager, base, geofence }: Props) {
   return (
     <section aria-label="You" className="relative grid overflow-hidden rounded-3xl bg-ink text-white motion-safe:animate-rise md:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_24rem]">
       <div className="flex flex-col justify-between gap-6 p-6">
@@ -84,7 +87,7 @@ export function ProfileHero({ orgSlug, greeting, firstName, dateLine, orgName, m
         )}
       </div>
 
-      {me && <TodayPanel orgSlug={orgSlug} today={me.today} />}
+      {me && <TodayPanel orgSlug={orgSlug} today={me.today} geofence={geofence} />}
 
       {menu && <div className="absolute right-4 top-4 z-10">{menu}</div>}
     </section>
@@ -95,20 +98,13 @@ function time(iso: string) {
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
 }
 
-function TodayPanel({ orgSlug, today }: { orgSlug: string; today: Me["today"] }) {
+function TodayPanel({ orgSlug, today, geofence }: { orgSlug: string; today: Me["today"]; geofence: GeofenceMode }) {
   const router = useRouter()
   const now = useNow(1000)
-  const [pending, start] = useTransition()
-  const [message, setMessage] = useState("")
-
-  function run(fn: () => Promise<{ ok: boolean; message?: string }>) {
-    setMessage("")
-    start(async () => {
-      const res = await fn()
-      if (!res.ok) setMessage(res.message ?? "Something went wrong")
-      router.refresh()
-    })
-  }
+  const [reason, setReason] = useState("")
+  const att = useCheckIn(orgSlug, geofence, () => { setReason(""); router.refresh() })
+  const pending = att.pending
+  const locating = att.step === "locating"
 
   const live = !!today.checkIn && !today.checkOut
   const ms = today.checkIn
@@ -148,24 +144,34 @@ function TodayPanel({ orgSlug, today }: { orgSlug: string; today: Me["today"] })
       </div>
 
       {/* One action */}
-      {!today.checkIn && today.status !== "leave" && (
+      {!today.checkIn && today.status !== "leave" && att.askReason && (
+        <form onSubmit={(e) => { e.preventDefault(); att.sendReason(reason) }} className="w-full max-w-xs space-y-2">
+          <p role="alert" className="text-sm text-amber-200">{att.message}</p>
+          <input value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={MAX_REASON} autoFocus aria-label="Reason for checking in away from the office" placeholder="For example: client visit" className="h-10 w-full rounded-xl border border-white/15 bg-white/10 px-3 text-sm text-white placeholder:text-white/50 focus:border-white/60 focus:outline-none" />
+          <div className="grid grid-cols-2 gap-2">
+            <button type="submit" disabled={pending || !reason.trim()} className="h-10 rounded-xl bg-white text-sm font-semibold text-ink hover:bg-brand-tint disabled:opacity-60">{pending ? "Checking in…" : "Check-in"}</button>
+            <button type="button" disabled={pending} onClick={() => { att.cancelReason(); setReason("") }} className="h-10 rounded-xl border border-white/30 text-sm font-semibold text-white hover:bg-white/10">Cancel</button>
+          </div>
+        </form>
+      )}
+      {!today.checkIn && today.status !== "leave" && !att.askReason && (
         <button
           type="button"
           disabled={pending}
-          onClick={() => run(() => checkIn(orgSlug, "auto"))}
+          onClick={() => att.checkIn("auto")}
           className="inline-flex h-11 min-w-44 items-center justify-center rounded-xl bg-white px-6 text-sm font-semibold text-ink transition hover:bg-brand-tint disabled:opacity-60"
         >
-          {pending ? "Checking in…" : "Check-in"}
+          {locating ? "Getting your location…" : pending ? "Checking in…" : "Check-in"}
         </button>
       )}
       {live && (
         <button
           type="button"
           disabled={pending}
-          onClick={() => run(() => checkOut(orgSlug))}
+          onClick={() => att.checkOut("", today.workAs === "wfh")}
           className="inline-flex h-11 min-w-44 items-center justify-center rounded-xl border border-white/30 px-6 text-sm font-semibold text-white transition hover:bg-white/10 disabled:opacity-60"
         >
-          {pending ? "Checking out…" : "Check-out"}
+          {locating ? "Getting your location…" : pending ? "Checking out…" : "Check-out"}
         </button>
       )}
       {today.checkIn && (
@@ -173,7 +179,7 @@ function TodayPanel({ orgSlug, today }: { orgSlug: string; today: Me["today"] })
           {now ? <>Checked in at {time(today.checkIn)}{today.checkOut ? ` · out at ${time(today.checkOut)}` : ""}</> : "\u00a0"}
         </p>
       )}
-      {message && <p role="alert" className="mt-2 text-sm text-red-300">{message}</p>}
+      {att.message && !att.askReason && <p role="alert" className="mt-2 text-sm text-red-300">{att.message}</p>}
     </div>
   )
 }

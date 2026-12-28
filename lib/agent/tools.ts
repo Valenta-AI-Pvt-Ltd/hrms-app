@@ -418,10 +418,8 @@ export async function executeTool(
           weekday: WEEKDAY_NAMES[new Date(h.date + "T00:00:00Z").getUTCDay()],
           name: h.name,
           appliesTo: h.locationId ? `${locName.get(h.locationId) ?? "one location"} only` : "everyone",
-          optional: h.isOptional,
           appliesToYou: h.locationId === null || h.locationId === myLocation,
         })),
-        note: "Optional holidays are working days unless the person takes leave.",
       }
     }
 

@@ -4,6 +4,7 @@ import { useState, useTransition } from "react"
 import { useParams } from "next/navigation"
 import Link from "next/link"
 import { acceptInvite } from "@/server/actions/invites"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 export default function InvitePage() {
   const params = useParams<{ token: string }>()
@@ -56,7 +57,7 @@ export default function InvitePage() {
               </div>
             )}
             <div>
-              <label className="text-xs font-medium text-gray-600">New password</label>
+              <label className="text-xs font-medium text-gray-600">New password<RequiredMark /></label>
               <input
                 type="password"
                 value={password}
@@ -69,7 +70,7 @@ export default function InvitePage() {
               <p className="mt-1 text-xs text-gray-400">At least 10 characters</p>
             </div>
             <div>
-              <label className="text-xs font-medium text-gray-600">Confirm password</label>
+              <label className="text-xs font-medium text-gray-600">Confirm password<RequiredMark /></label>
               <input
                 type="password"
                 value={confirm}

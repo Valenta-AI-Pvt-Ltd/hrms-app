@@ -15,7 +15,7 @@ export async function loadCalendar(orgId: string, from: Date, to: Date, db: Pris
     getOrgSettings(orgId),
     db.holiday.findMany({
       where: { orgId, date: { gte: from, lte: to } },
-      select: { date: true, name: true, locationId: true, isOptional: true },
+      select: { date: true, name: true, locationId: true },
       orderBy: { date: "asc" },
     }),
   ])
@@ -25,7 +25,6 @@ export async function loadCalendar(orgId: string, from: Date, to: Date, db: Pris
       date: h.date.toISOString().slice(0, 10),
       name: h.name,
       locationId: h.locationId,
-      isOptional: h.isOptional,
     })),
   }
 }

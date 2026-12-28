@@ -1,5 +1,6 @@
 "use server"
 
+import { crossesHalf } from "@/lib/leave-accrual"
 import { unscopedPrisma } from "@/lib/prisma"
 import { requireActor } from "@/lib/access"
 import { canAct, loadRouting, approvedOnSend } from "@/server/approvals"
@@ -80,10 +81,13 @@ export async function applyLeave(data: LeaveAsk): Promise<LeaveResult & { id?: s
 
     const leaveType = await unscopedPrisma.leaveType.findFirst({
       where: { id: data.leaveTypeId, orgId: actor.orgId },
-      select: { id: true, isActive: true, name: true, code: true, madeByApp: true, isPaid: true, lopWhenShort: true },
+      select: { id: true, isActive: true, name: true, code: true, madeByApp: true, isPaid: true, lopWhenShort: true, accrual: true, lapseEachPeriod: true },
     })
     if (!leaveType) throw new UserError("Leave type not found")
     if (!leaveType.isActive) throw new UserError("This leave type is no longer offered")
+    // The first half's days end on 30 June, so one request cannot use both halves
+    if (leaveType.accrual === "HALF_YEARLY" && leaveType.lapseEachPeriod && crossesHalf(from, to))
+      throw new UserError(`${leaveType.name} for January to June ends on 30 June. Send two requests: one up to 30 June and one from 1 July.`)
     const kind = leaveKind(leaveType)
     const form = LEAVE_FORMS[kind]
     if (!form.halfDays && (halves.fromHalf || halves.toHalf)) throw new UserError(`${leaveType.name} is taken in full days only`)
@@ -98,7 +102,7 @@ export async function applyLeave(data: LeaveAsk): Promise<LeaveResult & { id?: s
     if ("problem" in read) throw new UserError(read.problem)
 
     // Weekend days from the workspace settings, and holidays for this person's location
-    // plus workspace-wide ones. Optional holidays still count as working days.
+    // plus workspace-wide ones.
     const calendar = await employeeContext(actor.orgId, actor.employeeId, from, to)
     const span = { fromDate: from, toDate: to, ...halves }
     const days = leaveLength(calendar, span)

@@ -9,6 +9,7 @@ import {
 import { Avatar } from "@/components/ui/avatar"
 import { toneAt, TypeIcon } from "@/components/leave/leave-look"
 import { useDisplay } from "@/components/display-provider"
+import { RequiredMark } from "@/components/ui/required-mark"
 import { contextFor, dayOff, type CalendarData } from "@/lib/calendar"
 import { available as daysLeft, entitled, type BalanceNumbers } from "@/lib/leave-math"
 import {
@@ -89,7 +90,7 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
   const need = certificateNeed(kind, days || 1)
   const back = span && backAt(ctx, span)
   const holidays = span ? names(ctx, span.fromDate, span.toDate) : []
-  const nextHoliday = calendar.holidays.filter((h) => !h.isOptional && (!h.locationId || h.locationId === locationId) && h.date >= (f.toDate || new Date().toISOString().slice(0, 10))).sort((a, b) => a.date.localeCompare(b.date))[0]
+  const nextHoliday = calendar.holidays.filter((h) => (!h.locationId || h.locationId === locationId) && h.date >= (f.toDate || new Date().toISOString().slice(0, 10))).sort((a, b) => a.date.localeCompare(b.date))[0]
   const away = span ? help.team.map((t) => ({ ...t, off: t.away.some((a) => sharesTime({ ...a, fromDate: day(a.from), toDate: day(a.to) }, span)) })) : []
   const shownTeam = [...away].sort((a, b) => Number(b.off) - Number(a.off)).slice(0, 6)
 
@@ -148,6 +149,7 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
   return (
     <form onSubmit={submit} className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
       <div className="space-y-4 xl:col-span-2">
+        <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
         {help.draft && (
           <p className="flex flex-wrap items-center gap-2 rounded-2xl border border-brand-light/50 bg-brand-tint/60 px-4 py-3 text-sm text-brand-dark">
             <Save className="h-4 w-4" aria-hidden />
@@ -159,7 +161,7 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
         )}
 
         {/* 1. Leave type */}
-        <Step n={nextStep()} title="What kind of leave?" hint="Pick a type. The bar shows how much of it is left.">
+        <Step n={nextStep()} title="What kind of leave?" tag={<span className="-ml-2"><RequiredMark /></span>} hint="Pick a type. The bar shows how much of it is left.">
           <fieldset>
             <legend className="sr-only">Leave type</legend>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 3xl:grid-cols-4">
@@ -213,7 +215,7 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
             <legend className="sr-only">Dates</legend>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_auto_1fr] sm:items-start">
               <div className="space-y-2">
-                <label htmlFor="leave-from" className="flex items-center gap-1.5 text-sm font-semibold text-ink"><CalendarArrowUp className="h-4 w-4 text-brand" aria-hidden /> First day</label>
+                <label htmlFor="leave-from" className="flex items-center gap-1.5 text-sm font-semibold text-ink"><CalendarArrowUp className="h-4 w-4 text-brand" aria-hidden /> First day<RequiredMark /></label>
                 <input id="leave-from" type="date" required value={f.fromDate} onChange={(e) => setF((p) => ({ ...p, fromDate: e.target.value, toDate: p.toDate && p.toDate >= e.target.value ? p.toDate : e.target.value }))} className={field} />
                 {form.halfDays && (
                   <Segments
@@ -226,7 +228,7 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
               </div>
               <span className="hidden h-11 items-center pt-7 text-gray-300 sm:flex" aria-hidden><ArrowRight className="h-5 w-5" /></span>
               <div className="space-y-2">
-                <label htmlFor="leave-to" className="flex items-center gap-1.5 text-sm font-semibold text-ink"><CalendarArrowDown className="h-4 w-4 text-brand" aria-hidden /> Last day</label>
+                <label htmlFor="leave-to" className="flex items-center gap-1.5 text-sm font-semibold text-ink"><CalendarArrowDown className="h-4 w-4 text-brand" aria-hidden /> Last day<RequiredMark /></label>
                 <input id="leave-to" type="date" required min={f.fromDate} value={f.toDate} onChange={set("toDate")} className={field} />
                 {form.halfDays && !oneDay && (
                   <Segments
@@ -283,7 +285,7 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
                   <div key={x.key}>
                     <label htmlFor={`leave-${x.key}`} className={label}>
                       {x.type === "person" ? <UserRoundCheck className="h-4 w-4 text-brand" aria-hidden /> : x.type === "relation" ? <Users className="h-4 w-4 text-brand" aria-hidden /> : x.type === "date" ? <CalendarDays className="h-4 w-4 text-brand" aria-hidden /> : <Phone className="h-4 w-4 text-brand" aria-hidden />}
-                      {x.label}
+                      <span>{x.label}{x.required && <RequiredMark />}</span>
                       {!x.required && <span className="font-normal text-muted">(optional)</span>}
                     </label>
                     {x.type === "person" ? (
@@ -308,8 +310,8 @@ export function ApplyForm({ orgSlug, types, balances, calendar, locationId, help
             )}
             <div>
               <label htmlFor="leave-reason" className={label}>
-                <MessageSquareText className="h-4 w-4 text-brand" aria-hidden /> Reason
-                <span className={cn("font-normal", form.reason === "required" ? "text-amber-800" : "text-muted")}>({form.reason})</span>
+                <MessageSquareText className="h-4 w-4 text-brand" aria-hidden /> <span>Reason{form.reason === "required" && <RequiredMark />}</span>
+                {form.reason !== "required" && <span className="font-normal text-muted">(optional)</span>}
               </label>
               <div className="relative">
                 <textarea

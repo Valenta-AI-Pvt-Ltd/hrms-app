@@ -29,15 +29,39 @@ export type AttendanceRow = {
   checkOut: string | null
   hours: number | null
   note: string | null
+  where: { in: Spot | null; out: Spot | null } // where the person was at check-in and check-out
+}
+
+/**
+ * Where a check-in or check-out happened. Position is null when the device gave none (a reason may
+ * still explain it); inside is null when there was no office to compare with.
+ */
+export type Spot = { position: { lat: number; lng: number } | null; inside: boolean | null; office: string | null; distance: number | null; reason: string | null }
+
+type SpotFields = {
+  checkInLat?: number | null; checkInLng?: number | null; checkInInside?: boolean | null; checkInOffice?: string | null; checkInDistance?: number | null; checkInReason?: string | null
+  checkOutLat?: number | null; checkOutLng?: number | null; checkOutInside?: boolean | null; checkOutOffice?: string | null; checkOutDistance?: number | null
+}
+
+/** The check-in and check-out places of a record; a side with no position is null. */
+export function spotsOf(r: SpotFields | undefined): AttendanceRow["where"] {
+  const spot = (lat?: number | null, lng?: number | null, inside?: boolean | null, office?: string | null, distance?: number | null, reason?: string | null): Spot | null => {
+    const position = lat == null || lng == null ? null : { lat, lng }
+    if (!position && !reason) return null
+    return { position, inside: inside ?? null, office: office ?? null, distance: distance ?? null, reason: reason ?? null }
+  }
+  return {
+    in: spot(r?.checkInLat, r?.checkInLng, r?.checkInInside, r?.checkInOffice, r?.checkInDistance, r?.checkInReason),
+    out: spot(r?.checkOutLat, r?.checkOutLng, r?.checkOutInside, r?.checkOutOffice, r?.checkOutDistance, null),
+  }
 }
 
 export type DayFacts = {
   date: Date
   today: Date
   off: DayOff
-  optional?: string // an optional holiday: shown, but a working day
   leaves?: { name: string; isPaid: boolean; half: boolean }[] // every approved leave that covers the day
-  record?: { checkIn: Date | null; checkOut: Date | null; hoursWorked: number | null; status: string | null; checkOutNote: string | null }
+  record?: { checkIn: Date | null; checkOut: Date | null; hoursWorked: number | null; status: string | null; checkOutNote: string | null } & SpotFields
   joined?: Date | null
   left?: Date | null
 }
@@ -70,18 +94,19 @@ export function attendanceDay(f: DayFacts): AttendanceRow {
   const row = (state: DayState, payable: number | null, detail: string | null = null): AttendanceRow => ({
     date: isoDay(f.date), state, payable, detail, half, home: r?.status === "wfh",
     checkIn: r?.checkIn?.toISOString() ?? null, checkOut: r?.checkOut?.toISOString() ?? null, hours: r?.hoursWorked ?? null, note: r?.checkOutNote ?? null,
+    where: spotsOf(r),
   })
 
   if (r) {
-    const name = half ? leave!.name : f.off?.kind === "holiday" ? f.off.name : (f.optional ?? null)
+    const name = half ? leave!.name : f.off?.kind === "holiday" ? f.off.name : null
     if (r.checkOut) return row("present", half ? 0.5 + paidLeave : 1, name)
     return t === now ? row("in_progress", half && paidLeave ? paidLeave : null, name) : row("no_checkout", half ? paidLeave : 0, name)
   }
   if ((f.joined && f.date < f.joined) || (f.left && f.date > f.left)) return row("outside", 0)
   if (f.off) return row(f.off.kind, 1, f.off.kind === "holiday" ? f.off.name : null)
   if (leave) return row(half ? "half_leave" : "leave", paidLeave, leave.name)
-  if (t === now) return row("today", null, f.optional)
-  return t > now ? row("upcoming", null, f.optional) : row("absent", 0, f.optional)
+  if (t === now) return row("today", null)
+  return t > now ? row("upcoming", null) : row("absent", 0)
 }
 
 /** The figures above the list. A day is counted once, or as two halves. */

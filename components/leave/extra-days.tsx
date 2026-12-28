@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { Award, CalendarClock, CalendarDays, Check, CheckCircle2, Clock, Gift, Hourglass, Info, Send, Sparkles, X, XCircle, type LucideIcon } from "lucide-react"
+import { RequiredMark } from "@/components/ui/required-mark"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { COMP_OFF_ASK_DAYS, COMP_OFF_VALID_DAYS } from "@/lib/leave-credits"
@@ -67,6 +68,7 @@ export function ExtraDays({ rows, today, orgSlug }: { rows: CreditRow[]; today: 
             <div>
               <h2 className="text-[15px] font-semibold text-ink">Ask for comp off</h2>
               <p className="mt-0.5 text-xs text-muted">Worked on a weekend or a holiday? Get a day back.</p>
+              <p className="mt-1 text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
             </div>
           </div>
 
@@ -87,7 +89,7 @@ export function ExtraDays({ rows, today, orgSlug }: { rows: CreditRow[]; today: 
 
           <div className="space-y-4 p-5">
             <div>
-              <label htmlFor="co-day" className="mb-1.5 block text-sm font-semibold text-ink">Day you worked</label>
+              <label htmlFor="co-day" className="mb-1.5 block text-sm font-semibold text-ink">Day you worked<RequiredMark /></label>
               <input id="co-day" type="date" required min={earliest} max={today} value={form.workedOn} onChange={(e) => setForm((f) => ({ ...f, workedOn: e.target.value }))} className={input} />
             </div>
             <div>
@@ -105,7 +107,7 @@ export function ExtraDays({ rows, today, orgSlug }: { rows: CreditRow[]; today: 
               </div>
             </div>
             <div>
-              <label htmlFor="co-reason" className="mb-1.5 block text-sm font-semibold text-ink">What did you work on?</label>
+              <label htmlFor="co-reason" className="mb-1.5 block text-sm font-semibold text-ink">What did you work on?<RequiredMark /></label>
               <div className="relative">
                 <textarea
                   id="co-reason" required minLength={3} maxLength={500} rows={3} value={form.reason} onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))}

@@ -353,7 +353,6 @@ export async function ActivitiesTab({
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
                       <span className="truncate text-sm font-semibold text-ink">{h.name}</span>
-                      {h.optional && <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-muted">Optional</span>}
                     </span>
                     <span className="block text-xs text-muted">
                       {show.day(h.date, { weekday: "long" })}

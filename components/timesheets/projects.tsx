@@ -2,6 +2,7 @@
 
 import { Fragment, useState, type FormEvent } from "react"
 import { Archive, Building2, Check, CheckCircle2, FolderOpen, FolderPlus, Hourglass, Inbox, Info, Plus, RotateCcw, Search, Send, Timer, Undo2, Users, X } from "lucide-react"
+import { RequiredMark } from "@/components/ui/required-mark"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { cn } from "@/lib/utils"
@@ -298,7 +299,7 @@ function ProjectForm({ orgSlug, canAdd, approver, onClose }: { orgSlug: string; 
       </div>
       <div className="space-y-4 p-4 sm:p-5">
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className={label}>Project name <span className="text-red-600">*</span><input required autoFocus minLength={2} maxLength={80} value={v.name} onChange={set("name")} placeholder="e.g. Website refresh" className={field} /></label>
+          <label className={label}>Project name<RequiredMark /><input required autoFocus minLength={2} maxLength={80} value={v.name} onChange={set("name")} placeholder="e.g. Website refresh" className={field} /></label>
           <label className={label}>Client <span className="font-normal text-muted">(optional)</span><input maxLength={80} value={v.client} onChange={set("client")} placeholder="e.g. Acme Corp" className={field} /></label>
           {!canAdd && (
             <label className={cn(label, "sm:col-span-2")}>Why do you need it? <span className="font-normal text-muted">(optional)</span>

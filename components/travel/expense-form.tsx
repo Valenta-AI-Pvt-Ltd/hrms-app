@@ -1,14 +1,15 @@
 "use client"
 
-import { useState } from "react"
-import { BedDouble, CalendarDays, Car, Info, MapPin, Package, Save, Send, Ticket, UserRound, UtensilsCrossed, Wallet } from "lucide-react"
+import { RequiredMark } from "@/components/ui/required-mark"
+import { useRef, useState } from "react"
+import { BedDouble, CalendarDays, Camera, Car, Eye, Info, MapPin, Package, Paperclip, Save, Send, Ticket, Upload, UserRound, UtensilsCrossed, Wallet, X } from "lucide-react"
 import { Field, fieldCls, mainBtn, Panel, plainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { EXPENSE_CATEGORIES, money, partsTotal, round2 } from "@/lib/travel"
 import { cn } from "@/lib/utils"
-import { saveTravelExpenseAction } from "@/server/actions/travel"
-import type { TravelExpenseRow, TravelPerson } from "@/server/travel"
+import { removeTravelReceiptAction, saveTravelExpenseAction } from "@/server/actions/travel"
+import type { TravelExpenseRow, TravelPerson, TravelReceipt } from "@/server/travel"
 import { tripDays } from "./ticket"
 
 type Links = { id: string; employeeId: string; label: string }[]
@@ -40,8 +41,45 @@ export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, currency, e
   const total = partsTotal(f)
   const forThisPerson = links.filter((l) => l.employeeId === f.employeeId)
 
+  // Receipts: those already saved on the expense (editing), plus files picked now that upload after save.
+  const [existing, setExisting] = useState<TravelReceipt[]>(editing?.receipts ?? [])
+  const [queue, setQueue] = useState<File[]>([])
+  const fileRef = useRef<HTMLInputElement>(null)
+  const camRef = useRef<HTMLInputElement>(null)
+  const addFiles = (list: FileList | null) => { if (list) setQueue((p) => [...p, ...Array.from(list)].slice(0, 20)) }
+
+  // Receipts can change only on a draft. So a claim with new receipts is saved as a draft first, the receipts
+  // upload, and only then is it sent. The saved id is kept, so trying again updates the same claim.
+  const [savedId, setSavedId] = useState<string | undefined>(editing?.id)
+  const receiptsOpen = !editing || editing.draft
   const send = (draft: boolean) =>
-    run(() => saveTravelExpenseAction(orgSlug, { ...f, requestId: f.requestId || null, totalAmount: total, draft }, editing?.id), onClose)
+    run(async () => {
+      const claim = { ...f, requestId: f.requestId || null, totalAmount: total }
+      let id = savedId
+      if (queue.length) {
+        const first = await saveTravelExpenseAction(orgSlug, { ...claim, draft: true }, id)
+        if (!first.ok || !first.id) return first
+        id = first.id
+        setSavedId(id)
+        for (const file of queue) {
+          const body = new FormData()
+          body.append("file", file)
+          body.append("expenseId", id)
+          const up = await fetch("/api/travel/receipt", { method: "POST", body }).catch(() => null)
+          const j = up ? await up.json().catch(() => null) : null
+          if (!up || !up.ok || typeof j?.id !== "string") {
+            return { ok: false, message: `Saved as a draft, not sent. "${file.name}" could not be uploaded: ${j?.message ?? "check your connection"}. Remove or replace it, then save again.` }
+          }
+          // Uploaded: it moves from the queue to the saved list, so a retry does not upload it twice
+          setQueue((q) => q.filter((x) => x !== file))
+          setExisting((x) => [...x, { id: j.id, name: file.name, contentType: file.type || null, size: file.size }])
+        }
+        if (draft) return first
+      }
+      return saveTravelExpenseAction(orgSlug, { ...claim, draft }, id)
+    }, onClose)
+
+  const dropExisting = (id: string) => run(() => removeTravelReceiptAction(orgSlug, id), () => setExisting((x) => x.filter((r) => r.id !== id)))
 
   const days = tripDays(f.tripStartDate, f.tripEndDate)
   const symbol = currencySymbol(currency)
@@ -57,7 +95,7 @@ export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, currency, e
           {editing ? (
             <p className="flex items-center gap-2 rounded-xl bg-page px-3 py-2.5 text-[13px] text-ink"><UserRound className="h-4 w-4 text-muted" aria-hidden /><strong className="font-semibold">{editing.person.name}</strong> · #{editing.person.code}</p>
           ) : (
-            <Field label={<>Employee <span className="text-red-600">*</span></>}>
+            <Field label={<>Employee<RequiredMark /></>}>
               <select required value={f.employeeId} onChange={(e) => setF(empty(e.target.value))} disabled={!isHr && choices.length <= 1} className={cn(field, "disabled:bg-page")}>
                 {choices.length === 0 && <option value="">Nobody to choose</option>}
                 {choices.map((c) => <option key={c.id} value={c.id}>{c.name} · #{c.code}</option>)}
@@ -74,24 +112,24 @@ export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, currency, e
         </Section>
 
         <Section n={2} icon={MapPin} title="The trip" about="Where you went, when, and why.">
-          <Field label={<>Place of visit <span className="text-red-600">*</span></>}>
+          <Field label={<>Place of visit<RequiredMark /></>}>
             <span className="relative block">
               <MapPin className="pointer-events-none absolute left-3 top-1/2 mt-0.75 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
               <input required maxLength={120} value={f.placeOfVisit} onChange={(e) => put({ placeOfVisit: e.target.value })} placeholder="e.g. Dubai" className={cn(field, "pl-9")} />
             </span>
           </Field>
           <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-            <Field label={<>Trip start <span className="text-red-600">*</span></>}>
+            <Field label={<>Trip start<RequiredMark /></>}>
               <input type="date" required value={f.tripStartDate} onChange={(e) => put({ tripStartDate: e.target.value })} className={field} />
             </Field>
-            <Field label={<>Trip end <span className="text-red-600">*</span></>}>
+            <Field label={<>Trip end<RequiredMark /></>}>
               <input type="date" required min={f.tripStartDate || undefined} value={f.tripEndDate} onChange={(e) => put({ tripEndDate: e.target.value })} className={field} />
             </Field>
             <span className={cn("col-span-2 flex h-10 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold sm:col-span-1 sm:min-w-[6.5rem]", !days && "hidden sm:flex", days ? "bg-brand-tint text-brand-dark" : "bg-page text-muted")}>
               <CalendarDays className="h-4 w-4" aria-hidden />{days ? `${days} ${days === 1 ? "day" : "days"}` : "— days"}
             </span>
           </div>
-          <Field label={<>Purpose <span className="text-red-600">*</span></>}>
+          <Field label={<>Purpose<RequiredMark /></>}>
             <textarea required rows={2} maxLength={2000} value={f.purpose} onChange={(e) => put({ purpose: e.target.value })} placeholder="e.g. Customer workshop" className={cn(field, "h-auto py-2.5")} />
           </Field>
         </Section>
@@ -135,6 +173,42 @@ export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, currency, e
             )}
           </div>
         </Section>
+
+        <section className="space-y-3 rounded-2xl border border-line p-4">
+          <h3 className="text-[15px] font-semibold text-ink">Receipts</h3>
+          <p className="-mt-2 text-[13px] text-muted">Attach a photo or PDF of each receipt. You can take a photo or upload a file.</p>
+
+          {(existing.length > 0 || queue.length > 0) && (
+            <ul className="space-y-1.5">
+              {existing.map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-2 rounded-xl border border-line px-3 py-2 text-sm">
+                  <span className="flex min-w-0 items-center gap-2"><Paperclip className="h-3.5 w-3.5 flex-shrink-0 text-muted" aria-hidden /><span className="truncate text-ink">{r.name}</span></span>
+                  <span className="flex flex-shrink-0 items-center gap-1.5">
+                    <a href={`/api/travel/receipt?id=${r.id}`} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1 rounded-full border border-gray-300 px-3 text-xs font-semibold text-ink hover:bg-page"><Eye className="h-3.5 w-3.5" aria-hidden /> View</a>
+                    {receiptsOpen && <button type="button" disabled={pending} onClick={() => dropExisting(r.id)} aria-label={`Remove ${r.name}`} className="text-gray-300 hover:text-red-600 disabled:opacity-50"><X className="h-4 w-4" aria-hidden /></button>}
+                  </span>
+                </li>
+              ))}
+              {queue.map((file, i) => (
+                <li key={i} className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-line px-3 py-2 text-sm">
+                  <span className="flex min-w-0 items-center gap-2"><Paperclip className="h-3.5 w-3.5 flex-shrink-0 text-muted" aria-hidden /><span className="truncate text-ink">{file.name}</span><span className="flex-shrink-0 text-xs text-muted">not uploaded yet</span></span>
+                  <button type="button" onClick={() => setQueue((p) => p.filter((_, j) => j !== i))} aria-label={`Remove ${file.name}`} className="flex-shrink-0 text-gray-300 hover:text-red-600"><X className="h-4 w-4" aria-hidden /></button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {receiptsOpen ? (<><div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex h-10 items-center gap-1.5 rounded-full border border-gray-300 px-4 text-sm font-semibold text-ink hover:bg-page"><Upload className="h-4 w-4" aria-hidden /> Upload file</button>
+            <button type="button" onClick={() => camRef.current?.click()} className="inline-flex h-10 items-center gap-1.5 rounded-full border border-gray-300 px-4 text-sm font-semibold text-ink hover:bg-page"><Camera className="h-4 w-4" aria-hidden /> Take photo</button>
+            <input ref={fileRef} type="file" accept="image/*,application/pdf" multiple className="sr-only" onChange={(e) => { addFiles(e.target.files); e.target.value = "" }} />
+            <input ref={camRef} type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { addFiles(e.target.files); e.target.value = "" }} />
+          </div>
+          <p className="text-xs text-muted">Receipts upload when you save. PDF, JPG or PNG, up to 10 MB each.</p></>
+          ) : (
+            <p className="text-xs text-muted">This claim was sent, so its receipts stay as they were sent.</p>
+          )}
+        </section>
 
         <RunMessage message={message} />
         <div className="-mx-5 -mb-5 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-white px-5 py-4">

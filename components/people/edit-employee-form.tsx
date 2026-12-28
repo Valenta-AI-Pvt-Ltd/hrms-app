@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -49,10 +50,10 @@ const primaryBtn = "h-10 rounded-lg bg-brand px-4 text-sm font-semibold text-whi
 const cancelBtn =
   "inline-flex h-10 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-ink"
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, required = false, children }: { label: string; required?: boolean; children: React.ReactNode }) {
   return (
     <label className="block text-sm">
-      <span className="text-muted">{label}</span>
+      <span className="text-muted">{label}{required && <RequiredMark />}</span>
       {children}
     </label>
   )
@@ -135,14 +136,15 @@ export function EditEmployeeForm({
 
   return (
     <form onSubmit={submit} className="space-y-5">
+      <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
       <Section title="Basics">
-        <Field label="First name *">
+        <Field label="First name" required>
           <input className={inputCls} value={form.firstName} onChange={set("firstName")} maxLength={80} required />
         </Field>
-        <Field label="Last name *">
+        <Field label="Last name" required>
           <input className={inputCls} value={form.lastName} onChange={set("lastName")} maxLength={80} required />
         </Field>
-        <Field label="Employee ID *">
+        <Field label="Employee ID" required>
           <input className={inputCls} value={form.employeeCode} onChange={set("employeeCode")} maxLength={40} required />
         </Field>
         <Field label="Designation">
@@ -151,7 +153,7 @@ export function EditEmployeeForm({
         <Field label="Level">
           <input className={inputCls} value={form.grade} onChange={set("grade")} maxLength={40} />
         </Field>
-        <Field label="Employment type *">
+        <Field label="Employment type" required>
           <select className={inputCls} value={form.employmentType} onChange={set("employmentType")}>
             {TYPES.map(([v, l]) => (
               <option key={v} value={v}>
@@ -354,6 +356,7 @@ export function MyDetailsForm({
 
   return (
     <form onSubmit={submit} className="space-y-5">
+      <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
       <Section title="My details">
         <Field label="Phone">
           <input type="tel" className={inputCls} value={form.phone} onChange={set("phone")} maxLength={40} />

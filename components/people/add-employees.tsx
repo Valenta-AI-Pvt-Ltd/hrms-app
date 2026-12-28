@@ -4,6 +4,7 @@ import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { X, ChevronDown, Download, Upload, UserPlus } from "lucide-react"
 import { addEmployee, importEmployees, type BatchResult, type NewEmployee } from "@/server/actions/employees"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 const EMPTY: NewEmployee = {
   firstName: "", lastName: "", email: "", designation: "", department: "", location: "",
@@ -124,10 +125,10 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
   )
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, required = false, children }: { label: string; required?: boolean; children: React.ReactNode }) {
   return (
     <label className="block text-sm">
-      <span className="mb-1.5 block font-semibold text-ink">{label}</span>
+      <span className="mb-1.5 block font-semibold text-ink">{label}{required && <RequiredMark />}</span>
       {children}
     </label>
   )
@@ -162,21 +163,22 @@ function AddForm({ orgSlug, departments, locations, managers }: { orgSlug: strin
 
   return (
     <form onSubmit={submit} className="space-y-4">
+      <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="First name *"><input className={inputCls} value={form.firstName} onChange={set("firstName")} required /></Field>
-        <Field label="Last name *"><input className={inputCls} value={form.lastName} onChange={set("lastName")} required /></Field>
-        <Field label="Work email *"><input type="email" className={inputCls} value={form.email} onChange={set("email")} required /></Field>
+        <Field label="First name" required><input className={inputCls} value={form.firstName} onChange={set("firstName")} required /></Field>
+        <Field label="Last name" required><input className={inputCls} value={form.lastName} onChange={set("lastName")} required /></Field>
+        <Field label="Work email" required><input type="email" className={inputCls} value={form.email} onChange={set("email")} required /></Field>
         <Field label="Employee ID (blank = automatic)"><input className={inputCls} value={form.employeeCode} onChange={set("employeeCode")} /></Field>
-        <Field label="Designation *"><input className={inputCls} value={form.designation} onChange={set("designation")} required /></Field>
+        <Field label="Designation" required><input className={inputCls} value={form.designation} onChange={set("designation")} required /></Field>
         <Field label="Employment type">
           <select className={inputCls} value={form.employmentType} onChange={set("employmentType")}>
             {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </Field>
-        <Field label="Department *">
+        <Field label="Department" required>
           <input className={inputCls} list="dept-list" value={form.department} onChange={set("department")} placeholder="Pick or type a new one" required />
         </Field>
-        <Field label="Location *">
+        <Field label="Location" required>
           <input className={inputCls} list="loc-list" value={form.location} onChange={set("location")} placeholder="Pick or type a new one" required />
         </Field>
         <Field label="Reporting manager">
@@ -185,7 +187,7 @@ function AddForm({ orgSlug, departments, locations, managers }: { orgSlug: strin
             {managers.map((m) => <option key={m.email} value={m.email}>{m.label}</option>)}
           </select>
         </Field>
-        <Field label="Join date *"><input type="date" className={inputCls} value={form.joinDate} onChange={set("joinDate")} required /></Field>
+        <Field label="Join date" required><input type="date" className={inputCls} value={form.joinDate} onChange={set("joinDate")} required /></Field>
         <Field label="Date of birth"><input type="date" className={inputCls} value={form.dateOfBirth} onChange={set("dateOfBirth")} /></Field>
         <Field label="Phone"><input type="tel" className={inputCls} value={form.phone} onChange={set("phone")} /></Field>
       </div>

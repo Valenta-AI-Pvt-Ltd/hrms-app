@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { ArrowRight, CalendarCheck2, CheckCircle2, Clock, House, Info, Laptop, Send, Wifi, X, XCircle, type LucideIcon } from "lucide-react"
+import { RequiredMark } from "@/components/ui/required-mark"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { cn } from "@/lib/utils"
@@ -85,6 +86,7 @@ export function MyWfh({ rows, today, orgSlug }: { rows: MyWfhRow[]; today: strin
             <div>
               <h2 className="text-[15px] font-semibold text-ink">Ask to work from home</h2>
               <p className="mt-0.5 text-xs text-muted">The person who approves your leave decides.</p>
+              <p className="mt-1 text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
             </div>
           </div>
 
@@ -107,19 +109,19 @@ export function MyWfh({ rows, today, orgSlug }: { rows: MyWfhRow[]; today: strin
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-end sm:gap-2">
               <div>
-                <label htmlFor="wfh-from" className="mb-1.5 block text-sm font-semibold text-ink">First day</label>
+                <label htmlFor="wfh-from" className="mb-1.5 block text-sm font-semibold text-ink">First day<RequiredMark /></label>
                 <input id="wfh-from" type="date" required min={today} value={form.from} onChange={(e) => setForm((f) => ({ ...f, from: e.target.value, to: f.to && f.to >= e.target.value ? f.to : e.target.value }))} className={input} />
               </div>
               <span className="hidden h-11 items-center text-gray-300 sm:flex" aria-hidden><ArrowRight className="h-4 w-4" /></span>
               <div>
-                <label htmlFor="wfh-to" className="mb-1.5 block text-sm font-semibold text-ink">Last day</label>
+                <label htmlFor="wfh-to" className="mb-1.5 block text-sm font-semibold text-ink">Last day<RequiredMark /></label>
                 <input id="wfh-to" type="date" required min={form.from || today} value={form.to} onChange={(e) => setForm((f) => ({ ...f, to: e.target.value }))} className={input} />
               </div>
             </div>
             <p className="-mt-1 flex items-center gap-1.5 text-xs text-muted"><Info className="h-3.5 w-3.5" aria-hidden /> Weekends and holidays are not counted.</p>
 
             <div>
-              <label htmlFor="wfh-reason" className="mb-1.5 block text-sm font-semibold text-ink">Reason</label>
+              <label htmlFor="wfh-reason" className="mb-1.5 block text-sm font-semibold text-ink">Reason<RequiredMark /></label>
               <div className="mb-2 flex flex-wrap gap-1.5">
                 {REASONS.map((r) => (
                   <button key={r} type="button" onClick={() => setForm((f) => ({ ...f, reason: r }))}

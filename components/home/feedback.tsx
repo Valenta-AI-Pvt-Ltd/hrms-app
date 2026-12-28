@@ -10,6 +10,7 @@ import { FEEDBACK_KINDS } from "@/lib/feedback"
 import { cn } from "@/lib/utils"
 import { deleteFeedback, sendFeedback } from "@/server/actions/feeds"
 import type { Colleague, FeedbackRow } from "@/server/feedback"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 const MAX = 2000
 const field = "mt-1.5 w-full rounded-xl border border-line bg-white px-3.5 text-sm text-ink placeholder:text-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
@@ -63,7 +64,7 @@ export function Feedback({ orgSlug, people, received, given }: { orgSlug: string
         </div>
 
         <label className="block text-sm font-medium text-ink">
-          Colleague <span className="text-red-500">*</span>
+          Colleague<RequiredMark />
           <span className="relative block">
             <select required value={toId} onChange={(e) => setToId(e.target.value)} className={cn(field, "h-11 appearance-none pr-10", !toId && "text-gray-400")}>
               <option value="">Choose a colleague</option>
@@ -74,7 +75,7 @@ export function Feedback({ orgSlug, people, received, given }: { orgSlug: string
         </label>
 
         <fieldset>
-          <legend className="text-sm font-medium text-ink">Kind <span className="text-red-500">*</span></legend>
+          <legend className="text-sm font-medium text-ink">Kind<RequiredMark /></legend>
           <div className="mt-1.5 grid grid-cols-2 gap-2">
             {Object.entries(FEEDBACK_KINDS).map(([k, label]) => {
               const look = KIND_LOOK[k] ?? KIND_LOOK.appreciation
@@ -103,7 +104,7 @@ export function Feedback({ orgSlug, people, received, given }: { orgSlug: string
 
         <label className="block text-sm font-medium text-ink">
           <span className="flex items-baseline justify-between gap-2">
-            <span>Feedback <span className="text-red-500">*</span></span>
+            <span>Feedback<RequiredMark /></span>
             <span className="text-xs font-normal tabular-nums text-muted">{text.length}/{MAX}</span>
           </span>
           <textarea required rows={4} maxLength={MAX} value={text} onChange={(e) => setText(e.target.value)} placeholder={(KIND_LOOK[kind] ?? KIND_LOOK.appreciation).placeholder} className={cn(field, "resize-y py-2.5 font-normal")} />

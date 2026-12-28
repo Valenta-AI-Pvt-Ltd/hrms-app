@@ -4,7 +4,7 @@ import { contextFor, type DayOff } from "@/lib/calendar"
 import { leaveKind } from "@/lib/leave-fields"
 import { leaveOnDay, lopFor, lopOfDay, lopShare, lopTotals, readMonth, shiftMonth, fromBalance } from "@/lib/loss-of-pay"
 
-const ctx = contextFor({ weekendDays: [0, 6], holidays: [{ date: "2026-06-09", name: "Founders Day", isOptional: false, locationId: null } as never] }, null)
+const ctx = contextFor({ weekendDays: [0, 6], holidays: [{ date: "2026-06-09", name: "Founders Day", locationId: null }] }, null)
 const d = (iso: string) => new Date(`${iso}T00:00:00Z`)
 const leave = (from: string, to: string, lopDays: number, more: object = {}) => ({ fromDate: d(from), toDate: d(to), lopDays, leaveType: { name: "Annual Leave", isPaid: true }, ...more })
 const today = d("2026-06-30")

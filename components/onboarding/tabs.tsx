@@ -1,16 +1,15 @@
 import Link from "next/link"
-import { ClipboardList, FileInput, Shuffle, ShieldCheck, UserPlus } from "lucide-react"
+import { ClipboardList, FileInput, ShieldCheck, UserPlus } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const PAGES = {
   candidates: { path: "", label: "Candidates", icon: UserPlus },
   form: { path: "/form", label: "Candidate form", icon: FileInput },
-  "field-map": { path: "/field-map", label: "Field map", icon: Shuffle },
   access: { path: "/access", label: "Access & visibility", icon: ShieldCheck },
 } as const
 export type OnboardingPage = keyof typeof PAGES
 
-/** The Onboarding header with its four tabs. */
+/** The Onboarding header with its tabs. */
 export function OnboardingTabs({ orgSlug, page }: { orgSlug: string; page: OnboardingPage }) {
   return (
     <div className="flex flex-col gap-4 2xl:flex-row 2xl:items-center 2xl:justify-between">

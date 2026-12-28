@@ -1,17 +1,16 @@
 import Link from "next/link"
-import { Plane, Receipt, ShieldCheck } from "lucide-react"
+import { Plane, Receipt } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const PAGES = {
   requests: { path: "", label: "Travel requests", title: "Travel requests", about: "Ask to travel for work, and get it approved before the trip", icon: Plane },
   expenses: { path: "/expenses", label: "Travel expenses", title: "Travel expenses", about: "Claim what a trip cost, with receipts, for reimbursement", icon: Receipt },
-  permissions: { path: "/permissions", label: "Permissions", title: "Permissions", about: "Who can add, approve and pay reimbursements", icon: ShieldCheck },
 } as const
 export type TravelPage = keyof typeof PAGES
 
-/** The title of a Travel page, and the tabs to the others. Permissions is shown to HR only. */
-export function TravelHeader({ orgSlug, page, counts, showPermissions = false }: { orgSlug: string; page: TravelPage; counts: Record<"requests" | "expenses", number>; showPermissions?: boolean }) {
-  const tabs = (Object.keys(PAGES) as TravelPage[]).filter((k) => k !== "permissions" || showPermissions)
+/** The title of a Travel page, and the tabs to the others. */
+export function TravelHeader({ orgSlug, page, counts }: { orgSlug: string; page: TravelPage; counts: Record<"requests" | "expenses", number> }) {
+  const tabs = Object.keys(PAGES) as TravelPage[]
   const Icon = PAGES[page].icon
   return (
     <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -39,7 +38,7 @@ export function TravelHeader({ orgSlug, page, counts, showPermissions = false }:
                 >
                   <TabIcon className="h-4 w-4" aria-hidden />
                   {PAGES[k].label}
-                  {k !== "permissions" && <span className={cn("rounded-full px-1.5 text-xs leading-5 tabular-nums", on ? "bg-white/15 text-white" : "bg-page text-ink")}>{counts[k]}</span>}
+                  <span className={cn("rounded-full px-1.5 text-xs leading-5 tabular-nums", on ? "bg-white/15 text-white" : "bg-page text-ink")}>{counts[k]}</span>
                 </Link>
               </li>
             )

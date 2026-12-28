@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Gift, History, Info, RotateCcw, CalendarClock, Sparkles, Quote } from "lucide-react"
 import { Avatar } from "@/components/ui/avatar"
+import { RequiredMark } from "@/components/ui/required-mark"
 import { Field, inputClass } from "@/components/leave/form"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
@@ -57,12 +58,13 @@ export function GrantLeave({ people, types, rows, today, everyone, orgSlug }: { 
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-ink">Grant leave</h2>
             <p className="mt-0.5 text-sm text-muted">Add extra days to {everyone ? "a person" : "a reportee"}&apos;s balance, for example for overtime or a special occasion.</p>
+            <p className="mt-1 text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
           </div>
         </div>
 
         <div className="space-y-5 p-5 sm:p-6">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field id="grant-who" label="Employee">
+            <Field id="grant-who" label="Employee" required>
               <select id="grant-who" required value={form.employeeId} onChange={set("employeeId")} className={field}>
                 <option value="">{everyone ? "Select a person" : "Select a reportee"}</option>
                 {people.map((p) => (
@@ -72,7 +74,7 @@ export function GrantLeave({ people, types, rows, today, everyone, orgSlug }: { 
                 ))}
               </select>
             </Field>
-            <Field id="grant-type" label="Leave type">
+            <Field id="grant-type" label="Leave type" required>
               <select id="grant-type" required value={form.leaveTypeId} onChange={set("leaveTypeId")} className={field}>
                 {types.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -85,7 +87,7 @@ export function GrantLeave({ people, types, rows, today, everyone, orgSlug }: { 
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <Field id="grant-days" label="Days to grant">
+              <Field id="grant-days" label="Days to grant" required>
                 <input id="grant-days" type="number" required min={0.5} max={MAX_GRANT_DAYS} step={0.5} value={form.days} onChange={set("days")} placeholder="e.g. 1 or 0.5" className={field} />
               </Field>
               <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Quick pick days">
@@ -97,7 +99,7 @@ export function GrantLeave({ people, types, rows, today, everyone, orgSlug }: { 
               </div>
             </div>
             <div>
-              <Field id="grant-until" label="Valid until">
+              <Field id="grant-until" label="Valid until" required>
                 <input id="grant-until" type="date" required min={today} value={form.validUntil} onChange={set("validUntil")} className={field} />
               </Field>
               <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Quick pick last day">
@@ -112,7 +114,7 @@ export function GrantLeave({ people, types, rows, today, everyone, orgSlug }: { 
 
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <label htmlFor="grant-reason" className="text-sm font-semibold text-ink">Reason</label>
+              <label htmlFor="grant-reason" className="text-sm font-semibold text-ink">Reason<RequiredMark /></label>
               <span className="text-xs tabular-nums text-muted">{form.reason.length}/500</span>
             </div>
             <textarea id="grant-reason" required minLength={3} maxLength={500} rows={3} value={form.reason} onChange={set("reason")} placeholder="Why is this leave being granted? The employee will see this." className={cn(field, "h-auto resize-none py-2.5")} />

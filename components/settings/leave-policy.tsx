@@ -1,5 +1,6 @@
 "use client"
 
+import { RequiredMark } from "@/components/ui/required-mark"
 import { useEffect, useState, useTransition } from "react"
 import { createPortal } from "react-dom"
 import { Archive, CalendarRange, Clock, Pencil, Plus, Repeat, RotateCcw, Wallet, X } from "lucide-react"
@@ -12,6 +13,7 @@ import {
   type LeaveTypeInput,
   type LeaveTypeResult,
 } from "@/server/actions/leave-types"
+import { ACCRUAL_TEXT, ACCRUALS, accrualSummary, perPart, type Accrual } from "@/lib/leave-accrual"
 
 export type LeaveTypeRow = {
   id: string
@@ -23,6 +25,8 @@ export type LeaveTypeRow = {
   lopWhenShort: boolean
   carryForward: boolean
   maxCarry: number | null
+  accrual: Accrual
+  lapseEachPeriod: boolean
   color: string | null
   isActive: boolean
   pendingRequests: number
@@ -40,11 +44,13 @@ type Form = {
   lopWhenShort: boolean
   carryForward: boolean
   maxCarry: string
+  accrual: Accrual
+  lapseEachPeriod: boolean
   color: string
 }
 
 const EMPTY: Form = {
-  name: "", code: "", description: "", daysAllowed: "12", isPaid: true, lopWhenShort: false, carryForward: false, maxCarry: "", color: "",
+  name: "", code: "", description: "", daysAllowed: "12", isPaid: true, lopWhenShort: false, carryForward: false, maxCarry: "", accrual: "YEARLY", lapseEachPeriod: false, color: "",
 }
 
 function toForm(t: LeaveTypeRow): Form {
@@ -57,6 +63,8 @@ function toForm(t: LeaveTypeRow): Form {
     lopWhenShort: t.lopWhenShort,
     carryForward: t.carryForward,
     maxCarry: t.maxCarry == null ? "" : String(t.maxCarry),
+    accrual: t.accrual,
+    lapseEachPeriod: t.lapseEachPeriod,
     color: t.color ?? "",
   }
 }
@@ -71,6 +79,8 @@ function toInput(f: Form): LeaveTypeInput {
     lopWhenShort: f.isPaid && f.lopWhenShort,
     carryForward: f.carryForward,
     maxCarry: f.carryForward && f.maxCarry.trim() !== "" ? Number(f.maxCarry) : null,
+    accrual: f.accrual,
+    lapseEachPeriod: f.accrual === "HALF_YEARLY" && f.lapseEachPeriod,
     color: f.color.trim() || null,
   }
 }
@@ -98,21 +108,24 @@ function TypeForm({
   const [f, setF] = useState(initial)
   const [apply, setApply] = useState(false)
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }))
-  const allowanceChanged = !!original && Number(f.daysAllowed) !== original.daysAllowed && f.daysAllowed.trim() !== ""
+  // Types given in parts follow a new allowance by themselves, so only yearly ones ask
+  const allowanceChanged = !!original && f.accrual === "YEARLY" && Number(f.daysAllowed) !== original.daysAllowed && f.daysAllowed.trim() !== ""
+  const per = Number.isFinite(Number(f.daysAllowed)) ? perPart({ accrual: f.accrual, daysAllowed: Number(f.daysAllowed) }) : 0
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); onSubmit(f, allowanceChanged && apply) }}>
       <div className="grid grid-cols-1 gap-4 px-5 py-5 sm:grid-cols-2 sm:px-6">
+        <p className="text-xs text-muted sm:col-span-2">Fields marked <span className="text-red-600">*</span> are required.</p>
         <label className="text-xs font-medium text-muted">
-          Name <span className="text-red-500">*</span>
+          Name<RequiredMark />
           <input required maxLength={60} value={f.name} onChange={(e) => set("name", e.target.value)} className={input} placeholder="Annual Leave" />
         </label>
         <label className="text-xs font-medium text-muted">
-          Code (short, unique) <span className="text-red-500">*</span>
+          Code (short, unique)<RequiredMark />
           <input required maxLength={10} value={f.code} onChange={(e) => set("code", e.target.value.toUpperCase())} className={input} placeholder="AL" />
         </label>
         <label className="text-xs font-medium text-muted">
-          Days per year <span className="text-red-500">*</span>
+          Days per year<RequiredMark />
           <input required type="number" min={0} max={365} step={0.5} value={f.daysAllowed} onChange={(e) => set("daysAllowed", e.target.value)} className={input} />
         </label>
         <div className="text-xs font-medium text-muted">
@@ -136,6 +149,37 @@ function TypeForm({
           Description
           <input maxLength={200} value={f.description} onChange={(e) => set("description", e.target.value)} className={input} placeholder="When people use this leave" />
         </label>
+
+        <div className="rounded-lg border border-line p-3.5 sm:col-span-2">
+          <p className="text-sm font-semibold text-ink">How the days are given</p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-3">
+            {ACCRUALS.map((a) => (
+              <label key={a} className={cn("flex cursor-pointer items-start gap-2 rounded-lg border p-2.5", f.accrual === a ? "border-brand bg-brand-tint/50" : "border-line")}>
+                <input type="radio" name="accrual" checked={f.accrual === a} onChange={() => set("accrual", a)} className="mt-0.5" />
+                <span>
+                  <span className="block text-sm font-medium text-ink">{ACCRUAL_TEXT[a].label}</span>
+                  <span className="block text-xs text-muted">{ACCRUAL_TEXT[a].per}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          {f.accrual !== "YEARLY" && (
+            <p className="mt-2 text-xs text-muted">
+              {f.accrual === "MONTHLY"
+                ? `${per} ${per === 1 ? "day" : "days"} on the 1st of each month, adding up through the year. Someone who joins mid-month gets that month in full.`
+                : `${per} ${per === 1 ? "day" : "days"} on 1 January and ${per} on 1 July. Someone who joins mid-way gets that half in full.`}
+            </p>
+          )}
+          {f.accrual === "HALF_YEARLY" && (
+            <label className="mt-3 flex cursor-pointer items-start gap-3 border-t border-line pt-3">
+              <input type="checkbox" checked={f.lapseEachPeriod} onChange={(e) => set("lapseEachPeriod", e.target.checked)} className="mt-0.5" />
+              <span>
+                <span className="block text-sm font-semibold text-ink">Unused days end on 30 June</span>
+                <span className="block text-xs text-muted">What is left of the January half does not move into the July half. One request cannot cover both 30 June and 1 July.</span>
+              </span>
+            </label>
+          )}
+        </div>
 
         <div className={cn("rounded-lg border p-3.5", f.isPaid ? "border-brand bg-brand-tint/50" : "border-line")}>
           <label className="flex cursor-pointer items-start gap-3">
@@ -329,6 +373,11 @@ export function LeavePolicy({ orgSlug, year, types }: Props) {
                 </div>
               </div>
               <div className="flex flex-wrap gap-2 px-6 pb-4">
+                {t.accrual !== "YEARLY" && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-tint px-2.5 py-1 text-xs font-medium text-brand-dark">
+                    <CalendarRange className="h-3.5 w-3.5" aria-hidden /> {accrualSummary(t)}
+                  </span>
+                )}
                 <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium", t.isPaid ? "bg-emerald-50 text-emerald-700" : "bg-page text-muted")}>
                   <Wallet className="h-3.5 w-3.5" aria-hidden /> {t.isPaid ? "Paid" : "Unpaid, no limit"}
                 </span>

@@ -212,6 +212,10 @@ model Location {
   city      String
   country   String       @default("India")
   timezone  String       @default("Asia/Kolkata")
+  // The office on the map, for check-in by location (geo-fencing). No position means no fence.
+  latitude  Float?
+  longitude Float?
+  radiusM   Int          @default(200) // how far from the position still counts as in the office, in metres
   employees Employee[]
   holidays  Holiday[]
   org       Organization @relation(fields: [orgId], references: [id])
@@ -228,7 +232,9 @@ model Holiday {
   locationId String?
   date       DateTime     @db.Date
   name       String
-  isOptional Boolean      @default(false) // shown, but still a working day
+  // No longer used: optional holidays were removed and every holiday is now a day off. Kept so the old
+  // marks are not lost and could be restored.
+  isOptional Boolean      @default(false)
   createdAt  DateTime     @default(now())
   // Deleting a location deletes its holidays; they must never turn into workspace-wide ones
   location   Location?    @relation(fields: [locationId], references: [id], onDelete: Cascade)
@@ -466,6 +472,11 @@ model EmployeeWorkExperience {
   orgId       String
   employeeId  String
   companyName String
+  // The roles held at this company, earliest first: [{ jobTitle, fromDate, toDate, description }],
+  // dates as "YYYY-MM-DD", no toDate while still in it. See lib/work-roles.ts.
+  roles       Json?
+  // With roles, these four follow from them on save (the latest title, the first start, the last end;
+  // description stays empty). Entries without roles keep what was typed.
   jobTitle    String?
   fromDate    DateTime?
   toDate      DateTime?
@@ -529,6 +540,10 @@ model LeaveType {
   isActive     Boolean        @default(true) // archived types stay for old requests and balances
   madeByApp    Boolean        @default(false) // comp off, when HR has no type for it; not shown in Settings
   lopWhenShort Boolean        @default(false) // paid leave: days beyond the balance are loss of pay instead of refused
+  // How the yearly allowance is given: YEARLY (all on 1 January), HALF_YEARLY (half on 1 January and half
+  // on 1 July) or MONTHLY (a twelfth on the 1st of each month). See lib/leave-accrual.ts.
+  accrual      String         @default("YEARLY")
+  lapseEachPeriod Boolean     @default(false) // HALF_YEARLY: what is left of the first half's days ends on 30 June
   balances     LeaveBalance[]
   requests     LeaveRequest[]
   credits      LeaveCredit[]
@@ -603,6 +618,21 @@ model AttendanceRecord {
   isRegularised Boolean   @default(false)
   source        String?
   checkOutNote  String?
+  // Where the person was at check-in and check-out (geo-fencing). Inside is null when there was no
+  // office to compare with or no position; office is the name at that moment, kept if it is renamed.
+  checkInLat      Float?
+  checkInLng      Float?
+  checkInAccuracy Float? // metres, as the device reported it
+  checkInDistance Int? // metres from the nearest office
+  checkInInside   Boolean?
+  checkInOffice   String?
+  checkInReason   String? // why they checked in away from the office
+  checkOutLat      Float?
+  checkOutLng      Float?
+  checkOutAccuracy Float?
+  checkOutDistance Int?
+  checkOutInside   Boolean?
+  checkOutOffice   String?
   employee      Employee  @relation(fields: [employeeId], references: [id])
 
   @@unique([employeeId, date])
@@ -2008,12 +2038,30 @@ model TravelExpense {
   updatedAt       DateTime       @updatedAt
   employee        Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   request         TravelRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  receipts        TravelReceipt[]
 
   @@unique([orgId, number])
   @@index([orgId, status])
   @@index([employeeId])
   @@index([requestId])
   @@map("travel_expenses")
+}
+
+/// A receipt (photo or PDF) attached to a travel expense claim.
+model TravelReceipt {
+  id          String        @id @default(cuid())
+  orgId       String
+  expenseId   String
+  name        String
+  fileUrl     String
+  contentType String?
+  fileSize    Int           @default(0)
+  createdById String
+  createdAt   DateTime      @default(now())
+  expense     TravelExpense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+
+  @@index([expenseId])
+  @@map("travel_receipts")
 }
 
 // ---------------- Onboarding: joiners (pre-onboarding candidates) ----------------
@@ -2100,14 +2148,17 @@ model Joiner {
   convertedEmployeeId String?
   convertedAt         DateTime?
   scheduledConvertAt  DateTime?
+  templateId  String? // the onboarding form template this candidate was given (extra docs + custom fields)
   createdById String
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  documents  JoinerDocument[]
-  education  JoinerEducation[]
-  experience JoinerExperience[]
-  dependents JoinerDependent[]
+  documents      JoinerDocument[]
+  education       JoinerEducation[]
+  experience      JoinerExperience[]
+  dependents      JoinerDependent[]
+  fieldResponses  JoinerFieldResponse[]
+  personalForm    FormTemplate?         @relation("JoinerPersonalForm")
 
   @@index([orgId, stage])
   @@index([orgId, joiningDate])
@@ -2153,6 +2204,9 @@ model JoinerExperience {
   id          String @id @default(cuid())
   joinerId    String
   company     String?
+  // The roles held at this company, as in EmployeeWorkExperience but with dates as "YYYY-MM".
+  // jobTitle, current, fromDate and toDate follow from them on save.
+  roles       Json?
   jobTitle    String?
   current     String?
   fromDate    String?
@@ -2185,6 +2239,88 @@ model OnboardingAccess {
   updatedBy String?
 
   @@map("onboarding_access")
+}
+
+// ---------------- Onboarding form templates (HR-built, country-specific) ----------------
+
+enum FormFieldType {
+  TEXT
+  NUMBER
+  EMAIL
+  DATE
+  DROPDOWN
+  RADIO
+  CHECKBOX
+  FILE
+  TEXTAREA
+}
+
+/// A reusable onboarding form template HR builds, optionally tied to a country. It adds extra
+/// document requirements and custom fields on top of the fixed candidate form.
+model FormTemplate {
+  id          String   @id @default(cuid())
+  orgId       String
+  name        String
+  country     String? // e.g. "India", "United Kingdom"; null = any country
+  description String?
+  isDefault   Boolean  @default(false)
+  archived    Boolean  @default(false)
+  // When set, this is a private copy for exactly one candidate (made when HR adds a field just for them).
+  // Personal templates are hidden from the shared template list and are never used as a default.
+  joinerId    String?  @unique
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  fields FormField[]
+  joiner Joiner?     @relation("JoinerPersonalForm", fields: [joinerId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, archived])
+  @@map("form_templates")
+}
+
+/// One field in a template. "key" is the stable slug responses are stored under.
+model FormField {
+  id         String        @id @default(cuid())
+  orgId      String
+  templateId String
+  key        String // stable slug used by responses
+  label      String
+  type       FormFieldType @default(TEXT)
+  required   Boolean       @default(false)
+  options    String[]      @default([]) // choices for DROPDOWN / RADIO / CHECKBOX
+  help       String?
+  section    String? // groups fields under a heading on the candidate form; null = ungrouped
+  order      Int           @default(0)
+  archived   Boolean       @default(false) // hidden without losing responses
+  fileAccess String        @default("PAY") // FILE fields: which access-table row protects the upload, "PAY" (See previous payslips) or "ID" (See ID documents)
+  template   FormTemplate  @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, key])
+  @@index([orgId, templateId])
+  @@map("form_fields")
+}
+
+/// A candidate's answer to a template field. It keeps a snapshot of the field's label and type, and
+/// holds no foreign key to the field or template, so deleting a template never loses submitted data.
+model JoinerFieldResponse {
+  id          String   @id @default(cuid())
+  orgId       String
+  joinerId    String
+  fieldKey    String // matches FormField.key, but survives the field/template being deleted
+  label       String // snapshot of the field label when answered
+  type        String // snapshot of the field type when answered
+  value       String? // text value, or JSON for a checkbox group
+  fileUrl     String? // for FILE fields (see lib/storage)
+  contentType String?
+  fileSize    Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  joiner      Joiner   @relation(fields: [joinerId], references: [id], onDelete: Cascade)
+
+  @@unique([joinerId, fieldKey])
+  @@index([orgId, joinerId])
+  @@map("joiner_field_responses")
 }
 
 // ---------------- Company file library (Files / Documents) ----------------
@@ -2268,11 +2404,3 @@ model FileAck {
 }
 
 // Who can add, approve and pay reimbursements. One row per workspace; the super admin edits it.
-model TravelAccess {
-  orgId     String   @id
-  policy    Json // action -> role -> boolean, over lib/travel ACCESS matrix
-  updatedAt DateTime @updatedAt
-  updatedBy String?
-
-  @@map("travel_access")
-}
