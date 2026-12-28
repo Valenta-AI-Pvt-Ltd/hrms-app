@@ -53,7 +53,7 @@ async function ensurePersonalTemplate(tx: Prisma.TransactionClient, actor: Actor
       description: source?.description ?? null,
       joinerId: joiner.id,
       createdById: actor.userId,
-      fields: source ? { create: source.fields.map((f, i) => ({ orgId: actor.orgId, key: f.key, label: f.label, type: f.type, required: f.required, options: f.options, help: f.help, section: f.section, order: i })) } : undefined,
+      fields: source ? { create: source.fields.map((f, i) => ({ orgId: actor.orgId, key: f.key, label: f.label, type: f.type, required: f.required, options: f.options, help: f.help, section: f.section, fileAccess: f.fileAccess, order: i })) } : undefined,
     },
     select: { id: true },
   })

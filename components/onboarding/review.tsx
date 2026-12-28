@@ -12,7 +12,7 @@ import { Tag } from "@/components/it-assets/parts"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { STAGE, STEPS, type OnboardingStage } from "@/lib/joiners"
-import { DEFAULT_SECTION, FIELD_TYPES, FIELD_TYPE_LABEL, needsOptions, type FieldType } from "@/lib/form-templates"
+import { DEFAULT_SECTION, FIELD_TYPES, FIELD_TYPE_LABEL, needsOptions, type FieldType, type FileAccess } from "@/lib/form-templates"
 import { addCandidateFieldAction, removeCandidateFieldAction, removeCandidateSectionAction } from "@/server/actions/form-templates"
 import { decideDocAction, deleteJoinerAction, requestChangesAction, undoConvertAction } from "@/server/actions/joiners"
 import { cn } from "@/lib/utils"
@@ -26,7 +26,7 @@ export type ReviewData = {
   job: Record<string, string | null>
   docs: Doc[]; sections: { key: string; done: boolean }[]; seesPayslips: boolean
   canManage: boolean; convertedEmployeeId: string | null
-  custom: { sectionNames: string[]; canAddFields: boolean; sections: { name: string; fields: { key: string; label: string; type: string; options: string[]; value: string; file: { name: string } | null; removed: boolean }[] }[] }
+  custom: { sectionNames: string[]; canAddFields: boolean; sections: { name: string; removed: boolean; fields: { key: string; label: string; type: string; options: string[]; value: string; file: { name: string } | null; removed: boolean }[] }[] }
   entered: Entered
   edit: EditValues
   before: { submitted: boolean; jobComplete: boolean; allVerified: boolean }; canConvert: boolean
@@ -368,7 +368,7 @@ function CustomReview({ orgSlug, id, custom, onChanged }: { orgSlug: string; id:
             <div key={sec.name}>
               <div className="mb-2 flex items-center justify-between gap-2">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">{sec.name}</h3>
-                {canEdit && !sec.fields.every((f) => f.removed) && <button type="button" onClick={() => setRemoving({ kind: "section", name: sec.name })} className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:text-red-700"><Trash2 className="h-3 w-3" aria-hidden /> Delete section</button>}
+                {canEdit && !sec.removed && <button type="button" onClick={() => setRemoving({ kind: "section", name: sec.name })} className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:text-red-700"><Trash2 className="h-3 w-3" aria-hidden /> Delete section</button>}
               </div>
               <dl className="space-y-2 text-sm">
                 {sec.fields.map((f) => (
@@ -418,13 +418,14 @@ function AddFieldPanel({ orgSlug, id, sections, onClose, onDone }: { orgSlug: st
   const [required, setRequired] = useState(false)
   const [help, setHelp] = useState("")
   const [optionsText, setOptionsText] = useState("")
+  const [fileAccess, setFileAccess] = useState<FileAccess>("PAY")
   const creatingSection = sectionSel === SECTION_NEW
   const section = creatingSection ? newSection : sectionSel
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     const options = needsOptions(type) ? optionsText.split("\n").map((o) => o.trim()).filter(Boolean) : []
-    run(() => addCandidateFieldAction(orgSlug, id, { label: label.trim(), type, required, options, help: help.trim(), section: section.trim() }), onDone)
+    run(() => addCandidateFieldAction(orgSlug, id, { label: label.trim(), type, required, options, help: help.trim(), section: section.trim(), fileAccess }), onDone)
   }
 
   return (
@@ -455,6 +456,16 @@ function AddFieldPanel({ orgSlug, id, sections, onClose, onDone }: { orgSlug: st
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-muted">New section name</span>
             <input value={newSection} onChange={(e) => setNewSection(e.target.value)} placeholder="e.g. Payslips" className={fieldCls} autoFocus />
+          </label>
+        )}
+        {type === "FILE" && (
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-muted">Who can open the uploaded file</span>
+            <select value={fileAccess} onChange={(e) => setFileAccess(e.target.value as FileAccess)} className={fieldCls}>
+              <option value="PAY">Pay data: people who can see previous payslips</option>
+              <option value="ID">ID document: people who can see ID documents</option>
+            </select>
+            <span className="mt-1 block text-[11px] text-muted">Follows the Access &amp; visibility table. Pick pay data for anything about salary, bank or tax.</span>
           </label>
         )}
         {needsOptions(type) && (

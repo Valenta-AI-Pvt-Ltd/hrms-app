@@ -3,7 +3,7 @@ import { hash } from "bcryptjs"
 import type { EmploymentType, Prisma, Role } from "@prisma/client"
 import type { Actor } from "@/lib/access"
 import { isoDay } from "@/lib/dates"
-import { groupBySection } from "@/lib/form-templates"
+import { groupBySection, REMOVED_SECTION } from "@/lib/form-templates"
 import { UserError } from "@/lib/employee-edit"
 import { newToken } from "@/lib/joiner-auth"
 import {
@@ -44,8 +44,6 @@ async function ensureCan(actor: Actor, action: string) {
   mustHr(actor)
   if (!(await allowedTo(actor, action))) throw new UserError("Your role is not allowed to do this")
 }
-/** Where HR sees answers to fields that were removed from the candidate's form. */
-export const REMOVED_SECTION = "Answers to removed fields"
 /** Refused because of the Access & visibility table: the document route answers 403 for it, not 404. */
 export class NoAccess extends UserError {}
 /** The access-table action that gates seeing a document slot, or null when any reviewer may see it. */
@@ -283,6 +281,7 @@ export async function reviewData(actor: Actor, id: string) {
   const leftOver = responses.filter((r) => !live.has(r.fieldKey) && (r.value || r.fileUrl))
   const customSections = tmpl ? groupBySection(tmpl.fields).map((sec) => ({
     name: sec.name,
+    removed: false,
     fields: sec.fields.map((f) => {
       const r = rByKey.get(f.key)
       return { key: f.key, label: f.label, type: f.type as string, options: f.options, value: f.type === "FILE" ? "" : (r?.value ?? ""), file: r?.fileUrl ? { name: r.value || "Uploaded file" } : null, removed: false }
@@ -291,13 +290,14 @@ export async function reviewData(actor: Actor, id: string) {
   if (leftOver.length) {
     customSections.push({
       name: REMOVED_SECTION,
+      removed: true,
       fields: leftOver.map((r) => ({ key: r.fieldKey, label: r.label, type: r.type as string, options: [], value: r.fileUrl ? "" : (r.value ?? ""), file: r.fileUrl ? { name: r.value || "Uploaded file" } : null, removed: true })),
     })
   }
   // HR admin / super admin can add a field for just this candidate (clone-on-edit), until they convert.
   const canAddFields = j.stage !== "CONVERTED" && (await canChangeForm(actor))
   const custom = {
-    sectionNames: customSections.map((s) => s.name).filter((n) => n !== REMOVED_SECTION),
+    sectionNames: customSections.filter((s) => !s.removed).map((s) => s.name),
     canAddFields,
     sections: customSections,
   }
@@ -360,18 +360,21 @@ export async function docRef(actor: Actor, joinerId: string, slot: string): Prom
 
 /**
  * Files uploaded to extra fields can hold the same personal data as the built-in slots, so they follow the
- * same rows of the access table: anything about pay follows "See previous payslips", everything else
- * "See ID documents".
+ * row of the access table chosen when the field was added. A file whose field can't be found (or an older
+ * field) gets the stricter "See previous payslips".
  */
-const fileAction = (label: string, key: string) =>
-  /pay\s*slip|payslip|salary|pay_slip|ctc/i.test(`${label} ${key}`) ? "See previous payslips" : "See ID documents"
+async function fileAction(orgId: string, templateId: string | null, key: string) {
+  const f = templateId ? await unscopedPrisma.formField.findFirst({ where: { orgId, templateId, key }, select: { fileAccess: true } }) : null
+  return f?.fileAccess === "ID" ? "See ID documents" : "See previous payslips"
+}
 
 /** Opens a candidate's uploaded file for a template FILE field (custom section). */
 export async function responseFileRef(actor: Actor, joinerId: string, fieldKey: string): Promise<{ fileUrl: string; contentType: string | null; name: string }> {
   mustHr(actor)
   const r = await unscopedPrisma.joinerFieldResponse.findFirst({ where: { joinerId, orgId: actor.orgId, fieldKey, fileUrl: { not: null } } })
   if (!r || !r.fileUrl) throw new UserError("File not found")
-  if (!(await allowedTo(actor, fileAction(r.label ?? "", fieldKey)))) throw new NoAccess("Your role is not allowed to open this document")
+  const j = await unscopedPrisma.joiner.findFirst({ where: { id: joinerId, orgId: actor.orgId }, select: { templateId: true } })
+  if (!(await allowedTo(actor, await fileAction(actor.orgId, j?.templateId ?? null, fieldKey)))) throw new NoAccess("Your role is not allowed to open this document")
   return { fileUrl: r.fileUrl, contentType: r.contentType, name: r.value || "file" }
 }
 

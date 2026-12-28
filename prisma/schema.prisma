@@ -2270,6 +2270,7 @@ model FormField {
   section    String? // groups fields under a heading on the candidate form; null = ungrouped
   order      Int           @default(0)
   archived   Boolean       @default(false) // hidden without losing responses
+  fileAccess String        @default("PAY") // FILE fields: which access-table row protects the upload, "PAY" (See previous payslips) or "ID" (See ID documents)
   template   FormTemplate  @relation(fields: [templateId], references: [id], onDelete: Cascade)
 
   @@unique([templateId, key])

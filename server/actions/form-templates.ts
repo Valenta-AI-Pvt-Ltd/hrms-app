@@ -1,7 +1,7 @@
 "use server"
 
 import { z } from "zod"
-import { FIELD_TYPES } from "@/lib/form-templates"
+import { FIELD_TYPES, FILE_ACCESS } from "@/lib/form-templates"
 import { addCandidateField, removeCandidateField, removeCandidateSection } from "@/server/form-templates"
 import { run, valid, type RunResult } from "@/server/run"
 
@@ -16,6 +16,7 @@ const fieldInput = z.object({
   options: z.array(z.string().trim().max(120)).max(30).optional().default([]),
   help: z.string().trim().max(300).optional().default(""),
   section: z.string().trim().max(120).optional().default(""),
+  fileAccess: z.enum(FILE_ACCESS).optional().default("PAY"),
 })
 export async function addCandidateFieldAction(orgSlug: string, joinerId: string, field: unknown): Promise<RunResult> {
   return run(orgSlug, "form-template", (actor) =>

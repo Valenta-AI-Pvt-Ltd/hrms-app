@@ -26,6 +26,16 @@ export const MAX_OPTIONS = 30
 /** The heading shown for fields that are not put in a named section. */
 export const DEFAULT_SECTION = "General"
 
+/** Where HR sees answers to fields that were removed from a candidate's form. Reserved: no section may use it. */
+export const REMOVED_SECTION = "Answers to removed fields"
+
+/**
+ * Which row of the access table protects a file uploaded to an extra field: "PAY" = "See previous payslips",
+ * "ID" = "See ID documents". Chosen when the field is added; the stricter "PAY" is the default.
+ */
+export const FILE_ACCESS = ["PAY", "ID"] as const
+export type FileAccess = (typeof FILE_ACCESS)[number]
+
 export type FieldDraft = {
   id?: string // existing field id, when editing
   key?: string // existing stable key; generated from the label when new
@@ -35,6 +45,7 @@ export type FieldDraft = {
   options: string[]
   help: string
   section?: string // heading this field sits under; blank = General
+  fileAccess?: FileAccess // FILE fields only; defaults to "PAY"
 }
 
 /** A URL-safe, stable slug for a field, used as the response key. */
@@ -56,6 +67,7 @@ export function validateField(f: FieldDraft): Issue {
   if (!(FIELD_TYPES as readonly string[]).includes(f.type)) return { ok: false, error: "Choose a field type" }
   if (f.help.length > 300) return { ok: false, error: "A field's help text is too long" }
   if ((f.section ?? "").length > 120) return { ok: false, error: "A section name is too long" }
+  if ((f.section ?? "").trim().toLowerCase() === REMOVED_SECTION.toLowerCase()) return { ok: false, error: `"${REMOVED_SECTION}" is used by the app, choose another section name` }
   if (needsOptions(f.type)) {
     const opts = f.options.map((o) => o.trim()).filter(Boolean)
     if (opts.length < 1) return { ok: false, error: `"${label}" needs at least one option` }
@@ -67,7 +79,7 @@ export function validateField(f: FieldDraft): Issue {
 }
 
 /** Clean a field for saving: trim text and drop options the type does not use. */
-export function normalizeField(f: FieldDraft, order: number): { key: string; label: string; type: FieldType; required: boolean; options: string[]; help: string | null; section: string | null; order: number } {
+export function normalizeField(f: FieldDraft, order: number): { key: string; label: string; type: FieldType; required: boolean; options: string[]; help: string | null; section: string | null; order: number; fileAccess: FileAccess } {
   const label = f.label.trim()
   const section = (f.section ?? "").trim()
   return {
@@ -79,6 +91,7 @@ export function normalizeField(f: FieldDraft, order: number): { key: string; lab
     help: f.help.trim() || null,
     section: section && section !== DEFAULT_SECTION ? section : null,
     order,
+    fileAccess: f.type === "FILE" && f.fileAccess === "ID" ? "ID" : "PAY",
   }
 }
 

@@ -81,3 +81,18 @@ describe("checkAnswer", () => {
     expect(checkAnswer(f("TEXTAREA"), "x".repeat(5000)).ok).toBe(true)
   })
 })
+
+describe("file access and reserved section", () => {
+  const base = { label: "Pay stubs", type: "FILE" as const, required: false, options: [], help: "" }
+
+  it("protects files as pay data unless ID is chosen", () => {
+    expect(normalizeField(base, 0).fileAccess).toBe("PAY")
+    expect(normalizeField({ ...base, fileAccess: "ID" }, 0).fileAccess).toBe("ID")
+    expect(normalizeField({ ...base, type: "TEXT", fileAccess: "ID" }, 0).fileAccess).toBe("PAY")
+  })
+
+  it("does not let a section use the name kept for removed answers", () => {
+    expect(validateField({ ...base, section: "answers to removed fields " }).ok).toBe(false)
+    expect(validateField({ ...base, section: "Payslips" }).ok).toBe(true)
+  })
+})

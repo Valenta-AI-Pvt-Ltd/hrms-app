@@ -24,8 +24,8 @@ export async function POST(req: NextRequest) {
     const expenseId = form?.get("expenseId")
     if (!(file instanceof File) || typeof expenseId !== "string") return reply(400, "Choose a file")
     if (file.size > MAX_DOCUMENT_BYTES) return reply(413, TOO_LARGE)
-    await addTravelReceipt(actor, expenseId, { name: file.name, data: new Uint8Array(await file.arrayBuffer()), contentType: file.type })
-    return reply(200)
+    const saved = await addTravelReceipt(actor, expenseId, { name: file.name, data: new Uint8Array(await file.arrayBuffer()), contentType: file.type })
+    return Response.json({ ok: true, id: saved.id }, { headers: { "Cache-Control": "no-store" } })
   } catch (e) {
     if (e instanceof UserError) return reply(400, e.message)
     // Signed out: 401, the same as opening a receipt. Signed in but not allowed: 403.

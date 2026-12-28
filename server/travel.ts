@@ -409,7 +409,7 @@ async function expenseForReceipt(actor: Actor, expenseId: string) {
 }
 
 /** Attach one receipt (image or PDF) to a draft expense. */
-export async function addTravelReceipt(actor: Actor, expenseId: string, file: { name: string; data: Uint8Array; contentType: string }): Promise<string> {
+export async function addTravelReceipt(actor: Actor, expenseId: string, file: { name: string; data: Uint8Array; contentType: string }): Promise<{ id: string }> {
   const e = await expenseForReceipt(actor, expenseId)
   if (!file.data.length) throw new UserError("Choose a file")
   // Decide the type from the name AND the bytes, and refuse anything that is not an allowed document.
@@ -418,8 +418,8 @@ export async function addTravelReceipt(actor: Actor, expenseId: string, file: { 
   if (await unscopedPrisma.travelReceipt.count({ where: { expenseId: e.id } }) >= MAX_RECEIPTS) throw new UserError(`A claim can have at most ${MAX_RECEIPTS} receipts`)
   const key = `travel/${e.id}/receipt-${Date.now()}-${file.name.replace(/[^\w.-]/g, "_").slice(0, 80)}`
   const ref = await saveFile(key, file.data, contentType)
-  await unscopedPrisma.travelReceipt.create({ data: { orgId: actor.orgId, expenseId: e.id, name: file.name.slice(0, 200), fileUrl: ref, contentType, fileSize: file.data.length, createdById: actor.userId } })
-  return "Receipt added"
+  const saved = await unscopedPrisma.travelReceipt.create({ data: { orgId: actor.orgId, expenseId: e.id, name: file.name.slice(0, 200), fileUrl: ref, contentType, fileSize: file.data.length, createdById: actor.userId }, select: { id: true } })
+  return { id: saved.id }
 }
 
 /** Remove one receipt from a draft expense, and its file from storage. */

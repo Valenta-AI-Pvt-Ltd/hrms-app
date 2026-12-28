@@ -55,13 +55,13 @@ export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, currency, e
           body.append("file", file)
           body.append("expenseId", id)
           const up = await fetch("/api/travel/receipt", { method: "POST", body }).catch(() => null)
-          if (!up || !up.ok) {
-            const j = up ? await up.json().catch(() => null) : null
+          const j = up ? await up.json().catch(() => null) : null
+          if (!up || !up.ok || typeof j?.id !== "string") {
             return { ok: false, message: `Saved as a draft, not sent. "${file.name}" could not be uploaded: ${j?.message ?? "check your connection"}. Remove or replace it, then save again.` }
           }
           // Uploaded: it moves from the queue to the saved list, so a retry does not upload it twice
           setQueue((q) => q.filter((x) => x !== file))
-          setExisting((x) => [...x, { id: `new-${x.length}`, name: file.name, contentType: file.type || null, size: file.size }])
+          setExisting((x) => [...x, { id: j.id, name: file.name, contentType: file.type || null, size: file.size }])
         }
         if (draft) return first
       }
@@ -146,8 +146,8 @@ export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, currency, e
                 <li key={r.id} className="flex items-center justify-between gap-2 rounded-xl border border-line px-3 py-2 text-sm">
                   <span className="flex min-w-0 items-center gap-2"><Paperclip className="h-3.5 w-3.5 flex-shrink-0 text-muted" aria-hidden /><span className="truncate text-ink">{r.name}</span></span>
                   <span className="flex flex-shrink-0 items-center gap-1.5">
-                    {!r.id.startsWith("new-") && <a href={`/api/travel/receipt?id=${r.id}`} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1 rounded-full border border-gray-300 px-3 text-xs font-semibold text-ink hover:bg-page"><Eye className="h-3.5 w-3.5" aria-hidden /> View</a>}
-                    {receiptsOpen && !r.id.startsWith("new-") && <button type="button" disabled={pending} onClick={() => dropExisting(r.id)} aria-label={`Remove ${r.name}`} className="text-gray-300 hover:text-red-600 disabled:opacity-50"><X className="h-4 w-4" aria-hidden /></button>}
+                    <a href={`/api/travel/receipt?id=${r.id}`} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1 rounded-full border border-gray-300 px-3 text-xs font-semibold text-ink hover:bg-page"><Eye className="h-3.5 w-3.5" aria-hidden /> View</a>
+                    {receiptsOpen && <button type="button" disabled={pending} onClick={() => dropExisting(r.id)} aria-label={`Remove ${r.name}`} className="text-gray-300 hover:text-red-600 disabled:opacity-50"><X className="h-4 w-4" aria-hidden /></button>}
                   </span>
                 </li>
               ))}
