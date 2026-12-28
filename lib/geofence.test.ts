@@ -33,9 +33,11 @@ describe("officesFor", () => {
   it("uses the person's own office when it is on the map", () => {
     expect(officesFor([gurugram, noida], "n").map((o) => o.id)).toEqual(["n"])
   })
-  it("uses every office on the map when theirs is not on it, or they have none", () => {
-    expect(officesFor([gurugram, noida, unplaced], "u").map((o) => o.id)).toEqual(["g", "n"])
+  it("uses every office on the map only for someone with no office", () => {
     expect(officesFor([gurugram, noida, unplaced], null).map((o) => o.id)).toEqual(["g", "n"])
+  })
+  it("has no fence for someone whose own office is not on the map", () => {
+    expect(officesFor([gurugram, noida, unplaced], "u")).toEqual([])
   })
   it("is empty when no office is on the map", () => {
     expect(officesFor([unplaced], "u")).toEqual([])

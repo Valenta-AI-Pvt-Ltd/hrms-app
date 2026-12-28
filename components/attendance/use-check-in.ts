@@ -66,7 +66,7 @@ export function useCheckIn(orgSlug: string, geofence: GeofenceMode, onDone?: () 
     checkIn: (mode: "office" | "wfh") =>
       send(async () => {
         setAskReason(false)
-        const pos = await locate()
+        const pos = mode === "wfh" ? null : await locate() // working from home: the location is not asked for
         setTaken(pos)
         setStep("saving")
         return checkIn(orgSlug, mode, pos)
@@ -76,9 +76,9 @@ export function useCheckIn(orgSlug: string, geofence: GeofenceMode, onDone?: () 
         setStep("saving")
         return checkIn(orgSlug, "office", taken, reason)
       }),
-    checkOut: (note = "") =>
+    checkOut: (note = "", wfh = false) =>
       send(async () => {
-        const pos = await locate()
+        const pos = wfh ? null : await locate()
         setStep("saving")
         return checkOut(orgSlug, note, pos)
       }),

@@ -16,7 +16,7 @@ async function today(orgId: string) {
   return orgToday(timezone)
 }
 
-// The offices this person is checked against: their own office when it is on the map, otherwise every office on the map
+// The offices this person is checked against: see officesFor
 async function officesOf(orgId: string, employeeId: string) {
   const [all, me] = await Promise.all([
     unscopedPrisma.location.findMany({ where: { orgId }, select: { id: true, name: true, latitude: true, longitude: true, radiusM: true } }),
@@ -53,7 +53,8 @@ export async function checkIn(
     if (existing?.checkIn) return { ok: false, message: "You have already checked in today" }
 
     const { geofence } = await getOrgSettings(actor.orgId)
-    const point = geofence === "off" ? null : readPoint(position) // with the rule off, no position is kept
+    // With the rule off, or working from home, no position is kept: nobody's home is stored
+    const point = geofence === "off" || mode === "wfh" ? null : readPoint(position)
     const decision = decideCheckIn({
       mode: geofence,
       workMode: mode,
@@ -111,7 +112,7 @@ export async function checkOut(orgSlug: string, note = "", position: unknown = n
     if (rec.checkOut) return { ok: false, message: "You have already checked out today" }
 
     const { geofence } = await getOrgSettings(actor.orgId)
-    const point = geofence === "off" ? null : readPoint(position)
+    const point = geofence === "off" || rec.status === "wfh" ? null : readPoint(position) // never on a work-from-home day
     const fence = point ? fenceOf(point, await officesOf(actor.orgId, actor.employeeId)) : null
 
     const out = new Date()

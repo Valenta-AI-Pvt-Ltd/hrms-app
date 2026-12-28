@@ -107,7 +107,7 @@ export function ProfileCard({ orgSlug, code, name, image, designation, today, ge
           <button
             type="button"
             disabled={pending}
-            onClick={() => att.checkOut()}
+            onClick={() => att.checkOut("", today.status === "wfh")}
             className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60"
           >
             <LogOut className="h-4 w-4" aria-hidden /> {locating ? "Locating…" : pending ? "Checking out…" : "Check out"}

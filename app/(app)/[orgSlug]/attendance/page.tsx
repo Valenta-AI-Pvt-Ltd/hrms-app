@@ -3,7 +3,8 @@ import { requireActor } from "@/lib/access"
 import { AttendanceToday } from "@/components/attendance/attendance-today"
 import { AttendanceViews } from "@/components/attendance/attendance-views"
 import { VIEWS } from "@/lib/attendance"
-import { myAttendance } from "@/server/attendance"
+import { myAttendance, outsideCheckIns } from "@/server/attendance"
+import { OutsideCheckIns } from "@/components/attendance/outside-list"
 import { getOrgSettings } from "@/lib/settings"
 
 export const metadata = { title: "Attendance" }
@@ -20,6 +21,8 @@ export default async function AttendancePage({ params, searchParams }: { params:
   }
   const [data, { geofence }] = await Promise.all([myAttendance(actor, sp), getOrgSettings(actor.orgId)])
   if (!data) return <p className="py-20 text-center text-gray-500">No employee record found for your account.</p>
+  // HR and managers: who checked in outside the office in this period (hidden while the rule is off and nothing was flagged)
+  const outside = await outsideCheckIns(actor, data.period)
 
   return (
     <div className="space-y-4">
@@ -29,6 +32,7 @@ export default async function AttendancePage({ params, searchParams }: { params:
       </div>
       <AttendanceToday orgSlug={orgSlug} today={data.today} shift={data.shift} geofence={geofence} />
       <AttendanceViews view={VIEWS.find((v) => v === sp.view) ?? "timeline"} period={data.period} days={data.days} shift={data.shift} todayIso={data.todayIso} />
+      {outside && (geofence !== "off" || outside.length > 0) && <OutsideCheckIns rows={outside} />}
     </div>
   )
 }

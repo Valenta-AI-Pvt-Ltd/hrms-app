@@ -42,7 +42,7 @@ export function AttendanceToday({ orgSlug, today: d, shift, geofence }: { orgSlu
           <Figure label="Checked out">{clock(d.checkOut)}</Figure>
         </dl>
         {live && (
-          <form onSubmit={(e) => { e.preventDefault(); att.checkOut(note) }} className="flex w-full flex-col gap-3 sm:flex-row lg:w-auto lg:min-w-[22rem]">
+          <form onSubmit={(e) => { e.preventDefault(); att.checkOut(note, d.home) }} className="flex w-full flex-col gap-3 sm:flex-row lg:w-auto lg:min-w-[22rem]">
             <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} aria-label="Note for check-out" placeholder="Add a note for check-out" className="h-11 min-w-0 flex-1 rounded-lg border border-white/25 bg-white/10 px-3 text-sm text-white placeholder:text-white/60 focus:border-white focus:outline-none" />
             <button type="submit" disabled={pending} className={cn(button, "bg-orange-600 text-white hover:bg-orange-700")}><LogOut className="h-4 w-4" aria-hidden /> {busy ?? (pending ? "Checking out…" : "Check out")}</button>
           </form>

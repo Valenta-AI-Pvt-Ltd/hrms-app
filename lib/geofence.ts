@@ -7,8 +7,8 @@ export type GeofenceMode = (typeof GEOFENCE_MODES)[number]
 
 export const GEOFENCE_MODE_TEXT: Record<GeofenceMode, { label: string; hint: string }> = {
   off: { label: "Off", hint: "Check-in works from anywhere. The location is not asked for." },
-  flag: { label: "Allow with a reason", hint: "Outside the office area, people give a reason and the day is marked as outside." },
-  restrict: { label: "Only inside the office area", hint: "Check-in at the office is blocked outside its area. Work from home is still allowed." },
+  flag: { label: "Allow with a reason", hint: "Outside the office area, people give a reason and the day is marked as outside for HR and their manager." },
+  restrict: { label: "Only inside the office area", hint: "Check-in at the office is refused outside its area. Work from home is still allowed. The location comes from the person's browser and can be faked, so treat this as a deterrent, not proof." },
 }
 
 export const MIN_RADIUS_M = 50
@@ -46,13 +46,15 @@ export function distanceM(a: { lat: number; lng: number }, b: { lat: number; lng
 const placed = (o: Office): o is Office & { latitude: number; longitude: number } => isNum(o.latitude) && isNum(o.longitude)
 
 /**
- * The offices a person is checked against: their own office when it is on the map, otherwise every
- * office on the map. Empty means there is no fence for them.
+ * The offices a person is checked against: their own office when it is on the map, and every office on
+ * the map only when they have no office at all. Someone whose office is not on the map has no fence
+ * (empty), so they are never compared with a different office.
  */
 export function officesFor(all: Office[], ownId: string | null): Office[] {
   const onMap = all.filter(placed)
-  const own = ownId ? onMap.find((o) => o.id === ownId) : undefined
-  return own ? [own] : onMap
+  if (!ownId) return onMap
+  const own = onMap.find((o) => o.id === ownId)
+  return own ? [own] : []
 }
 
 export type Fence = { office: string; distance: number; inside: boolean }

@@ -55,9 +55,10 @@ describe.skipIf(!enabled)("Leave given every month and every 6 months", () => {
     expect((await balance(emp, t.SL, year)).allocated).toBe(month + 1)
     expect((await balance(emp, t.AL, year)).allocated).toBe(9) // nothing used in the January half
     expect((await balance(emp, t.CL, year)).allocated).toBe(6)
-    // A past year has everything that was given; a year to come has nothing yet
+    // A past year has everything that was given; a year to come has its first part, so January can be booked
     expect((await balance(emp, t.SL, year - 1)).allocated).toBe(12)
-    expect((await balance(emp, t.SL, year + 1)).allocated).toBe(0)
+    expect((await balance(emp, t.SL, year + 1)).allocated).toBe(1)
+    expect((await balance(emp, t.AL, year + 1)).allocated).toBe(9)
     expect((await balance(emp, t.CL, year + 1)).allocated).toBe(6)
   })
 
@@ -87,5 +88,41 @@ describe.skipIf(!enabled)("Leave given every month and every 6 months", () => {
     const year = orgToday("Asia/Kolkata").getUTCFullYear()
     expect((await balance(joiner, t.SL, year)).allocated).toBe(0)
     expect((await balance(joiner, t.AL, year)).allocated).toBe(0)
+  })
+
+  it("checks used days before a type is given in parts, and gives the whole year back when it goes back to once a year", async () => {
+    const { updateLeaveType } = await import("@/server/actions/leave-types")
+    const year = orgToday("Asia/Kolkata").getUTCFullYear()
+    const hr = await db.user.create({ data: { orgId, email: `hr-${stamp}@example.test`, role: "SUPER_ADMIN" } })
+    const before = session.actor
+    session.actor = { userId: hr.id, orgId, orgSlug: slug, role: "SUPER_ADMIN", employeeId: null } satisfies Actor
+    const input = (accrual: string, lapse = false) => ({ name: "Earned", code: "EL", daysAllowed: 24, isPaid: true, carryForward: false, maxCarry: null, accrual, lapseEachPeriod: lapse }) as never
+    try {
+      const el = await db.leaveType.create({ data: { orgId, name: "Earned", code: "EL", daysAllowed: 24 } })
+      await balance(emp, el.id, year)
+      await db.leaveBalance.updateMany({ where: { employeeId: emp, leaveTypeId: el.id, year }, data: { used: 20 } })
+
+      // 20 days used, but every 6 months with a lapse gives at most 12 without first-half leave: refused, nothing changes
+      const refused = await updateLeaveType(slug, el.id, input("HALF_YEARLY", true), false)
+      expect(refused.ok).toBe(false)
+      expect(refused.message).toMatch(/emp Test/)
+      expect((await db.leaveType.findUniqueOrThrow({ where: { id: el.id } })).accrual).toBe("YEARLY")
+      expect((await balance(emp, el.id, year)).allocated).toBe(24)
+
+      // Nothing used: the switch goes ahead and the row holds a part of the year
+      await db.leaveBalance.updateMany({ where: { employeeId: emp, leaveTypeId: el.id, year }, data: { used: 0 } })
+      expect((await updateLeaveType(slug, el.id, input("HALF_YEARLY", true), false)).ok).toBe(true)
+      expect((await balance(emp, el.id, year)).allocated).toBe(12)
+
+      // Back to once a year: the whole 24 again, without ticking "apply to existing"
+      expect((await updateLeaveType(slug, el.id, input("YEARLY"), false)).ok).toBe(true)
+      expect((await balance(emp, el.id, year)).allocated).toBe(24)
+    } finally {
+      session.actor = before
+      await db.auditLog.deleteMany({ where: { orgId } }).catch(() => {})
+      await db.leaveBalance.deleteMany({ where: { orgId, leaveType: { code: "EL" } } })
+      await db.leaveType.deleteMany({ where: { orgId, code: "EL" } })
+      await db.user.delete({ where: { id: hr.id } })
+    }
   })
 })

@@ -50,7 +50,7 @@ export function defaultSettings(): OrgSettings {
     leaveApprover: "manager",
     timesheetApprover: "manager",
     approvalReminderDays: 3,
-    geofence: "flag",
+    geofence: "off", // location is asked for only after an admin turns the rule on
     ai: {
       enabled: true,
       roles: [...ROLES],

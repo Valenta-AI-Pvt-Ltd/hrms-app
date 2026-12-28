@@ -6,8 +6,8 @@ const annual = { accrual: "HALF_YEARLY" as const, daysAllowed: 18, lapseEachPeri
 const annualKeep = { ...annual, lapseEachPeriod: false }
 const sick = { accrual: "MONTHLY" as const, daysAllowed: 12, lapseEachPeriod: false }
 const yearly = { accrual: "YEARLY" as const, daysAllowed: 18, lapseEachPeriod: false }
-const at = (today: string, extra: { joined?: string; takenFirstHalf?: number; year?: number } = {}) => ({
-  year: extra.year ?? 2026, today: d(today), joined: extra.joined ? d(extra.joined) : null, takenFirstHalf: extra.takenFirstHalf ?? 0,
+const at = (today: string, extra: { joined?: string; takenFirstHalf?: number; year?: number; notOwn?: number } = {}) => ({
+  year: extra.year ?? 2026, today: d(today), joined: extra.joined ? d(extra.joined) : null, takenFirstHalf: extra.takenFirstHalf ?? 0, notOwn: extra.notOwn ?? 0,
 })
 
 describe("perPart and accrualSummary", () => {
@@ -40,9 +40,14 @@ describe("allocatedSoFar: sick leave every month", () => {
   it("starts again at 1 in the next January (a new year's balance)", () => {
     expect(allocatedSoFar(sick, at("2027-01-05", { year: 2027 }))).toBe(1)
   })
-  it("gives the whole year for a past year, and nothing yet for a year to come", () => {
+  it("gives the whole year for a past year, and the first month of a year to come", () => {
     expect(allocatedSoFar(sick, at("2027-03-01", { year: 2026 }))).toBe(12)
-    expect(allocatedSoFar(sick, at("2026-12-20", { year: 2027 }))).toBe(0)
+    expect(allocatedSoFar(sick, at("2026-12-20", { year: 2027 }))).toBe(1)
+  })
+  it("does not lose days to rounding", () => {
+    const ten = { ...sick, daysAllowed: 10 }
+    expect(allocatedSoFar(ten, at("2026-12-01"))).toBe(10)
+    expect(allocatedSoFar(ten, at("2026-06-01"))).toBe(5)
   })
   it("gives a joiner the month they join in full, and nothing for earlier months", () => {
     expect(allocatedSoFar(sick, at("2026-03-10", { joined: "2026-03-10" }))).toBe(1)
@@ -82,5 +87,20 @@ describe("crossesHalf", () => {
     expect(crossesHalf(d("2026-06-29"), d("2026-07-02"))).toBe(true)
     expect(crossesHalf(d("2026-06-01"), d("2026-06-30"))).toBe(false)
     expect(crossesHalf(d("2026-07-01"), d("2026-07-03"))).toBe(false)
+  })
+})
+
+describe("allocatedSoFar: next year and days that are not the year's own", () => {
+  it("lets the first half of next year be booked in December", () => {
+    expect(allocatedSoFar(annual, at("2026-12-20", { year: 2027 }))).toBe(9)
+    expect(allocatedSoFar(annual, at("2026-12-20", { year: 2027, joined: "2027-08-01" }))).toBe(0)
+  })
+  it("pays first-half leave from carried and extra days first", () => {
+    // 5 days taken in March, all from 5 carried days: the first half's own 9 all lapse
+    expect(allocatedSoFar(annual, at("2026-07-02", { takenFirstHalf: 5, notOwn: 5 }))).toBe(9)
+    // 7 taken, 5 of them carried: 2 own days were used and stay counted
+    expect(allocatedSoFar(annual, at("2026-07-02", { takenFirstHalf: 7, notOwn: 5 }))).toBe(11)
+    // no carried days: as before
+    expect(allocatedSoFar(annual, at("2026-07-02", { takenFirstHalf: 5 }))).toBe(14)
   })
 })

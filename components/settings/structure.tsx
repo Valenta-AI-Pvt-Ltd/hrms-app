@@ -277,7 +277,7 @@ export function Structure({
       <section className="space-y-3">
         <div>
           <h2 className="text-lg font-semibold text-ink">Check-in by location</h2>
-          <p className="text-sm text-muted">When someone checks in at the office, their location is compared with their office on the map (or the nearest office, if theirs is not on the map). Work from home is never blocked.</p>
+          <p className="text-sm text-muted">When someone checks in at the office, their location is compared with their office on the map. People with no office are compared with the nearest office on the map; people whose office is not on the map are not checked. Work from home is never blocked, and its location is not asked for.</p>
         </div>
         <fieldset className="space-y-2 rounded-2xl border border-line bg-white p-4" disabled={pending}>
           <legend className="sr-only">Check-in location rule</legend>

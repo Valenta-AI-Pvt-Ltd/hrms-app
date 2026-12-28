@@ -48,32 +48,37 @@ export type AccrualFacts = {
   today: Date // today in the workspace's time zone (a UTC date)
   joined: Date | null // the person's joining date
   takenFirstHalf?: number // HALF_YEARLY with lapse: paid days of this type booked from 1 January to 30 June
+  // HALF_YEARLY with lapse: days of the row that are not the year's own allowance (carried from last year,
+  // HR's extra days, extra days taken). First-half leave is paid from these first, so only what is left
+  // over counts as used from the first half's own days.
+  notOwn?: number
 }
 
 /**
- * The days given so far in `year`: the whole allowance for a past year, nothing yet for a year to come
- * (for types given in parts), and for this year the parts that have started.
+ * The days given so far in `year`: the whole allowance for a past year, the first part for a year to
+ * come (so January leave can be booked in December), and for this year the parts that have started.
  */
 export function allocatedSoFar(type: { accrual: Accrual; daysAllowed: number; lapseEachPeriod: boolean }, f: AccrualFacts): number {
   if (type.accrual === "YEARLY") return type.daysAllowed
   const thisYear = f.today.getUTCFullYear()
-  if (f.year > thisYear) return 0
   // Parts (0-based months, or halves) that have started by today
   const parts = partsOf(type.accrual)
-  const monthsStarted = f.year < thisYear ? 12 : f.today.getUTCMonth() + 1
+  const monthsStarted = f.year < thisYear ? 12 : f.year > thisYear ? 1 : f.today.getUTCMonth() + 1
   const started = type.accrual === "MONTHLY" ? monthsStarted : monthsStarted > 6 ? 2 : 1
   // The first part they get: the one they joined in
   const joinedPart = !f.joined || f.joined.getUTCFullYear() < f.year ? 0
     : f.joined.getUTCFullYear() > f.year ? parts
       : type.accrual === "MONTHLY" ? f.joined.getUTCMonth() : f.joined.getUTCMonth() < 6 ? 0 : 1
   const given = Math.max(0, started - joinedPart)
-  const per = perPart(type)
+  // Not a rounded part times the parts: 10 a year every month is 10 by December, not 9.96
+  const per = type.daysAllowed / parts
 
   if (type.accrual === "HALF_YEARLY" && type.lapseEachPeriod && started === 2 && given > 0) {
-    // From 1 July: the new half, plus the first half's days that were used (they stay counted against
+    // From 1 July: the new half, plus the first half's own days that were used (they stay counted against
     // the year's row), so the unused rest of the first half is gone
-    const firstHalf = given === 2 ? Math.min(Math.max(0, f.takenFirstHalf ?? 0), per) : 0
+    const ownTaken = Math.max(0, (f.takenFirstHalf ?? 0) - Math.max(0, f.notOwn ?? 0))
+    const firstHalf = given === 2 ? Math.min(ownTaken, per) : 0
     return round(per + firstHalf)
   }
-  return round(per * given)
+  return round((type.daysAllowed * given) / parts)
 }

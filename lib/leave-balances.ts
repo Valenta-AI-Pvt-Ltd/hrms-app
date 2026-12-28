@@ -2,7 +2,7 @@ import "server-only"
 import type { Prisma, PrismaClient } from "@prisma/client"
 import { unscopedPrisma } from "@/lib/prisma"
 import { openIn, takenIn } from "@/lib/leave-credits"
-import { carryFor, entitled, type BalanceNumbers } from "@/lib/leave-math"
+import { canApplyAllowance, carryFor, entitled, type BalanceNumbers } from "@/lib/leave-math"
 import { loadCredits } from "@/lib/load-credits"
 import { allocatedSoFar, asAccrual } from "@/lib/leave-accrual"
 import { orgToday } from "@/lib/dates"
@@ -28,21 +28,23 @@ type Db = PrismaClient | Prisma.TransactionClient
  * more of last year's leave, or having it rejected or cancelled, does.
  *
  * Allowance: types given in parts (every 6 months, every month) get only the parts that have started,
- * worked out again on every call for this year and later. See lib/leave-accrual.ts.
+ * worked out again on every call. Last year's rows are first brought up to the full year (a row last
+ * read in October has only 10 months), so the days carried from them are right. See lib/leave-accrual.ts.
  */
 export async function ensureBalances(db: Db, orgId: string, employeeIds: string[], year: number) {
   if (employeeIds.length === 0) return
 
-  const [types, previous] = await Promise.all([
-    db.leaveType.findMany({
-      where: { orgId, isActive: true },
-      select: { id: true, daysAllowed: true, carryForward: true, maxCarry: true, madeByApp: true, accrual: true, lapseEachPeriod: true },
-    }),
-    db.leaveBalance.findMany({
-      where: { orgId, employeeId: { in: employeeIds }, year: year - 1 },
-      select: { employeeId: true, leaveTypeId: true, allocated: true, adjusted: true, carried: true, creditUsed: true, used: true, pending: true },
-    }),
-  ])
+  const types = await db.leaveType.findMany({
+    where: { orgId, isActive: true },
+    select: { id: true, daysAllowed: true, carryForward: true, maxCarry: true, madeByApp: true, accrual: true, lapseEachPeriod: true },
+  })
+  if (types.some((t) => asAccrual(t.accrual) !== "YEARLY")) {
+    await followAllowance(db, orgId, employeeIds, year - 1, types, await allowanceOf(db, orgId, employeeIds, year - 1, types))
+  }
+  const previous = await db.leaveBalance.findMany({
+    where: { orgId, employeeId: { in: employeeIds }, year: year - 1 },
+    select: { employeeId: true, leaveTypeId: true, allocated: true, adjusted: true, carried: true, creditUsed: true, used: true, pending: true },
+  })
 
   // The app's own comp off type is only for people who were given some
   const own = types.filter((t) => t.madeByApp).map((t) => t.id)
@@ -73,7 +75,6 @@ export async function ensureBalances(db: Db, orgId: string, employeeIds: string[
   }
 
   await syncCredits(db, orgId, employeeIds)
-  await followAllowance(db, orgId, employeeIds, year, types, allowance)
 
   // Rows that already existed (for example January leave booked in December) follow
   // last year's figures as they change. Same formula as carryFor().
@@ -99,9 +100,42 @@ export async function ensureBalances(db: Db, orgId: string, employeeIds: string[
         AND cur."employeeId" = ANY(${employeeIds})
     ) AS x
     WHERE b."id" = x."id" AND b."carried" IS DISTINCT FROM x.c`
+
+  // Last: the allowance of rows that already existed, with this year's carried and extra days in place
+  if (types.some((t) => asAccrual(t.accrual) !== "YEARLY")) {
+    await followAllowance(db, orgId, employeeIds, year, types, await allowanceOf(db, orgId, employeeIds, year, types))
+  }
 }
 
 type AccrualType = { id: string; daysAllowed: number; accrual: string; lapseEachPeriod: boolean }
+
+/**
+ * Before a type given in parts changes its rule: the people whose balance (this year or later) would
+ * then give fewer days than they have already used or asked for. Their names, with the year when it is
+ * not `fromYear`. The type must already hold its new settings (inside the saving transaction).
+ */
+export async function blockedByAllowance(db: Db, orgId: string, leaveTypeId: string, fromYear: number): Promise<string[]> {
+  const type = await db.leaveType.findFirst({ where: { id: leaveTypeId, orgId }, select: { id: true, daysAllowed: true, accrual: true, lapseEachPeriod: true } })
+  if (!type) return []
+  const rows = await db.leaveBalance.findMany({
+    where: { orgId, leaveTypeId, year: { gte: fromYear } },
+    select: {
+      employeeId: true, year: true, allocated: true, adjusted: true, carried: true, creditUsed: true, used: true, pending: true,
+      employee: { select: { firstName: true, lastName: true, displayName: true } },
+    },
+  })
+  const names: string[] = []
+  for (const y of [...new Set(rows.map((r) => r.year))].sort()) {
+    const inYear = rows.filter((r) => r.year === y)
+    const allowance = await allowanceOf(db, orgId, inYear.map((r) => r.employeeId), y, [type])
+    for (const r of inYear) {
+      if (canApplyAllowance(r, allowance(r.employeeId, type))) continue
+      const name = r.employee.displayName || `${r.employee.firstName} ${r.employee.lastName}`.trim()
+      names.push(y === fromYear ? name : `${name} (${y})`)
+    }
+  }
+  return names
+}
 
 /**
  * The allowance each person has so far this year for each type. Types given in parts need today and the
@@ -112,7 +146,7 @@ async function allowanceOf(db: Db, orgId: string, employeeIds: string[], year: n
   if (!parted.length) return (_: string, t: AccrualType) => t.daysAllowed
   const today = orgToday((await getOrgSettings(orgId)).timezone)
   const lapsing = parted.filter((t) => asAccrual(t.accrual) === "HALF_YEARLY" && t.lapseEachPeriod).map((t) => t.id)
-  const [people, firstHalf] = await Promise.all([
+  const [people, firstHalf, rows] = await Promise.all([
     db.employee.findMany({ where: { orgId, id: { in: employeeIds } }, select: { id: true, joinDate: true } }),
     lapsing.length
       ? db.leaveRequest.findMany({
@@ -124,30 +158,40 @@ async function allowanceOf(db: Db, orgId: string, employeeIds: string[], year: n
           select: { employeeId: true, leaveTypeId: true, days: true, lopDays: true },
         })
       : [],
+    lapsing.length
+      ? db.leaveBalance.findMany({
+          where: { orgId, year, employeeId: { in: employeeIds }, leaveTypeId: { in: lapsing } },
+          select: { employeeId: true, leaveTypeId: true, carried: true, adjusted: true, creditUsed: true },
+        })
+      : [],
   ])
   const joined = new Map(people.map((p) => [p.id, p.joinDate]))
+  // Days on the row that are not the year's own allowance: first-half leave is paid from these first
+  const notOwn = new Map(rows.map((r) => [`${r.employeeId}:${r.leaveTypeId}`, r.carried + Math.max(0, r.adjusted) + r.creditUsed]))
   return (employeeId: string, t: AccrualType) =>
     allocatedSoFar({ accrual: asAccrual(t.accrual), daysAllowed: t.daysAllowed, lapseEachPeriod: t.lapseEachPeriod }, {
       year, today, joined: joined.get(employeeId) ?? null,
       takenFirstHalf: firstHalf.filter((r) => r.employeeId === employeeId && r.leaveTypeId === t.id).reduce((n, r) => n + r.days - r.lopDays, 0),
+      notOwn: notOwn.get(`${employeeId}:${t.id}`) ?? 0,
     })
 }
 
 /**
  * Rows that already exist follow the allowance as parts start (1 July, the 1st of each month) and as
- * first-half leave changes. Only this year and later: past years keep what they ended with.
+ * first-half leave changes. A past year's rows only go up, to the full year they missed while nobody
+ * read them; they never lose days after the year is over.
  */
 async function followAllowance(db: Db, orgId: string, employeeIds: string[], year: number, types: AccrualType[], allowance: (employeeId: string, t: AccrualType) => number) {
   const parted = types.filter((t) => asAccrual(t.accrual) !== "YEARLY")
   if (!parted.length) return
-  if (year < orgToday((await getOrgSettings(orgId)).timezone).getUTCFullYear()) return
+  const past = year < orgToday((await getOrgSettings(orgId)).timezone).getUTCFullYear()
   const rows = await db.leaveBalance.findMany({
     where: { orgId, year, employeeId: { in: employeeIds }, leaveTypeId: { in: parted.map((t) => t.id) } },
     select: { id: true, employeeId: true, leaveTypeId: true, allocated: true },
   })
   const changed = rows.flatMap((r) => {
     const a = allowance(r.employeeId, parted.find((t) => t.id === r.leaveTypeId)!)
-    return a === r.allocated ? [] : [{ id: r.id, a }]
+    return a === r.allocated || (past && a < r.allocated) ? [] : [{ id: r.id, a }]
   })
   if (!changed.length) return
   await db.$executeRaw`

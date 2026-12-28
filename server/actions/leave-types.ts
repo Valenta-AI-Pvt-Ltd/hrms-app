@@ -9,7 +9,7 @@ import { audit, AUDIT_ACTIONS } from "@/lib/audit"
 import { changedFields, pickFields } from "@/lib/audit-values"
 import { getOrgSettings } from "@/lib/settings"
 import { orgYear } from "@/lib/dates"
-import { ensureBalances, syncCredits } from "@/lib/leave-balances"
+import { blockedByAllowance, ensureBalances, syncCredits } from "@/lib/leave-balances"
 import { COMP_OFF_CODE } from "@/lib/leave-credits"
 import { available, availableToKeep, canApplyAllowance } from "@/lib/leave-math"
 import { ACCRUALS } from "@/lib/leave-accrual"
@@ -177,17 +177,31 @@ export async function updateLeaveType(
 
       let applied = 0
       let skipped: string[] = []
-      // Types given in parts work their balances out again each time they are read, so there is nothing to apply
+      // The checks below count the extra days people have taken, so those figures must be up to date
+      const syncExtra = async () => {
+        const withExtra = await tx.leaveCredit.findMany({ where: { orgId: actor.orgId, leaveTypeId: before.id, status: "APPROVED" }, select: { employeeId: true }, distinct: ["employeeId"] })
+        await syncCredits(tx, actor.orgId, withExtra.map((c) => c.employeeId))
+      }
       const parted = after.accrual !== "YEARLY"
-      if (parted && before.accrual === "YEARLY") {
-        // Switching to parts: rows of this year and later now follow the parts started so far
+      const partsChanged = parted && (before.accrual !== after.accrual || before.lapseEachPeriod !== after.lapseEachPeriod || delta !== 0)
+      if (partsChanged) {
+        // Types given in parts work their balances out again each time they are read, so a new rule reaches
+        // everyone at once. Refuse it when it would give someone fewer days than they already used or asked for.
+        await syncExtra()
+        const blocked = await blockedByAllowance(tx, actor.orgId, before.id, year)
+        if (blocked.length) {
+          const list = blocked.length > 5 ? `${blocked.slice(0, 5).join(", ")} and ${blocked.length - 5} more` : blocked.join(", ")
+          throw new UserError(`Not saved: ${list} already used or asked for more ${after.name} days than this would give them so far. Change their leave or give them extra days first.`)
+        }
+        // Rows of this year and later now follow the parts started so far
         const rows = await tx.leaveBalance.findMany({ where: { orgId: actor.orgId, leaveTypeId: before.id, year: { gte: year } }, select: { employeeId: true, year: true } })
         for (const y of [...new Set(rows.map((r) => r.year))]) await ensureBalances(tx, actor.orgId, [...new Set(rows.filter((r) => r.year === y).map((r) => r.employeeId))], y)
       }
-      if (applyToExisting && delta !== 0 && !parted) {
-        // The check below counts the extra days people have taken, so those figures must be up to date
-        const withExtra = await tx.leaveCredit.findMany({ where: { orgId: actor.orgId, leaveTypeId: before.id, status: "APPROVED" }, select: { employeeId: true }, distinct: ["employeeId"] })
-        await syncCredits(tx, actor.orgId, withExtra.map((c) => c.employeeId))
+      // Back to once a year: rows hold a part of the year, so they get the whole allowance again
+      const backToYearly = !parted && before.accrual !== "YEARLY"
+      const applying = !parted && (backToYearly || (applyToExisting && delta !== 0))
+      if (applying) {
+        await syncExtra()
         const rows = await tx.leaveBalance.findMany({
           where: { orgId: actor.orgId, leaveTypeId: before.id, year: { gte: year }, allocated: { not: after.daysAllowed } },
           select: {
@@ -220,18 +234,18 @@ export async function updateLeaveType(
           before: diff?.before ?? null,
           after: {
             ...(diff?.after ?? {}),
-            ...(applyToExisting && delta !== 0 ? { balancesUpdated: applied, balancesLeftUnchanged: skipped.length, fromYear: year } : {}),
+            ...(applying ? { balancesUpdated: applied, balancesLeftUnchanged: skipped.length, fromYear: year } : {}),
           },
         })
       }
-      return { applied, skipped, delta }
+      return { applied, skipped, delta, backToYearly }
     })
 
     refresh(orgSlug)
     let message = "Saved."
     if (data.accrual !== "YEARLY") {
       message = "Saved. Balances follow the new rule from now on."
-    } else if (applyToExisting && outcome.delta !== 0) {
+    } else if (outcome.backToYearly || (applyToExisting && outcome.delta !== 0)) {
       message = `Saved. ${outcome.applied} existing balance${outcome.applied === 1 ? "" : "s"} updated.`
       if (outcome.skipped.length > 0)
         message += ` ${outcome.skipped.length} left unchanged because they have already used or requested more than the new allowance.`

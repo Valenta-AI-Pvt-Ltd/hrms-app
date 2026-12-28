@@ -93,7 +93,13 @@ describe.skipIf(!enabled)("Attendance", () => {
     const setMode = (geofence: string) => db.organization.update({ where: { id: orgId }, data: { settings: { geofence } } })
     const record = async () => db.attendanceRecord.findFirstOrThrow({ where: { employeeId: people.emp.employeeId } })
     try {
-      // Default rule (allow with a reason): outside asks for a reason, then saves it with the distance
+      // The rule is off until an admin turns it on: no position is kept
+      expect((await a.checkIn(slug, "office", kmAway)).ok).toBe(true)
+      expect(await record()).toMatchObject({ checkInLat: null, checkInInside: null })
+      await db.attendanceRecord.deleteMany({ where: { orgId } })
+
+      // Allow with a reason: outside asks for a reason, then saves it with the distance
+      await setMode("flag")
       const first = await a.checkIn(slug, "office", kmAway)
       expect(first).toMatchObject({ ok: false, needReason: true })
       expect(first.message).toContain("from Gurugram HQ")
@@ -102,6 +108,13 @@ describe.skipIf(!enabled)("Attendance", () => {
       expect(await record()).toMatchObject({ checkInInside: false, checkInOffice: "Gurugram HQ", checkInReason: "Client visit", status: "present" })
       expect((await record()).checkInDistance).toBeGreaterThan(900)
       expect((await mine("emp")).today.where.in).toMatchObject({ inside: false, office: "Gurugram HQ", reason: "Client visit" })
+
+      // HR sees it in the list of outside check-ins; a colleague with nobody under them gets no list
+      const { outsideCheckIns } = await import("@/server/attendance")
+      const day = (await record()).date.toISOString().slice(0, 10)
+      const listed = await outsideCheckIns({ ...people.emp, role: "HR_ADMIN" }, { from: day, to: day })
+      expect(listed?.map((x) => x.spot.reason)).toEqual(["Client visit"])
+      expect(await outsideCheckIns(people.emp, { from: day, to: day })).toBeNull()
 
       // Check-out keeps the place but is never blocked
       expect((await a.checkOut(slug, "", inside)).ok).toBe(true)
@@ -115,7 +128,10 @@ describe.skipIf(!enabled)("Attendance", () => {
       expect((await a.checkIn(slug, "office", inside)).ok).toBe(true)
       expect(await record()).toMatchObject({ checkInInside: true, checkInReason: null })
       await db.attendanceRecord.deleteMany({ where: { orgId } })
-      expect((await a.checkIn(slug, "wfh", null)).ok).toBe(true)
+      // Work from home: never blocked, and the home position is not kept, at check-in or check-out
+      expect((await a.checkIn(slug, "wfh", kmAway)).ok).toBe(true)
+      expect((await a.checkOut(slug, "", kmAway)).ok).toBe(true)
+      expect(await record()).toMatchObject({ checkInLat: null, checkInInside: null, checkOutLat: null, checkOutInside: null })
 
       // Off: no position is kept at all
       await db.attendanceRecord.deleteMany({ where: { orgId } })
