@@ -114,6 +114,7 @@ model User {
   isActive        Boolean             @default(true)
   emailVerified   DateTime?
   passwordHash    String?
+  sessionVersion  Int                 @default(0) // goes up on a password reset: older sessions end
   inviteToken     String?
   lastLoginAt     DateTime?
   createdAt       DateTime            @default(now())

@@ -2,6 +2,7 @@
 
 import { createHash, randomBytes } from "crypto"
 import { headers } from "next/headers"
+import { after } from "next/server"
 import { z } from "zod"
 import { hash } from "bcryptjs"
 import { unscopedPrisma } from "@/lib/prisma"
@@ -38,6 +39,29 @@ const emailHtml = (name: string, workspace: string, link: string) => `
 <p>Or open this link: <a href="${esc(link)}">${esc(link)}</a></p>
 <p>The link works once, for ${RESET_MINUTES} minutes. If you did not ask for it, ignore this email: your password stays the same.</p>`
 
+/** One link per account. Each is handled on its own: a failed one is logged and does not stop the others. */
+async function sendResetLinks(email: string, base: string) {
+  try {
+    const users = await unscopedPrisma.user.findMany({
+      where: { email: { equals: email, mode: "insensitive" }, isActive: true, orgId: { not: null } },
+      select: { id: true, email: true, name: true, org: { select: { name: true } }, employee: { select: { firstName: true } } },
+    })
+    const results = await Promise.allSettled(users.map(async (u) => {
+      const raw = randomBytes(32).toString("hex")
+      await unscopedPrisma.$transaction(async (tx) => {
+        // Older unused links stop working
+        await tx.passwordReset.updateMany({ where: { userId: u.id, usedAt: null, expiresAt: { gt: new Date() } }, data: { expiresAt: new Date() } })
+        await tx.passwordReset.create({ data: { userId: u.id, tokenHash: sha(raw), expiresAt: new Date(Date.now() + RESET_MINUTES * 60 * 1000) } })
+      })
+      const name = u.employee?.firstName || u.name?.split(" ")[0] || "there"
+      await sendMail({ to: u.email, subject: "Reset your password", html: emailHtml(name, u.org?.name ?? "HRMS", `${base}/reset-password?token=${raw}`) })
+    }))
+    for (const r of results) if (r.status === "rejected") console.error("[password-reset] a reset link could not be sent", r.reason)
+  } catch (e) {
+    console.error("[password-reset]", e)
+  }
+}
+
 /**
  * Forgot password: emails a one-time link to every active account with this email (one per workspace,
  * since the same address can belong to more than one company). The answer is the same whether or not an
@@ -63,25 +87,8 @@ export async function requestPasswordReset(rawEmail: string): Promise<{ ok: bool
       return { ok: false, message: "Password reset is not available right now. Please contact your HR admin." }
     }
 
-    const users = await unscopedPrisma.user.findMany({
-      where: { email: { equals: email, mode: "insensitive" }, isActive: true, orgId: { not: null } },
-      select: { id: true, email: true, name: true, org: { select: { name: true } }, employee: { select: { firstName: true } } },
-    })
-    for (const u of users) {
-      const raw = randomBytes(32).toString("hex")
-      await unscopedPrisma.$transaction(async (tx) => {
-        // Older unused links stop working
-        await tx.passwordReset.updateMany({ where: { userId: u.id, usedAt: null, expiresAt: { gt: new Date() } }, data: { expiresAt: new Date() } })
-        await tx.passwordReset.create({ data: { userId: u.id, tokenHash: sha(raw), expiresAt: new Date(Date.now() + RESET_MINUTES * 60 * 1000) } })
-      })
-      const name = u.employee?.firstName || u.name?.split(" ")[0] || "there"
-      try {
-        await sendMail({ to: u.email, subject: "Reset your password", html: emailHtml(name, u.org?.name ?? "HRMS", `${base}/reset-password?token=${raw}`) })
-      } catch (e) {
-        console.error("[password-reset] email failed", e)
-        return { ok: false, message: "The email could not be sent. Please try again in a few minutes." }
-      }
-    }
+    // Looked up and sent after the answer, so neither its timing nor a mail error shows who has an account
+    after(() => sendResetLinks(email, base))
     return { ok: true, message: SENT }
   } catch (e) {
     console.error("[password-reset]", e)
@@ -119,7 +126,8 @@ export async function resetPassword(rawToken: string, password: string): Promise
       const used = await tx.passwordReset.updateMany({ where: { id: reset.id, usedAt: null }, data: { usedAt: new Date() } })
       if (used.count === 0) throw new Error("used")
       await tx.passwordReset.updateMany({ where: { userId: reset.userId, usedAt: null }, data: { expiresAt: new Date() } })
-      await tx.user.update({ where: { id: reset.userId }, data: { passwordHash, emailVerified: new Date() } })
+      // A new session version signs out every session of the account
+      await tx.user.update({ where: { id: reset.userId }, data: { passwordHash, emailVerified: new Date(), sessionVersion: { increment: 1 } } })
     })
     clearFailures(`login:${reset.user.email.toLowerCase()}:${await clientIp()}`) // a fresh start on the sign-in page
     return { ok: true }

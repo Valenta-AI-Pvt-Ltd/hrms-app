@@ -44,6 +44,7 @@ async function loadUser(id: string) {
         role: true,
         isActive: true,
         orgId: true,
+        sessionVersion: true,
         org: { select: { slug: true } },
         employee: { select: { id: true } },
       },
@@ -71,6 +72,8 @@ export async function requireActor(orgSlug?: string, roles?: Role[]): Promise<Ac
 
   const user = await loadUserCached(id)
   if (!user || !user.isActive || !user.orgId || !user.org) throw new AuthError("Not allowed")
+  // Signed in before the password was reset: refused at once, without waiting for the token's own check
+  if (user.sessionVersion !== (session.user.sessionVersion ?? 0)) throw new AuthError("Not signed in")
   if (orgSlug && user.org.slug !== orgSlug) throw new AuthError("Not found")
   if (roles && !roles.includes(user.role)) throw new AuthError("Not allowed")
 
