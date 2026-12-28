@@ -72,7 +72,6 @@ describe.skipIf(!enabled)("Travel and reimbursement", () => {
     const orgId = { in: [people.hr.orgId, people.stranger.orgId] }
     await db.travelExpense.deleteMany({ where: { orgId } })
     await db.travelRequest.deleteMany({ where: { orgId } })
-    await db.travelAccess.deleteMany({ where: { orgId } })
   })
   afterAll(async () => {
     if (enabled) await db.$disconnect()
@@ -252,19 +251,5 @@ describe.skipIf(!enabled)("Travel and reimbursement", () => {
     expect(first.ok).toBe(true)
     const second = await expense("asha", "asha", { requestId: req.id })
     expect(second.ok).toBe(false) // already claimed on the first expense
-  })
-
-  it("permissions: HR reads the matrix as a reference, and its defaults match how approvals work", async () => {
-    const rows = await (await srv()).getTravelAccess(as("hr"))
-    expect(rows.length).toBeGreaterThan(0)
-    const approve = rows.find((r) => r.action === "Approve or reject")!
-    expect(approve.cells.employee.on).toBe(false)
-    expect(approve.cells.hr_admin.on).toBe(true)
-    const pay = rows.find((r) => r.action === "Mark a claim as paid")!
-    expect(pay.cells.finance_admin.on).toBe(true)
-  })
-
-  it("permissions: an employee cannot read the matrix", async () => {
-    await expect((await srv()).getTravelAccess(as("asha"))).rejects.toThrow()
   })
 })

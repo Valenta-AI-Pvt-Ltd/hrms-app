@@ -10,8 +10,8 @@ import { getDisplay } from "@/lib/preferences"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
 import {
-  canDecide, canPay, claimWithinWindow, CLAIM_WINDOW_DAYS, expenseCsvRow, requestCsvRow, round2, statusLabel, TRAVEL_ACCESS, TRAVEL_EXPENSE_HEAD, TRAVEL_REQUEST_HEAD,
-  validateExpense, validateRequest, type TravelAccessRow, type TravelExpenseInput, type TravelFilters, type TravelRequestInput, type TravelStatus,
+  canDecide, canPay, claimWithinWindow, CLAIM_WINDOW_DAYS, expenseCsvRow, requestCsvRow, round2, statusLabel, TRAVEL_EXPENSE_HEAD, TRAVEL_REQUEST_HEAD,
+  validateExpense, validateRequest, type TravelExpenseInput, type TravelFilters, type TravelRequestInput, type TravelStatus,
 } from "@/lib/travel"
 import { approverFor, canAct, loadRouting, needsNoApproval } from "@/server/approvals"
 import { isHr, loadPeople, userNames, type PersonLine } from "@/server/it-assets"
@@ -452,19 +452,6 @@ export async function markPaidExpense(actor: Actor, id: string): Promise<string>
   const label = `EXP-${out.number}`
   if (out.employeeId !== actor.employeeId) await tellEmployee(actor, out.employeeId, "expenses", "Your travel expense was paid", `${label} has been reimbursed.`)
   return `${label} marked as paid.`
-}
-
-/* ---------------- Permissions ---------------- */
-
-/** The permissions table, with any saved overrides applied over the defaults. */
-export async function getTravelAccess(actor: Actor): Promise<TravelAccessRow[]> {
-  if (!isHr(actor)) throw new UserError("Only HR can see this")
-  const saved = await unscopedPrisma.travelAccess.findUnique({ where: { orgId: actor.orgId } })
-  const overrides = (saved?.policy as Record<string, Record<string, boolean>> | undefined) ?? {}
-  return TRAVEL_ACCESS.map((row) => ({
-    ...row,
-    cells: Object.fromEntries(Object.entries(row.cells).map(([role, c]) => [role, { ...c, on: overrides[row.action]?.[role] ?? c.on }])) as TravelAccessRow["cells"],
-  }))
 }
 
 /** Hard-removes a draft only; sent records are cancelled, never deleted, so the trail stays. */
