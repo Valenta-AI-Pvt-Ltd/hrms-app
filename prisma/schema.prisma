@@ -126,10 +126,26 @@ model User {
   createdTickets  HelpDeskTicket[]    @relation("CreatedTickets")
   sessions        Session[]
   preference      UserPreference?
+  passwordResets  PasswordReset[]
   org             Organization?       @relation(fields: [orgId], references: [id])
 
   @@unique([orgId, email])
   @@map("users")
+}
+
+/// A forgot-password link. Only a hash of the link's token is stored, so the database never holds a
+/// working link. Used once, valid for 30 minutes; a newer link or a password change ends older ones.
+model PasswordReset {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_resets")
 }
 
 // What a person chose for themselves. Kept out of User, so signing in never depends on it.
