@@ -2268,11 +2268,3 @@ model FileAck {
 }
 
 // Who can add, approve and pay reimbursements. One row per workspace; the super admin edits it.
-model TravelAccess {
-  orgId     String   @id
-  policy    Json // action -> role -> boolean, over lib/travel ACCESS matrix
-  updatedAt DateTime @updatedAt
-  updatedBy String?
-
-  @@map("travel_access")
-}

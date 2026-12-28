@@ -6,7 +6,7 @@ import {
 } from "@/lib/joiner-auth"
 import { contentTypeOf, WRONG_FILE } from "@/lib/document-types"
 import { canSubmit, DOC_SLOTS, requiredSlots, STEP_KEYS, stepComplete, type OnboardingStage, type StepKey } from "@/lib/joiners"
-import { sendMail, esc, mailIsOn } from "@/lib/mail"
+import { sendMail, esc, mailIsOn, devLogOn } from "@/lib/mail"
 import { notifyUser } from "@/lib/notify"
 import { unscopedPrisma } from "@/lib/prisma"
 import { saveFile } from "@/lib/storage"
@@ -52,13 +52,13 @@ export async function startOtp(token: string): Promise<string> {
     }
     return "A code was sent to your email"
   }
-  // Only on a developer machine with no mailer do we surface the code, so the flow can be tested.
-  // In production this must never happen: without email the code stays secret.
-  if (process.env.NODE_ENV !== "production") {
-    console.log(`[onboarding] one-time code for ${j.personalEmail}: ${code}`)
+  // Only for a developer who opted in (ONBOARDING_DEV_LOG=1) on a non-production build with no mailer do we
+  // surface the code, so the flow can be tested. Anywhere else, without email the code stays secret.
+  if (devLogOn()) {
+    console.log(`[onboarding] one-time code for ${firstNameOf(j)}: ${code}`)
     return `Dev: your code is ${code}`
   }
-  console.error("[joiner-form] no mailer configured in production; one-time code could not be delivered")
+  console.error("[joiner-form] no mailer configured; one-time code could not be delivered")
   return "A code was sent to your email"
 }
 

@@ -72,7 +72,6 @@ describe.skipIf(!enabled)("Travel and reimbursement", () => {
     const orgId = { in: [people.hr.orgId, people.stranger.orgId] }
     await db.travelExpense.deleteMany({ where: { orgId } })
     await db.travelRequest.deleteMany({ where: { orgId } })
-    await db.travelAccess.deleteMany({ where: { orgId } })
   })
   afterAll(async () => {
     if (enabled) await db.$disconnect()
