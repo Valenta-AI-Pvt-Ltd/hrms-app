@@ -84,7 +84,6 @@ export type JoinerShape = {
   maritalStatus: string | null
   emergencyName: string | null
   emergencyNumber: string | null
-  aboutMe: string | null
   curStreet: string | null
   curCity: string | null
   curState: string | null
@@ -96,23 +95,27 @@ export type JoinerShape = {
   isFresher: boolean
   noDependents: boolean
 }
-type Counts = { docs: Set<string>; education: number; experience: number; dependents: number }
+export type Counts = { docs: Set<string>; education: number; experience: number; dependents: number }
 
 const has = (v: unknown) => v !== null && v !== undefined && String(v).trim() !== ""
 
-/** Is one step filled in enough to count as done? Used for the stepper ticks and the progress bar. */
+/**
+ * Is one step filled in enough to count as done? The one rule for the candidate's stepper ticks, HR's progress
+ * bar and the submit check, so they always agree. Only ask for what the form shows as needed: "About you" is
+ * optional, and skills are typed on the Experience step, so they count there.
+ */
 export function stepComplete(j: JoinerShape, step: StepKey, c: Counts): boolean {
   switch (step) {
     case "about":
-      return [j.firstName, j.lastName, j.dateOfBirth, j.fatherName, j.gender, j.maritalStatus, j.emergencyName, j.emergencyNumber, j.aboutMe].every(has)
+      return [j.firstName, j.lastName, j.dateOfBirth, j.fatherName, j.gender, j.maritalStatus, j.emergencyName, j.emergencyNumber].every(has)
     case "address":
       return [j.curStreet, j.curCity, j.curState, j.curPin, j.curCountry].every(has) && (j.permSame || has(j.permStreet))
     case "joining":
-      return c.docs.has("resume") && c.docs.has("offer") && j.skills.length > 0 && (j.isFresher || c.docs.has("relieving"))
+      return c.docs.has("resume") && c.docs.has("offer") && (j.isFresher || c.docs.has("relieving"))
     case "education":
       return c.education > 0 && c.docs.has("degree")
     case "experience":
-      return j.isFresher || c.experience > 0
+      return j.skills.length > 0 && (j.isFresher || c.experience > 0)
     case "id":
       return c.docs.has("aadhaar") && c.docs.has("pan") && c.docs.has("photo")
     case "payslips":
@@ -221,50 +224,3 @@ export function actionAllowed(action: string, role: AccessRole | null, overrides
   if (!row) return true
   return overrides[action]?.[role] ?? row.cells[role].on
 }
-
-/* ---------------- Field map (Zoho → new design), for the reference tab ---------------- */
-
-export type FieldMapRow = { section: string; field: string; required?: boolean; where: string; filledBy: string; change: "Same" | "Improved" | "Moved" | "New"; note?: string }
-export const FIELD_MAP: FieldMapRow[] = [
-  { section: "Candidate details", field: "First name", required: true, where: "Add candidate (HR) · candidate can correct in About you", filledBy: "HR, candidate", change: "Same" },
-  { section: "Candidate details", field: "Last name", required: true, where: "Add candidate (HR) · About you", filledBy: "HR, candidate", change: "Same" },
-  { section: "Candidate details", field: "Personal email ID", required: true, where: "Add candidate (HR) · locked for candidate", filledBy: "HR", change: "Same", note: "Used for the link and first sign-in" },
-  { section: "Candidate details", field: "Mobile", required: true, where: "Add candidate (HR) · About you", filledBy: "HR, candidate", change: "Same" },
-  { section: "Candidate details", field: "Date of birth", required: true, where: "Form › About you", filledBy: "Candidate", change: "Same" },
-  { section: "Candidate details", field: "Father name", required: true, where: "Form › About you", filledBy: "Candidate", change: "Same" },
-  { section: "Candidate details", field: "Gender", required: true, where: "Form › About you", filledBy: "Candidate", change: "Same" },
-  { section: "Candidate details", field: "Marital status", required: true, where: "Form › About you", filledBy: "Candidate", change: "Same" },
-  { section: "Candidate details", field: "Wedding anniversary date", where: "Form › About you", filledBy: "Candidate", change: "Improved", note: "Shown only when married" },
-  { section: "Candidate details", field: "Emergency contact person", required: true, where: "Form › About you", filledBy: "Candidate", change: "Same" },
-  { section: "Candidate details", field: "Emergency contact number", required: true, where: "Form › About you", filledBy: "Candidate", change: "Same" },
-  { section: "Candidate details", field: "About me", required: true, where: "Form › About you", filledBy: "Candidate", change: "Same", note: "Shown on profile" },
-  { section: "Candidate details", field: "Passport number", where: "Form › ID documents", filledBy: "Candidate", change: "Moved", note: "Next to passport upload" },
-  { section: "Candidate details", field: "Passport expiry date", where: "Form › ID documents", filledBy: "Candidate", change: "Moved", note: "Next to passport upload" },
-  { section: "Candidate details", field: "Official email", where: "Add candidate (left blank) · IT adds after conversion", filledBy: "HR / IT", change: "Improved", note: "Not known before joining" },
-  { section: "Candidate details", field: "Valenta designation", where: "Add candidate › Job details", filledBy: "HR", change: "Same", note: "Hidden from candidate" },
-  { section: "Candidate details", field: "Joining date", where: "Add candidate › Job details", filledBy: "HR", change: "Same", note: "Hidden from candidate" },
-  { section: "Candidate details", field: "Location", where: "Add candidate › Job details", filledBy: "HR", change: "Same", note: "Hidden from candidate" },
-  { section: "Candidate details", field: "Level", where: "Add candidate › Job details", filledBy: "HR", change: "Same", note: "Hidden from candidate" },
-  { section: "Candidate details", field: "Service line", where: "Add candidate › Job details", filledBy: "HR", change: "Same", note: "Hidden from candidate" },
-  { section: "Candidate details", field: "Service region", where: "Add candidate › Job details", filledBy: "HR", change: "Same", note: "Hidden from candidate" },
-  { section: "Candidate details", field: "Work from home", where: "Add candidate › Job details", filledBy: "HR", change: "Same", note: "Hidden from candidate" },
-  { section: "Candidate details", field: "Employee type", where: "Add candidate › Job details", filledBy: "HR", change: "Same", note: "Hidden from candidate" },
-  { section: "Address details", field: "Current address", required: true, where: "Form › Address", filledBy: "Candidate", change: "Improved", note: "Split into street, city, state, PIN, country" },
-  { section: "Address details", field: "Permanent address", required: true, where: "Form › Address", filledBy: "Candidate", change: "Improved", note: '"Same as current" tick box' },
-  { section: "Onboarding documents", field: "Resume", required: true, where: "Form › Joining documents", filledBy: "Candidate", change: "Same" },
-  { section: "Onboarding documents", field: "Signed offer letter", required: true, where: "Form › Joining documents", filledBy: "Candidate", change: "Same" },
-  { section: "Onboarding documents", field: "Latest company relieving / experience letter", where: "Form › Joining documents", filledBy: "Candidate", change: "Improved", note: "Not needed for freshers" },
-  { section: "Onboarding documents", field: "Skill set", required: true, where: "Form › Joining documents", filledBy: "Candidate", change: "Improved", note: "Typed as skill tags" },
-  { section: "Education", field: "School · Degree · Field · Date · Notes · Interests · Certificate", where: "Form › Education (one card per degree, + Add education)", filledBy: "Candidate", change: "Same", note: "All 7 columns kept" },
-  { section: "Experience", field: "Company · Job title · Description · From · To · Currently work here", where: "Form › Experience (one card per job, + Add experience)", filledBy: "Candidate", change: "Same", note: "All 6 columns kept" },
-  { section: "Documents", field: "Aadhaar card", required: true, where: "Form › ID documents", filledBy: "Candidate", change: "Improved", note: "Other countries: national ID" },
-  { section: "Documents", field: "PAN card", required: true, where: "Form › ID documents", filledBy: "Candidate", change: "Improved", note: "Other countries: tax ID" },
-  { section: "Documents", field: "Photo", required: true, where: "Form › ID documents", filledBy: "Candidate", change: "Same", note: "JPG, PNG, GIF, JPEG" },
-  { section: "Documents", field: "Passport", where: "Form › ID documents", filledBy: "Candidate", change: "Same" },
-  { section: "Latest company payslip", field: "Upload payslip (rows)", where: "Form › Last 3 payslips (one slot per month)", filledBy: "Candidate", change: "Improved", note: "HR manager only can view" },
-  { section: "Dependent", field: "Name · Relationship · Date of birth", where: "Form › Family / dependents (+ Add dependent)", filledBy: "Candidate", change: "Same", note: "All 3 columns kept" },
-  { section: "New fields", field: "Blood group", where: "Form › About you", filledBy: "Candidate", change: "New", note: "Asked for in the meeting" },
-  { section: "New fields", field: "Reporting manager", required: true, where: "Add candidate › Job details", filledBy: "HR", change: "New", note: "Needed for approvals and alerts" },
-  { section: "New fields", field: '"I\'m a fresher" and "No dependents" options', where: "Form › Experience, Payslips, Dependents", filledBy: "Candidate", change: "New", note: "Skips steps that don't apply" },
-  { section: "New fields", field: "Declaration before submit", required: true, where: "Form › Review & submit", filledBy: "Candidate", change: "New", note: "Candidate confirms details are correct" },
-]

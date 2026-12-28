@@ -10,9 +10,9 @@ import { useRun } from "@/components/use-run"
 import { DOCUMENT_ACCEPT } from "@/lib/document-types"
 import { CATEGORIES, FILE_TOO_LARGE, MAX_FILE_BYTES, MAX_SOLUTION, MAX_TEXT, NOT_SET, PRIORITIES, wallTime } from "@/lib/hr-desk"
 import type { MyLine } from "@/server/hr-desk"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 type Props = { orgSlug: string; me: MyLine; isHr: boolean }
-const star = <span className="text-red-600" aria-hidden> *</span>
 
 /** Everybody raises their own requests. HR can also raise one for somebody else. */
 export function RaiseRequest(props: Props) {
@@ -67,19 +67,20 @@ function RequestForm({ orgSlug, me, isHr, onClose }: Props & { onClose: () => vo
         <Saved text={done} onClose={onClose} />
       ) : (
         <form className="space-y-4" onSubmit={submit}>
+          <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
           {isHr ? (
-            <PersonPicker label="Employee" placeholder="Type a name" value={person} onChange={setPerson} />
+            <PersonPicker label="Employee" placeholder="Type a name" value={person} onChange={setPerson} required />
           ) : (
             <p className="text-sm text-ink">
               <span className="font-semibold">{me?.name}</span> <span className="text-muted">#{me?.code}</span>
             </p>
           )}
           {me && person?.id === me.id && <p className="text-[13px] text-muted">Reporting to: {me.manager ?? "nobody"}</p>}
-          <Field label={<>Date and time{star}</>}>
+          <Field label={<>Date and time<RequiredMark /></>}>
             <input type="datetime-local" required value={v.raisedAt} onChange={set("raisedAt")} className={fieldCls} />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={<>HR category{star}</>}>
+            <Field label={<>HR category<RequiredMark /></>}>
               <select required value={v.category} onChange={set("category")} className={fieldCls}>
                 <option value="">Select</option>
                 {CATEGORIES.map((c) => (
@@ -96,7 +97,7 @@ function RequestForm({ orgSlug, me, isHr, onClose }: Props & { onClose: () => vo
               </select>
             </Field>
           </div>
-          <Field label={<>Description{star}</>}>
+          <Field label={<>Description<RequiredMark /></>}>
             <textarea required minLength={5} maxLength={MAX_TEXT} rows={4} value={v.description} onChange={set("description")} className={`${fieldCls} h-auto py-2`} />
           </Field>
           <Field label="Proposed solution (if any)">

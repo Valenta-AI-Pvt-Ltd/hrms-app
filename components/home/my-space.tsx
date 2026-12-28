@@ -282,10 +282,7 @@ export async function ActivitiesTab({
           <ul className="mt-3 flex flex-wrap gap-2.5">
             {space.holidays.map((h) => (
               <li key={h.id} className="rounded-lg border border-line border-l-[3px] border-l-sky-400 bg-white px-3.5 py-2">
-                <p className="text-sm font-semibold text-ink">
-                  {h.name}
-                  {h.optional && <span className="ml-1.5 rounded bg-page px-1.5 py-0.5 text-[10px] font-semibold text-muted">Optional</span>}
-                </p>
+                <p className="text-sm font-semibold text-ink">{h.name}</p>
                 <p className="text-xs text-muted">{show.day(h.date, { day: "2-digit", month: "short", year: "numeric" })}, {show.day(h.date, { weekday: "long" })}</p>
               </li>
             ))}

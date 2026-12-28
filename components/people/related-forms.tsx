@@ -5,6 +5,7 @@ import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react"
 import { deleteRelatedForm, saveRelatedForm } from "@/server/actions/related-forms"
 import { DocumentTypeRow } from "@/components/people/documents"
 import { inputCls, ProfileInput } from "@/components/people/profile-inputs"
+import { RequiredMark } from "@/components/ui/required-mark"
 import { documentType, TRAINING_DOCUMENT } from "@/lib/document-types"
 import { FORM_NAMES, mayAdd, mayChange, RELATED_FORMS, type FormField, type FormName } from "@/lib/related-forms"
 import type { DocumentRow } from "@/server/documents"
@@ -307,6 +308,7 @@ function Editor(props: Props & { form: FormName; entry?: EntryRow; onClose: (sav
 
   return (
     <form onSubmit={save} aria-label={`${entry ? "Edit" : "Add"} ${spec.one}`} className="rounded-xl border border-line bg-page p-4">
+      {spec.fields.some((f) => f.required) && <p className="mb-3 text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         {spec.fields.map((f) => {
           const set = (v: string) => setValues((all) => ({ ...all, [f.key]: v }))
@@ -315,7 +317,7 @@ function Editor(props: Props & { form: FormName; entry?: EntryRow; onClose: (sav
             <label key={f.key} className="block text-sm">
               <span className="text-muted">
                 {f.label}
-                {f.required && " *"}
+                {f.required && <RequiredMark />}
               </span>
               <select className={inputCls} required={f.required} value={values[f.key]} onChange={(e) => set(e.target.value)}>
                 <option value="">{f.required ? "Choose" : "None"}</option>

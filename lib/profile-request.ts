@@ -4,6 +4,7 @@ import {
   LIST_NAMES, PROFILE_FIELDS, PROFILE_LISTS, parseField, parseRows, showDay,
   type ListField, type ListInput, type ListName, type Parsed, type Row,
 } from "@/lib/profile-fields"
+import { readRoles, roleLine } from "@/lib/work-roles"
 
 /** The ones stored on the employee record itself. */
 export const CORE_REQUEST_FIELDS: ListField[] = [
@@ -84,7 +85,8 @@ export type ChangeLine = { label: string; from: string; to: string }
 
 /** Old and new values next to each other, for the person who decides. */
 export function describeChanges(current: Details, c: Changes, day = showDay): ChangeLine[] {
-  const show = (f: { type: string }, v: string | undefined) => (v && f.type === "date" ? day(v) : text(v))
+  const show = (f: { type: string }, v: string | undefined) =>
+    !v ? text(v) : f.type === "date" ? day(v) : f.type === "roles" ? readRoles(v).map((r) => roleLine(r, day)).join("\n") : text(v)
   const lines: ChangeLine[] = REQUEST_FIELDS.filter((f) => f.key in c.fields).map((f) => ({
     label: f.label,
     from: show(f, current.fields[f.key]),
@@ -93,7 +95,9 @@ export function describeChanges(current: Details, c: Changes, day = showDay): Ch
   for (const name of LIST_NAMES) {
     const change = c.lists[name]
     if (!change) continue
-    const { title, fields } = PROFILE_LISTS[name]
+    const { title } = PROFILE_LISTS[name]
+    // The summary fields follow from the roles, so only the roles are shown
+    const fields = PROFILE_LISTS[name].fields.filter((f) => !f.derived)
     const line = (r: Row | undefined, keys = fields) =>
       r ? keys.filter((f) => r[f.key]).map((f) => `${f.label}: ${show(f, r[f.key])}`).join("\n") : ""
     for (const r of change.rows) {

@@ -3,7 +3,7 @@ import { MAX_DOCUMENT_BYTES, TOO_LARGE } from "@/lib/document-types"
 import { UserError } from "@/lib/employee-edit"
 import { joinerFromCookie } from "@/lib/joiner-auth"
 import { allowCall, clientIp } from "@/lib/rate-limit"
-import { uploadJoinerDoc } from "@/server/joiner-form"
+import { uploadJoinerDoc, uploadResponseFile } from "@/server/joiner-form"
 
 const reply = (status: number, message?: string) => Response.json({ ok: status === 200, message }, { status, headers: { "Cache-Control": "no-store" } })
 
@@ -19,9 +19,14 @@ export async function POST(req: NextRequest) {
     const form = await req.formData().catch(() => null)
     const file = form?.get("file")
     const slot = form?.get("slot")
-    if (!(file instanceof File) || typeof slot !== "string") return reply(400, "Choose a file")
+    const field = form?.get("field")
+    if (!(file instanceof File)) return reply(400, "Choose a file")
     if (file.size > MAX_DOCUMENT_BYTES) return reply(413, TOO_LARGE)
-    await uploadJoinerDoc(slot, { name: file.name, data: new Uint8Array(await file.arrayBuffer()), contentType: file.type })
+    const payload = { name: file.name, data: new Uint8Array(await file.arrayBuffer()), contentType: file.type }
+    // A template FILE field (custom section) is addressed by `field`; a fixed document by `slot`.
+    if (typeof field === "string" && field) await uploadResponseFile(field, payload)
+    else if (typeof slot === "string" && slot) await uploadJoinerDoc(slot, payload)
+    else return reply(400, "Choose a file")
     return reply(200)
   } catch (e) {
     if (e instanceof UserError) return reply(400, e.message)

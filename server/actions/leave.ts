@@ -102,7 +102,7 @@ export async function applyLeave(data: LeaveAsk): Promise<LeaveResult & { id?: s
     if ("problem" in read) throw new UserError(read.problem)
 
     // Weekend days from the workspace settings, and holidays for this person's location
-    // plus workspace-wide ones. Optional holidays still count as working days.
+    // plus workspace-wide ones.
     const calendar = await employeeContext(actor.orgId, actor.employeeId, from, to)
     const span = { fromDate: from, toDate: to, ...halves }
     const days = leaveLength(calendar, span)

@@ -6,6 +6,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ChevronLeft, ChevronRight, Download, Search, Trash2, Wallet, X } from "lucide-react"
 import { useDisplay } from "@/components/display-provider"
+import { RequiredMark } from "@/components/ui/required-mark"
 import { RunMessage } from "@/components/ui/run-message"
 import { dayCount, MAX_ADJUST, MAX_ADJUST_REASON, shiftMonth, type LopLine } from "@/lib/loss-of-pay"
 import { cn } from "@/lib/utils"
@@ -317,11 +318,11 @@ function Panel({ orgSlug, month, monthText, line, hr, adjustments, onClose }: {
                 ))}
               </fieldset>
               <label className="block text-xs font-medium text-muted">
-                Days
+                Days<RequiredMark />
                 <input type="number" required min={0.5} max={MAX_ADJUST} step={0.5} value={count} onChange={(e) => setCount(e.target.value)} className="mt-1.5 h-10 w-32 rounded-lg border border-gray-300 bg-white px-3 text-sm text-ink" />
               </label>
               <label className="block text-xs font-medium text-muted">
-                Reason
+                Reason<RequiredMark />
                 <input required minLength={3} maxLength={MAX_ADJUST_REASON} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={way === "add" ? "For example: did not come on 12 Dec, not told" : "For example: was on client visit, forgot to check in"} className="mt-1.5 h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-ink" />
               </label>
               <RunMessage message={message} />

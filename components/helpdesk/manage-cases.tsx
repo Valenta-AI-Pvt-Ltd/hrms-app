@@ -12,6 +12,7 @@ import {
 } from "@/server/actions/helpdesk-cases"
 import type { CategoryCard, FaqItem } from "@/server/helpdesk-cases"
 import { catIcon } from "./cat-icons"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 const toggleCls = (on: boolean) => cn("inline-flex h-7 items-center rounded-full px-2.5 text-xs font-semibold", on ? "bg-emerald-50 text-emerald-700" : "bg-page text-muted")
 const iconBtn = "flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-page disabled:opacity-40"
@@ -109,7 +110,8 @@ function CategoryForm({ orgSlug, editing, onClose }: { orgSlug: string; editing:
   return (
     <Panel title={editing ? "Edit category" : "Add category"} onClose={onClose} busy={pending}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); run(() => saveCategoryAction(orgSlug, { name, description, icon: asIcon(icon), active }, editing?.id), onClose) }}>
-        <Field label={<>Name <span className="text-red-600">*</span></>}>
+        <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
+        <Field label={<>Name<RequiredMark /></>}>
           <input required minLength={2} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Attendance Rectification" className={fieldCls} />
         </Field>
         <Field label="Description">
@@ -151,10 +153,11 @@ function FaqForm({ orgSlug, categories, editing, onClose }: { orgSlug: string; c
   return (
     <Panel side wide title={editing ? "Edit FAQ" : "Add FAQ"} onClose={onClose} busy={pending}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); run(() => saveFaqAction(orgSlug, { question, answer, categoryId: categoryId || null, published }, editing?.id), onClose) }}>
-        <Field label={<>Question <span className="text-red-600">*</span></>}>
+        <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
+        <Field label={<>Question<RequiredMark /></>}>
           <input required minLength={5} maxLength={200} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="e.g. How do I check my attendance?" className={fieldCls} />
         </Field>
-        <Field label={<>Answer <span className="text-red-600">*</span></>}>
+        <Field label={<>Answer<RequiredMark /></>}>
           <textarea required minLength={5} maxLength={4000} rows={6} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Write the answer people will read" className={cn(fieldCls, "h-auto py-2")} />
         </Field>
         <Field label="Category (optional)">

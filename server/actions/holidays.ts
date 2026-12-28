@@ -42,7 +42,7 @@ function failure(e: unknown): HolidayResult {
 }
 
 type Tx = Prisma.TransactionClient
-type NewHoliday = { date: Date; name: string; locationId: string | null; isOptional: boolean }
+type NewHoliday = { date: Date; name: string; locationId: string | null }
 
 const isoDay = (d: Date) => d.toISOString().slice(0, 10)
 
@@ -116,7 +116,7 @@ async function insertHolidays(tx: Tx, actor: Actor, items: NewHoliday[]) {
       action: AUDIT_ACTIONS.holidayCreated,
       entity: "holiday",
       entityId: created.id,
-      after: { date: isoDay(h.date), name: h.name, locationId: h.locationId, isOptional: h.isOptional },
+      after: { date: isoDay(h.date), name: h.name, locationId: h.locationId },
     })
     added.push(h)
   }
@@ -125,12 +125,12 @@ async function insertHolidays(tx: Tx, actor: Actor, items: NewHoliday[]) {
 
 /**
  * Leave already requested or approved that includes one of these holidays. Nothing is
- * recalculated: the list is shown to HR, who can adjust balances by hand. Optional holidays
- * and holidays on a weekend day change nothing, so they are left out.
+ * recalculated: the list is shown to HR, who can adjust balances by hand. Holidays on a weekend
+ * day change nothing, so they are left out.
  */
 async function affectedRequests(orgId: string, holidays: NewHoliday[]): Promise<AffectedRequest[]> {
   const { weekendDays } = await getOrgSettings(orgId)
-  const relevant = holidays.filter((h) => !h.isOptional && !weekendDays.includes(h.date.getUTCDay()))
+  const relevant = holidays.filter((h) => !weekendDays.includes(h.date.getUTCDay()))
   if (relevant.length === 0) return []
   const found = new Map<string, AffectedRequest>()
   for (const h of relevant) {
@@ -184,7 +184,6 @@ const oneInput = z.object({
   date: z.string(),
   name,
   locationId: id.nullable(),
-  isOptional: z.boolean(),
 })
 
 export async function addHoliday(orgSlug: string, input: z.input<typeof oneInput>): Promise<HolidayResult> {
@@ -198,7 +197,7 @@ export async function addHoliday(orgSlug: string, input: z.input<typeof oneInput
     if (date.getUTCFullYear() < years.min || date.getUTCFullYear() > years.max)
       throw new UserError(`Holidays can be added for ${years.min} to ${years.max}`)
 
-    const item = { date, name: p.data.name, locationId: p.data.locationId, isOptional: p.data.isOptional }
+    const item = { date, name: p.data.name, locationId: p.data.locationId }
     const { added, skipped } = await locked(actor, async (tx) => {
       await checkLocation(tx, actor.orgId, item.locationId)
       return insertHolidays(tx, actor, [item])
@@ -219,13 +218,12 @@ export async function addHoliday(orgSlug: string, input: z.input<typeof oneInput
  */
 export async function addHolidayList(
   orgSlug: string,
-  input: { text: string; locationId: string | null; isOptional: boolean }
+  input: { text: string; locationId: string | null }
 ): Promise<HolidayResult> {
   try {
     const actor = await requireActor(orgSlug, ROLES)
     const text = String(input?.text ?? "").slice(0, 20000)
     const locationId = input?.locationId ? id.parse(input.locationId) : null
-    const isOptional = input?.isOptional === true
     const years = await allowedYears(actor.orgId)
 
     const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
@@ -242,7 +240,7 @@ export async function addHolidayList(
         bad.push(`line ${i + 1}`)
         return
       }
-      items.push({ date, name: n.data, locationId, isOptional })
+      items.push({ date, name: n.data, locationId })
     })
     if (bad.length > 0)
       throw new UserError(
@@ -254,6 +252,57 @@ export async function addHolidayList(
       await checkLocation(tx, actor.orgId, locationId)
       return insertHolidays(tx, actor, items)
     })
+    const affected = await affectedRequests(actor.orgId, added)
+    refresh(orgSlug)
+    return { ok: true, message: summary(added.length, skipped, affected), affected, skipped }
+  } catch (e) {
+    return failure(e)
+  }
+}
+
+const MAX_IMPORT = 500
+const importRow = z.object({ date: z.string(), name: z.string(), location: z.string().optional().default("") })
+const importInput = z.array(importRow).max(MAX_IMPORT)
+
+/**
+ * Adds holidays parsed from an uploaded spreadsheet (CSV). Each row is a date, a name and an
+ * optional location name; a blank location (or "everyone"/"all") means the whole workspace.
+ * Location names are matched to this org's locations. Nothing is added unless every row reads.
+ */
+export async function importHolidays(orgSlug: string, rows: z.input<typeof importInput>): Promise<HolidayResult> {
+  try {
+    const actor = await requireActor(orgSlug, ROLES)
+    const parsed = importInput.safeParse(rows)
+    if (!parsed.success) throw new UserError("Could not read the file")
+    const data = parsed.data.filter((r) => String(r.date ?? "").trim() || String(r.name ?? "").trim())
+    if (data.length === 0) throw new UserError("The file has no holiday rows")
+    const years = await allowedYears(actor.orgId)
+
+    // Map location names to ids once, case-insensitive. Blank / "everyone" / "all" = workspace-wide.
+    const locations = await unscopedPrisma.location.findMany({ where: { orgId: actor.orgId }, select: { id: true, name: true } })
+    const byName = new Map(locations.map((l) => [l.name.trim().toLowerCase(), l.id]))
+
+    const items: NewHoliday[] = []
+    const bad: string[] = []
+    data.forEach((r, i) => {
+      const date = parseDay(String(r.date).trim())
+      const nm = name.safeParse(String(r.name).trim())
+      const loc = String(r.location ?? "").trim().toLowerCase()
+      const locationId = !loc || loc === "everyone" || loc === "all" ? null : byName.get(loc) ?? "MISSING"
+      if (!date || !nm.success || date.getUTCFullYear() < years.min || date.getUTCFullYear() > years.max || locationId === "MISSING") {
+        bad.push(`row ${i + 1}`)
+        return
+      }
+      items.push({ date, name: nm.data, locationId })
+    })
+    if (bad.length > 0)
+      throw new UserError(
+        `Could not read ${bad.slice(0, 5).join(", ")}${bad.length > 5 ? " and more" : ""}. ` +
+          `Each row needs a date (YYYY-MM-DD or DD/MM/YYYY, ${years.min} to ${years.max}) and a name; ` +
+          `a location, if given, must match one of your locations.`
+      )
+
+    const { added, skipped } = await locked(actor, async (tx) => insertHolidays(tx, actor, items))
     const affected = await affectedRequests(actor.orgId, added)
     refresh(orgSlug)
     return { ok: true, message: summary(added.length, skipped, affected), affected, skipped }
@@ -285,7 +334,7 @@ export async function copyHolidaysForward(orgSlug: string, fromYear: number): Pr
         const m = h.date.getUTCMonth(), d = h.date.getUTCDate()
         const next = new Date(Date.UTC(y + 1, m, d))
         if (next.getUTCMonth() !== m) { leapSkips.push(`${isoDay(h.date)} ${h.name}`); continue } // 29 February
-        items.push({ date: next, name: h.name, locationId: h.locationId, isOptional: h.isOptional })
+        items.push({ date: next, name: h.name, locationId: h.locationId })
       }
       const r = await insertHolidays(tx, actor, items)
       return { added: r.added, skipped: [...r.skipped, ...leapSkips] }
@@ -316,7 +365,7 @@ export async function deleteHoliday(orgSlug: string, holidayId: string): Promise
         action: AUDIT_ACTIONS.holidayDeleted,
         entity: "holiday",
         entityId: h.id,
-        before: { date: isoDay(h.date), name: h.name, locationId: h.locationId, isOptional: h.isOptional },
+        before: { date: isoDay(h.date), name: h.name, locationId: h.locationId },
       })
       return h
     })

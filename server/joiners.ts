@@ -3,16 +3,18 @@ import { hash } from "bcryptjs"
 import type { EmploymentType, Prisma, Role } from "@prisma/client"
 import type { Actor } from "@/lib/access"
 import { isoDay } from "@/lib/dates"
+import { groupBySection, REMOVED_SECTION } from "@/lib/form-templates"
 import { UserError } from "@/lib/employee-edit"
 import { newToken } from "@/lib/joiner-auth"
 import {
   ACCESS_MATRIX, actionAllowed, DOC_SLOTS, NEXT_ACTION, ONBOARDING_STAGES, progressOf, requiredSlots, ROLE_TO_ACCESS, STAGE, STEP_KEYS, stepComplete, validateAdd,
   type AddJoinerInput, type OnboardingStage,
 } from "@/lib/joiners"
-import { sendMail, esc, mailIsOn } from "@/lib/mail"
+import { sendMail, esc, mailIsOn, devLogOn } from "@/lib/mail"
 import { notifyUser } from "@/lib/notify"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getDisplay } from "@/lib/preferences"
+import { rolesOf, rolesSummary } from "@/lib/work-roles"
 
 /*
  * Pre-onboarding, HR side: the candidate pipeline, adding a candidate, sending the private link,
@@ -35,11 +37,15 @@ async function allowedTo(actor: Actor, action: string): Promise<boolean> {
   const overrides = (saved?.policy as Record<string, Record<string, boolean>> | undefined) ?? {}
   return actionAllowed(action, ROLE_TO_ACCESS[actor.role] ?? null, overrides)
 }
+/** Whether this person may add or remove fields on a candidate's form (the table's "Change form fields" row). */
+export const canChangeForm = (actor: Actor) => allowedTo(actor, "Change form fields, emails and roles")
 /** Enforce the Access & visibility table: the saved toggles decide what each HR role may do. */
 async function ensureCan(actor: Actor, action: string) {
   mustHr(actor)
   if (!(await allowedTo(actor, action))) throw new UserError("Your role is not allowed to do this")
 }
+/** Refused because of the Access & visibility table: the document route answers 403 for it, not 404. */
+export class NoAccess extends UserError {}
 /** The access-table action that gates seeing a document slot, or null when any reviewer may see it. */
 const docAction = (category: string): string | null =>
   category === "Last 3 payslips" ? "See previous payslips" : category === "ID documents" ? "See ID documents" : null
@@ -137,7 +143,7 @@ export type AddInput = AddJoinerInput & {
   serviceLine?: string | null; serviceRegion?: string | null; wfhCategory?: string | null; employeeType?: string | null
 }
 
-export async function addJoiner(actor: Actor, v: AddInput, sendLink: boolean): Promise<{ id: string }> {
+export async function addJoiner(actor: Actor, v: AddInput, sendLink: boolean): Promise<{ id: string; linkMessage: string | null }> {
   await ensureCan(actor, "Add a candidate")
   const checked = validateAdd(v)
   if ("problem" in checked) throw new UserError(checked.problem)
@@ -155,8 +161,35 @@ export async function addJoiner(actor: Actor, v: AddInput, sendLink: boolean): P
       stage: "INVITE_NOT_SENT", createdById: actor.userId,
     },
   })
-  if (sendLink) await issueLink(actor, joiner.id, false)
-  return { id: joiner.id }
+  // issueLink's message carries the link itself when email is off, so pass it back for HR to copy.
+  const linkMessage = sendLink ? await issueLink(actor, joiner.id, false) : null
+  return { id: joiner.id, linkMessage }
+}
+
+/** HR edits a candidate's identity and job details from the review page. Not allowed once converted. */
+export async function editJoiner(actor: Actor, id: string, v: AddInput & { officialEmail?: string | null }): Promise<{ id: string }> {
+  await ensureCan(actor, "Add a candidate")
+  const existing = await unscopedPrisma.joiner.findFirst({ where: { id, orgId: actor.orgId }, select: { id: true, stage: true } })
+  if (!existing) throw new UserError("This candidate was not found")
+  if (existing.stage === "CONVERTED") throw new UserError("This candidate is already an employee — edit the employee's profile instead")
+  const checked = validateAdd(v)
+  if ("problem" in checked) throw new UserError(checked.problem)
+  const manager = await unscopedPrisma.employee.findFirst({ where: { id: v.reportingManagerId ?? "", orgId: actor.orgId }, select: { firstName: true, lastName: true } })
+  if (!manager) throw new UserError("Choose the reporting manager from the list")
+
+  await unscopedPrisma.joiner.update({
+    where: { id },
+    data: {
+      firstName: v.firstName.trim(), lastName: v.lastName.trim(), personalEmail: v.personalEmail.trim().toLowerCase(),
+      mobile: v.mobile?.trim() || null, designation: v.designation?.trim() || null,
+      joiningDate: v.joiningDate ? new Date(v.joiningDate) : null, location: v.location?.trim() || null,
+      reportingManagerId: v.reportingManagerId, reportingManagerName: nameOf(manager),
+      level: v.level?.trim() || null, employeeType: v.employeeType?.trim() || null,
+      serviceLine: v.serviceLine?.trim() || null, serviceRegion: v.serviceRegion?.trim() || null, wfhCategory: v.wfhCategory?.trim() || null,
+      officialEmail: v.officialEmail?.trim().toLowerCase() || null,
+    },
+  })
+  return { id }
 }
 
 /* ---------------- The private link ---------------- */
@@ -184,7 +217,11 @@ export async function issueLink(actor: Actor, id: string, resend: boolean): Prom
 
 /** Sends the link email. Returns true only when it actually went out, so callers can tell HR otherwise. */
 async function emailLink(to: string, name: string, link: string): Promise<boolean> {
-  if (!mailIsOn()) return false
+  if (!mailIsOn()) {
+    // No mailer here: a developer who opted in (ONBOARDING_DEV_LOG=1) gets the link in the server console.
+    if (devLogOn()) console.log(`[onboarding] pre-onboarding link for ${name}: ${link}`)
+    return false
+  }
   try {
     await sendMail({
       to, subject: "Your Valenta pre-onboarding",
@@ -236,6 +273,39 @@ export async function reviewData(actor: Actor, id: string) {
   const sections = STEP_KEYS.filter((k) => k !== "review").map((k) => ({ key: k, done: stepComplete({ ...j, skills: j.skills }, k, c) }))
   const required = requiredSlots(j)
   const allVerified = required.every((d) => bySlot.get(d.slot)?.status === "VERIFIED")
+
+  // Extra fields HR added for this candidate, and the candidate's answers. Only the candidate's own form counts.
+  const tmpl = j.templateId
+    ? await unscopedPrisma.formTemplate.findFirst({ where: { id: j.templateId, orgId: actor.orgId, archived: false }, include: { fields: { where: { archived: false }, orderBy: { order: "asc" } } } })
+    : null
+  // Every answer, also those whose field was removed later: HR can still read them
+  const responses = await unscopedPrisma.joinerFieldResponse.findMany({ where: { joinerId: j.id, orgId: actor.orgId }, orderBy: { updatedAt: "asc" } })
+  const rByKey = new Map(responses.map((r) => [r.fieldKey, r]))
+  const live = new Set(tmpl?.fields.map((f) => f.key) ?? [])
+  const leftOver = responses.filter((r) => !live.has(r.fieldKey) && (r.value || r.fileUrl))
+  const customSections = tmpl ? groupBySection(tmpl.fields).map((sec) => ({
+    name: sec.name,
+    removed: false,
+    fields: sec.fields.map((f) => {
+      const r = rByKey.get(f.key)
+      return { key: f.key, label: f.label, type: f.type as string, options: f.options, value: f.type === "FILE" ? "" : (r?.value ?? ""), file: r?.fileUrl ? { name: r.value || "Uploaded file" } : null, removed: false }
+    }),
+  })) : []
+  if (leftOver.length) {
+    customSections.push({
+      name: REMOVED_SECTION,
+      removed: true,
+      fields: leftOver.map((r) => ({ key: r.fieldKey, label: r.label, type: r.type as string, options: [], value: r.fileUrl ? "" : (r.value ?? ""), file: r.fileUrl ? { name: r.value || "Uploaded file" } : null, removed: true })),
+    })
+  }
+  // HR admin / super admin can add a field for just this candidate (clone-on-edit), until they convert.
+  const canAddFields = j.stage !== "CONVERTED" && (await canChangeForm(actor))
+  const custom = {
+    sectionNames: customSections.filter((s) => !s.removed).map((s) => s.name),
+    canAddFields,
+    sections: customSections,
+  }
+
   return {
     id: j.id, name: nameOf(j), designation: j.designation, location: j.location, stage: j.stage as OnboardingStage,
     joining: j.joiningDate ? show.day(isoDay(j.joiningDate)) : "—", submitted: j.submittedAt ? show.on(j.submittedAt) : null,
@@ -244,8 +314,35 @@ export async function reviewData(actor: Actor, id: string) {
       manager: j.reportingManagerName, level: j.level, employeeType: j.employeeType, serviceLine: j.serviceLine, serviceRegion: j.serviceRegion,
       wfhCategory: j.wfhCategory, officialEmail: j.officialEmail,
     },
-    docs, sections, seesPayslips, canManage,
+    docs, sections, seesPayslips, canManage, custom,
+    // Everything the candidate typed into the fixed sections, read-only, so HR can see it all.
+    entered: {
+      about: {
+        dateOfBirth: j.dateOfBirth ? isoDay(j.dateOfBirth) : null, fatherName: j.fatherName, gender: j.gender, bloodGroup: j.bloodGroup,
+        maritalStatus: j.maritalStatus, weddingDate: j.weddingDate ? isoDay(j.weddingDate) : null, mobile: j.mobile,
+        emergencyName: j.emergencyName, emergencyNumber: j.emergencyNumber, aboutMe: j.aboutMe,
+      },
+      address: {
+        current: [j.curStreet, j.curArea, j.curCity, j.curState, j.curPin, j.curCountry].map((s) => s?.trim()).filter(Boolean).join(", "),
+        permSame: j.permSame,
+        permanent: [j.permStreet, j.permCity, j.permState, j.permPin, j.permCountry].map((s) => s?.trim()).filter(Boolean).join(", "),
+      },
+      passport: { number: j.passportNumber, expiry: j.passportExpiry ? isoDay(j.passportExpiry) : null },
+      skills: j.skills,
+      isFresher: j.isFresher,
+      education: j.education.map((e) => ({ school: e.school, degree: e.degree, field: e.field, completion: e.completion, interests: e.interests, notes: e.notes })),
+      experience: j.experience.map((e) => ({ company: e.company, jobTitle: e.jobTitle, current: e.current === "current", fromDate: e.fromDate, toDate: e.toDate, description: e.description, roles: rolesOf(e) })),
+      noDependents: j.noDependents,
+      dependents: j.dependents.map((d) => ({ name: d.name, relationship: d.relationship, dateOfBirth: d.dateOfBirth })),
+    },
     convertedEmployeeId: j.convertedEmployeeId,
+    // Raw values so HR can edit identity + job details from the review page.
+    edit: {
+      firstName: j.firstName, lastName: j.lastName, personalEmail: j.personalEmail, mobile: j.mobile ?? "",
+      designation: j.designation ?? "", joiningDate: j.joiningDate ? isoDay(j.joiningDate) : "", location: j.location ?? "",
+      reportingManagerId: j.reportingManagerId ?? "", level: j.level ?? "", employeeType: j.employeeType ?? "",
+      serviceLine: j.serviceLine ?? "", serviceRegion: j.serviceRegion ?? "", wfhCategory: j.wfhCategory ?? "", officialEmail: j.officialEmail ?? "",
+    },
     before: {
       submitted: !!j.submittedAt, jobComplete: !!(j.designation && j.joiningDate && j.reportingManagerId), allVerified,
     },
@@ -261,8 +358,28 @@ export async function docRef(actor: Actor, joinerId: string, slot: string): Prom
   if (!d) throw new UserError("Document not found")
   const meta = DOC_SLOTS.find((s) => s.slot === slot)
   const action = meta ? docAction(meta.category) : null
-  if (action && !(await allowedTo(actor, action))) throw new UserError("Your role is not allowed to open this document")
+  if (action && !(await allowedTo(actor, action))) throw new NoAccess("Your role is not allowed to open this document")
   return { fileUrl: d.fileUrl, contentType: d.contentType, name: d.name }
+}
+
+/**
+ * Files uploaded to extra fields can hold the same personal data as the built-in slots, so they follow the
+ * row of the access table chosen when the field was added. A file whose field can't be found (or an older
+ * field) gets the stricter "See previous payslips".
+ */
+async function fileAction(orgId: string, templateId: string | null, key: string) {
+  const f = templateId ? await unscopedPrisma.formField.findFirst({ where: { orgId, templateId, key }, select: { fileAccess: true } }) : null
+  return f?.fileAccess === "ID" ? "See ID documents" : "See previous payslips"
+}
+
+/** Opens a candidate's uploaded file for a template FILE field (custom section). */
+export async function responseFileRef(actor: Actor, joinerId: string, fieldKey: string): Promise<{ fileUrl: string; contentType: string | null; name: string }> {
+  mustHr(actor)
+  const r = await unscopedPrisma.joinerFieldResponse.findFirst({ where: { joinerId, orgId: actor.orgId, fieldKey, fileUrl: { not: null } } })
+  if (!r || !r.fileUrl) throw new UserError("File not found")
+  const j = await unscopedPrisma.joiner.findFirst({ where: { id: joinerId, orgId: actor.orgId }, select: { templateId: true } })
+  if (!(await allowedTo(actor, await fileAction(actor.orgId, j?.templateId ?? null, fieldKey)))) throw new NoAccess("Your role is not allowed to open this document")
+  return { fileUrl: r.fileUrl, contentType: r.contentType, name: r.value || "file" }
 }
 
 export async function decideDoc(actor: Actor, id: string, slot: string, decision: "verify" | "reject", note: string): Promise<string> {
@@ -344,6 +461,23 @@ const DOC_TYPE_MAP: Record<string, string> = {
 }
 
 const yearToDate = (s: string | null) => (s && /^\d{4}$/.test(s.trim()) ? new Date(`${s.trim()}-01-01`) : null)
+/**
+ * A candidate's entry as profile work experience: each role starting on the first day of its month and
+ * ending on the last, and the company's title and dates from them. An entry without roles keeps its one job.
+ */
+function profileRoles(e: Parameters<typeof rolesOf>[0]) {
+  const roles = rolesOf(e).map((r) => ({ ...r, fromDate: monthToDay(r.fromDate), toDate: monthToDay(r.toDate, true) }))
+  if (!roles.length) return { jobTitle: e.jobTitle, fromDate: monthToDate(e.fromDate), toDate: e.current === "current" ? null : monthToDate(e.toDate), description: e.description }
+  const s = rolesSummary(roles)
+  return { roles, jobTitle: s.jobTitle, fromDate: dayToDate(s.fromDate), toDate: dayToDate(s.toDate), description: null }
+}
+/** "2021-12" as "2021-12-01", or as "2021-12-31" for the end of a role. */
+function monthToDay(s: string | null, end = false): string | null {
+  const m = s && /^(\d{4})-(\d{2})$/.exec(s.trim())
+  if (!m) return null
+  const day = end ? new Date(Date.UTC(Number(m[1]), Number(m[2]), 0)).getUTCDate() : 1
+  return `${m[1]}-${m[2]}-${String(day).padStart(2, "0")}`
+}
 const monthToDate = (s: string | null) => (s && /^\d{4}-\d{2}$/.test(s.trim()) ? new Date(`${s.trim()}-01`) : null)
 const dayToDate = (s: string | null) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s.trim()) ? new Date(s.trim()) : null)
 function joinAddress(parts: (string | null)[]): string | null {
@@ -391,7 +525,7 @@ async function performConversion(j: JoinerToConvert, actingUserId: string, orgSl
     }
     const exp = j.experience.filter((e) => e.company?.trim())
     if (exp.length) {
-      await tx.employeeWorkExperience.createMany({ data: exp.map((e) => ({ orgId: j.orgId, employeeId: emp.id, companyName: e.company!.trim(), jobTitle: e.jobTitle, fromDate: monthToDate(e.fromDate), toDate: e.current === "current" ? null : monthToDate(e.toDate), description: e.description })) })
+      await tx.employeeWorkExperience.createMany({ data: exp.map((e) => ({ orgId: j.orgId, employeeId: emp.id, companyName: e.company!.trim(), ...profileRoles(e) })) })
     }
     const deps = j.dependents.filter((d) => d.name?.trim())
     if (deps.length) {
@@ -415,6 +549,8 @@ async function performConversion(j: JoinerToConvert, actingUserId: string, orgSl
       console.error("[joiners] welcome email failed", e)
     }
   }
+  // No mailer: a developer who opted in (ONBOARDING_DEV_LOG=1) gets the temporary password in the server console.
+  if (!mailed && devLogOn()) console.log(`[onboarding] temporary password for ${nameOf(j)}: ${tempPassword}`)
   if (j.reportingManagerId) {
     const mgr = await unscopedPrisma.employee.findFirst({ where: { id: j.reportingManagerId, orgId: j.orgId }, select: { userId: true } })
     if (mgr) await notifyUser({ orgId: j.orgId, userId: mgr.userId, title: "New joiner starting", body: `${nameOf(j)} joins as ${j.designation ?? "a new team member"}. Plan their first week.`, type: "onboarding", link: `/${orgSlug}/onboarding` }).catch(() => {})

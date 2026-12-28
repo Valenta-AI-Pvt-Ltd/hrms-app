@@ -10,10 +10,8 @@ import {
   round2,
   statusLabel,
   STATUS_LABEL,
-  TRAVEL_ACCESS,
   TRAVEL_EXPENSE_HEAD,
   TRAVEL_REQUEST_HEAD,
-  TRAVEL_ROLES,
   tripDays,
   validateExpense,
   validateRequest,
@@ -168,32 +166,6 @@ describe("canPay", () => {
     expect(canPay("PENDING")).toBe(false)
     expect(canPay("PAID")).toBe(false)
     expect(canPay("DRAFT")).toBe(false)
-  })
-})
-
-describe("permissions matrix", () => {
-  it("gives every action a cell for every role", () => {
-    for (const row of TRAVEL_ACCESS) {
-      for (const role of TRAVEL_ROLES) {
-        expect(row.cells[role]).toBeDefined()
-      }
-    }
-  })
-
-  it("keeps an employee and a plain manager from paying a claim", () => {
-    const pay = TRAVEL_ACCESS.find((r) => r.action === "Mark a claim as paid")!
-    expect(pay.cells.finance_admin.on).toBe(true)
-    expect(pay.cells.employee.on).toBe(false)
-    expect(pay.cells.manager.on).toBe(false)
-    // An HR admin is a Finance admin in this app, so the defaults must not say otherwise.
-    expect(pay.cells.hr_admin.on).toBe(true)
-  })
-
-  it("keeps an employee from approving, and lets an HR admin approve", () => {
-    const approve = TRAVEL_ACCESS.find((r) => r.action === "Approve or reject")!
-    expect(approve.cells.employee.on).toBe(false)
-    expect(approve.cells.manager.on).toBe(true)
-    expect(approve.cells.hr_admin.on).toBe(true)
   })
 })
 

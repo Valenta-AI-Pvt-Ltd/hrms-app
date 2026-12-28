@@ -30,6 +30,7 @@ import { createTicket } from "@/server/actions/helpdesk"
 import { cn } from "@/lib/utils"
 import { categoryOptions } from "@/lib/helpdesk-cases"
 import { catIcon } from "./cat-icons"
+import { RequiredMark } from "@/components/ui/required-mark"
 
 export type Ticket = {
   id: string
@@ -387,6 +388,7 @@ export function NewTicket({ orgSlug, onClose }: { orgSlug: string; onClose: () =
         </div>
 
         <div className="space-y-4 px-5 py-5 sm:px-6">
+          <p className="text-xs text-muted">Fields marked <span className="text-red-600">*</span> are required.</p>
           <fieldset>
             <legend className="text-xs font-medium text-muted">Category</legend>
             <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -411,11 +413,11 @@ export function NewTicket({ orgSlug, onClose }: { orgSlug: string; onClose: () =
             </div>
           </fieldset>
           <label className="block">
-            <span className="text-xs font-medium text-muted">Title <span className="text-red-500">*</span></span>
+            <span className="text-xs font-medium text-muted">Title<RequiredMark /></span>
             <input value={title} onChange={(e) => setTitle(e.target.value)} required minLength={3} maxLength={120} placeholder="For example: Laptop not charging" className={field} />
           </label>
           <label className="block">
-            <span className="text-xs font-medium text-muted">Describe the request <span className="text-red-500">*</span></span>
+            <span className="text-xs font-medium text-muted">Describe the request<RequiredMark /></span>
             <textarea value={description} onChange={(e) => setDescription(e.target.value)} required minLength={5} maxLength={2000} rows={5} placeholder="What happened, when, and anything that helps us sort it quickly" className={field} />
           </label>
           {message && <p role="alert" className="text-sm text-red-600">{message}</p>}

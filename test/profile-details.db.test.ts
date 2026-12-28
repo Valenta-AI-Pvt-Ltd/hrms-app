@@ -62,6 +62,7 @@ describe.skipIf(!enabled)("profile details", () => {
     await db!.auditLog.deleteMany({ where })
     await db!.employeeProfile.deleteMany({ where })
     await db!.employeeEducation.deleteMany({ where })
+    await db!.employeeWorkExperience.deleteMany({ where })
   })
   afterAll(async () => {
     const orgs = await db!.organization.findMany({ where: { slug: { startsWith: "vitest-details-", endsWith: String(stamp) } } })
@@ -108,6 +109,30 @@ describe.skipIf(!enabled)("profile details", () => {
     await edit([{ id: a.id, school: "A2" }], [b.id]) // C was added by somebody else after this form was opened
     expect((await rows()).map((r) => r.school)).toEqual(["A2", "C"])
     expect((await edit([{ id: b.id, school: "B2" }])).message).toMatch(/somebody removed/)
+  })
+
+  it("saves several roles at one company, with the company's title and dates from them", async () => {
+    const roles = JSON.stringify([
+      { jobTitle: "Manager", fromDate: "2022-01-01", toDate: "", description: "Leads a team of six" },
+      { jobTitle: "Developer", fromDate: "2020-01-01", toDate: "2021-12-31", description: "" },
+    ])
+    expect((await save("hr", "asha", { lists: { workExperience: { rows: [{ companyName: "Valenta", roles }], removed: [] } } })).ok).toBe(true)
+    const row = await db!.employeeWorkExperience.findFirstOrThrow({ where: { employeeId: people.asha.employeeId } })
+    expect((row.roles as { jobTitle: string }[]).map((r) => r.jobTitle)).toEqual(["Developer", "Manager"]) // career order
+    expect([row.jobTitle, row.fromDate, row.toDate]).toEqual(["Manager", new Date("2020-01-01"), null])
+
+    // Opening the form and saving it again without touching anything changes nothing
+    const { listRows } = await import("@/server/profile-details")
+    const asShown = await listRows(db!, people.hr.orgId, people.asha.employeeId, "workExperience")
+    await db!.auditLog.deleteMany({ where: { orgId: people.hr.orgId } })
+    await save("hr", "asha", { lists: { workExperience: { rows: asShown, removed: [] } } })
+    expect(await db!.auditLog.count({ where: { orgId: people.hr.orgId } })).toBe(0)
+
+    // A wrong role is refused with its place named, and nothing is saved
+    const bad = JSON.stringify([{ jobTitle: "Dev", fromDate: "2022-05-01", toDate: "2022-01-01" }])
+    const r = await save("hr", "asha", { lists: { workExperience: { rows: [{ id: row.id, companyName: "Valenta", roles: bad }], removed: [] } } })
+    expect(r.ok).toBe(false)
+    expect(r.message).toMatch(/row 1: Role 1/)
   })
 
   it("a problem in one part saves nothing at all", async () => {

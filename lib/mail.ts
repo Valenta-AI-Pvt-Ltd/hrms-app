@@ -22,6 +22,13 @@ const graph = () => {
 
 export const mailIsOn = () => !!graph() || !!process.env.MAIL_DIR
 
+/**
+ * Developer-only: print onboarding links, one-time codes and temporary passwords to the server console so
+ * the flow can be followed without email. Only when ONBOARDING_DEV_LOG=1 is set on purpose, the app is
+ * not a production build, and no mailer is set up (a mail outage never writes secrets to the logs).
+ */
+export const devLogOn = () => process.env.ONBOARDING_DEV_LOG === "1" && process.env.NODE_ENV !== "production" && !mailIsOn()
+
 let token: { value: string; until: number } | null = null
 
 async function graphToken(g: NonNullable<ReturnType<typeof graph>>): Promise<string> {
