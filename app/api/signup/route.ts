@@ -86,7 +86,8 @@ export async function POST(req: Request) {
               email,
               name,
               passwordHash,
-              role: "HR_ADMIN",
+              // The company creator: only a Super Admin can make another one, so the first comes from here
+              role: "SUPER_ADMIN",
               isActive: true,
             },
           })
