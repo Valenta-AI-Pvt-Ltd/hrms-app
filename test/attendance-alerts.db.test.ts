@@ -28,7 +28,7 @@ describe.skipIf(!enabled)("Attendance alerts to the reporting manager", () => {
   beforeAll(async () => {
     mailDir = await mkdtemp(path.join(tmpdir(), "hrms-mail-"))
     process.env.MAIL_DIR = mailDir
-    delete process.env.MS_GRAPH_TENANT_ID
+    delete process.env.SMTP_USER // save to the folder, never send real email
     org = await db.organization.create({ data: { name: "attendance-alerts", slug: `vitest-aa-${stamp}`, timezone: "Asia/Kolkata" } })
     const add = async (k: string, role: Role, manager?: string, usesAttendance = true) => {
       const u = await db.user.create({ data: { orgId: org.id, email: `${k}-aa-${stamp}@example.test`, name: k, role } })

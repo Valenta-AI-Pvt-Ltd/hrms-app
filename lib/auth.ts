@@ -4,7 +4,7 @@ import Credentials from "next-auth/providers/credentials"
 import { unscopedPrisma } from "@/lib/prisma"
 import { compare } from "bcryptjs"
 import type { Role } from "@prisma/client"
-import { isBlocked, recordFailure, clearFailures } from "@/lib/rate-limit"
+import { isBlocked, recordFailure, clearFailures, ipFrom } from "@/lib/rate-limit"
 
 const DUMMY_HASH = "$2a$12$CwTycUXWue0Thq9StjUM0uJ8.7n0m0c5Y2hQ6Fz3sQ7xK9w1bq5aS"
 
@@ -23,9 +23,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                   async authorize(credentials, request) {
         try {
           if (!credentials?.email || !credentials?.password || !credentials?.orgSlug) return null
-                    const xff = request?.headers?.get("x-forwarded-for")
-          const ip = xff ? xff.split(",").map((s) => s.trim()).filter(Boolean).pop() ?? "unknown" : "unknown"
-          const key = `login:${String(credentials.email).toLowerCase()}:${ip}`
+          const key = `login:${String(credentials.email).toLowerCase()}:${ipFrom(request.headers)}`
           if (isBlocked(key)) return null
 
           const org = await unscopedPrisma.organization.findUnique({
@@ -60,6 +58,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const id = (user?.id ?? token.id ?? token.sub) as string | undefined
       if (!id) return token
 
+      // From the row the password was checked against, so a reset at the same moment still ends this session
+      if (user) token.sessionVersion = (user as { sessionVersion?: number }).sessionVersion ?? 0
+
       const now = Date.now()
       const checkedAt = (token.checkedAt as number | undefined) ?? 0
       const stale = now - checkedAt > 5 * 60 * 1000
@@ -68,8 +69,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (user || stale) {
         const dbUser = await unscopedPrisma.user.findUnique({
           where: { id },
-          select: { id: true, role: true, isActive: true, orgId: true },
+          select: { id: true, role: true, isActive: true, orgId: true, sessionVersion: true },
         })
+        // The password was reset after this session signed in: the session is over
+        if (dbUser && dbUser.sessionVersion !== (token.sessionVersion ?? 0)) return null
         if (dbUser) {
           token.id = dbUser.id
           token.role = dbUser.role
@@ -88,6 +91,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         session.user.role = token.role as Role
         session.user.isActive = token.isActive as boolean
         session.user.orgId = token.orgId as string | null
+        session.user.sessionVersion = (token.sessionVersion as number | undefined) ?? 0
       }
       return session
     },
@@ -129,6 +133,7 @@ declare module "next-auth" {
       role: Role
       isActive: boolean
       orgId: string | null
+      sessionVersion?: number
     }
   }
 }
