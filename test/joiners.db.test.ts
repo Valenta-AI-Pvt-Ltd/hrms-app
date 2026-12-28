@@ -20,7 +20,7 @@ vi.mock("@/lib/access", () => {
   }
 })
 vi.mock("@/lib/rate-limit", () => ({ allowCall: () => true, clientIp: async () => "unknown" }))
-vi.mock("@/lib/mail", () => ({ mailIsOn: () => false, sendMail: async () => ({ ok: true }), esc: (s: string) => s }))
+vi.mock("@/lib/mail", () => ({ mailIsOn: () => false, devLogOn: () => false, sendMail: async () => ({ ok: true }), esc: (s: string) => s }))
 vi.mock("@/lib/preferences", () => ({ getDisplay: async () => ({ day: (d: unknown) => String(d), on: (d: unknown) => String(d) }) }))
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }))
 

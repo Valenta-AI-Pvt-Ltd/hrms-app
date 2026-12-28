@@ -10,7 +10,7 @@ import {
   ACCESS_MATRIX, actionAllowed, DOC_SLOTS, NEXT_ACTION, ONBOARDING_STAGES, progressOf, requiredSlots, ROLE_TO_ACCESS, STAGE, STEP_KEYS, stepComplete, validateAdd,
   type AddJoinerInput, type OnboardingStage,
 } from "@/lib/joiners"
-import { sendMail, esc, mailIsOn } from "@/lib/mail"
+import { sendMail, esc, mailIsOn, devLogOn } from "@/lib/mail"
 import { notifyUser } from "@/lib/notify"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getDisplay } from "@/lib/preferences"
@@ -217,7 +217,11 @@ export async function issueLink(actor: Actor, id: string, resend: boolean): Prom
 
 /** Sends the link email. Returns true only when it actually went out, so callers can tell HR otherwise. */
 async function emailLink(to: string, name: string, link: string): Promise<boolean> {
-  if (!mailIsOn()) return false
+  if (!mailIsOn()) {
+    // No mailer here: a developer who opted in (ONBOARDING_DEV_LOG=1) gets the link in the server console.
+    if (devLogOn()) console.log(`[onboarding] pre-onboarding link for ${name}: ${link}`)
+    return false
+  }
   try {
     await sendMail({
       to, subject: "Your Valenta pre-onboarding",
@@ -545,6 +549,8 @@ async function performConversion(j: JoinerToConvert, actingUserId: string, orgSl
       console.error("[joiners] welcome email failed", e)
     }
   }
+  // No mailer: a developer who opted in (ONBOARDING_DEV_LOG=1) gets the temporary password in the server console.
+  if (!mailed && devLogOn()) console.log(`[onboarding] temporary password for ${nameOf(j)}: ${tempPassword}`)
   if (j.reportingManagerId) {
     const mgr = await unscopedPrisma.employee.findFirst({ where: { id: j.reportingManagerId, orgId: j.orgId }, select: { userId: true } })
     if (mgr) await notifyUser({ orgId: j.orgId, userId: mgr.userId, title: "New joiner starting", body: `${nameOf(j)} joins as ${j.designation ?? "a new team member"}. Plan their first week.`, type: "onboarding", link: `/${orgSlug}/onboarding` }).catch(() => {})
