@@ -46,10 +46,9 @@ export function Pipeline({ orgSlug, rows, counts, managers }: { orgSlug: string;
 
   // Dev helper: the server puts the pre-onboarding link in the result message when email is off,
   // so log it to the browser console to make local testing easy.
-  const withLog = (label: string, p: Promise<{ ok: boolean; message?: string }>) => p.then((res) => { console.log(`[onboarding] ${label} →`, res.message); return res })
   const act = (r: Row) => {
-    if (r.next.action === "send_link") return run(() => withLog("send link", sendLinkAction(orgSlug, r.id)), () => router.refresh())
-    if (r.next.action === "resend_link") return run(() => withLog("resend link", resendLinkAction(orgSlug, r.id)), () => router.refresh())
+    if (r.next.action === "send_link") return run(() => sendLinkAction(orgSlug, r.id), () => router.refresh())
+    if (r.next.action === "resend_link") return run(() => resendLinkAction(orgSlug, r.id), () => router.refresh())
     if (r.next.action === "remind") return run(() => remindAction(orgSlug, r.id), () => router.refresh())
     router.push(`/${orgSlug}/onboarding/${r.id}`) // review / convert / view profile
   }

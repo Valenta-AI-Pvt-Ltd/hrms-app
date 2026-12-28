@@ -5,7 +5,7 @@ import { audit, AUDIT_ACTIONS } from "@/lib/audit"
 import { isoDay } from "@/lib/dates"
 import { contentTypeOf, WRONG_FILE } from "@/lib/document-types"
 import { UserError } from "@/lib/employee-edit"
-import { saveFile } from "@/lib/storage"
+import { removeFile, saveFile } from "@/lib/storage"
 import { everyoneUnder } from "@/lib/it-assets"
 import { notifyEmployee, notifyHr } from "@/lib/notify"
 import { getDisplay } from "@/lib/preferences"
@@ -393,18 +393,22 @@ export async function saveTravelExpense(actor: Actor, v: SaveExpenseInput, id?: 
 
 const MAX_RECEIPTS = 20
 
-/** Load an expense and check the actor may attach to it: in their edit scope, and still a draft or pending. */
+/**
+ * Load an expense and check the actor may change its receipts: in their edit scope, and still a draft.
+ * Once a claim is sent its receipts are what the approver decides on, so nobody can change them.
+ * (The form saves a draft, uploads the receipts, then sends it.)
+ */
 async function expenseForReceipt(actor: Actor, expenseId: string) {
   const may = await editable(actor)
   const e = await unscopedPrisma.travelExpense.findFirst({ where: { id: expenseId, orgId: actor.orgId }, select: { id: true, employeeId: true, status: true, createdById: true } })
   if (!e || !mayEdit(may, e.employeeId)) throw new UserError("This travel expense was not found. Reload the page.")
   const status = e.status as TravelStatus
-  if (status !== "DRAFT" && status !== "PENDING") throw new UserError("Receipts can be added only while the claim is a draft or waiting for approval.")
+  if (status !== "DRAFT") throw new UserError("Receipts can be changed only while the claim is a draft. Once it is sent, they stay as they were sent.")
   if (status === "DRAFT" && e.createdById !== actor.userId && !may.all) throw new UserError("This draft belongs to someone else.")
   return e
 }
 
-/** Attach one receipt (image or PDF) to a draft or pending expense. */
+/** Attach one receipt (image or PDF) to a draft expense. */
 export async function addTravelReceipt(actor: Actor, expenseId: string, file: { name: string; data: Uint8Array; contentType: string }): Promise<string> {
   const e = await expenseForReceipt(actor, expenseId)
   if (!file.data.length) throw new UserError("Choose a file")
@@ -418,13 +422,19 @@ export async function addTravelReceipt(actor: Actor, expenseId: string, file: { 
   return "Receipt added"
 }
 
-/** Remove one receipt from a draft or pending expense. */
+/** Remove one receipt from a draft expense, and its file from storage. */
 export async function removeTravelReceipt(actor: Actor, receiptId: string): Promise<string> {
-  const r = await unscopedPrisma.travelReceipt.findFirst({ where: { id: receiptId, orgId: actor.orgId }, select: { id: true, expenseId: true } })
+  const r = await unscopedPrisma.travelReceipt.findFirst({ where: { id: receiptId, orgId: actor.orgId }, select: { id: true, expenseId: true, fileUrl: true } })
   if (!r) throw new UserError("This receipt was already removed.")
   await expenseForReceipt(actor, r.expenseId)
   await unscopedPrisma.travelReceipt.delete({ where: { id: r.id } })
+  await dropFiles([r.fileUrl])
   return "Receipt removed"
+}
+
+// Files are removed after the rows, so a failure here only leaves an orphan file, never a broken receipt
+async function dropFiles(refs: string[]) {
+  for (const ref of refs) await removeFile(ref).catch((e) => console.error("[travel receipt] file not removed", e))
 }
 
 /** Open one receipt for anyone who can see the expense (the owner, their chain, HR/Finance). */
@@ -433,7 +443,8 @@ export async function travelReceiptRef(actor: Actor, receiptId: string): Promise
   const r = await unscopedPrisma.travelReceipt.findFirst({ where: { id: receiptId, orgId: actor.orgId }, include: { expense: { select: { employeeId: true, status: true, createdById: true } } } })
   if (!r) throw new UserError("Receipt not found")
   const e = r.expense
-  const seen = (can.all || can.ids.has(e.employeeId)) && (e.status !== "DRAFT" || e.createdById === actor.userId)
+  // A draft is seen by whoever may edit it: its creator, and HR (who can add receipts to it)
+  const seen = (can.all || can.ids.has(e.employeeId)) && (e.status !== "DRAFT" || e.createdById === actor.userId || can.all)
   if (!seen) throw new UserError("You cannot open this receipt")
   return { fileUrl: r.fileUrl, contentType: r.contentType, name: r.name }
 }
@@ -526,6 +537,7 @@ export async function getTravelAccess(actor: Actor): Promise<TravelAccessRow[]> 
 /** Hard-removes a draft only; sent records are cancelled, never deleted, so the trail stays. */
 async function remove(actor: Actor, tab: TravelTab, id: string): Promise<string> {
   const may = await editable(actor)
+  const gone: string[] = [] // receipt files of a removed draft
   await unscopedPrisma.$transaction(async (tx) => {
     const row = tab === "requests"
       ? await tx.travelRequest.findFirst({ where: { id, orgId: actor.orgId }, select: { employeeId: true, status: true, createdById: true } })
@@ -534,9 +546,14 @@ async function remove(actor: Actor, tab: TravelTab, id: string): Promise<string>
     if (row.status !== "DRAFT") throw new UserError("Only a draft can be removed. Cancel a sent request instead.")
     if (row.createdById !== actor.userId && !may.all) throw new UserError("This draft belongs to someone else.")
     if (tab === "requests") await tx.travelRequest.delete({ where: { id } })
-    else await tx.travelExpense.delete({ where: { id } })
+    else {
+      const files = await tx.travelReceipt.findMany({ where: { expenseId: id }, select: { fileUrl: true } })
+      await tx.travelExpense.delete({ where: { id } })
+      gone.push(...files.map((f) => f.fileUrl))
+    }
     await audit(tx, actor, { action: AUDIT_ACTIONS.travelRemoved, entity: tab === "requests" ? "travel_request" : "travel_expense", entityId: id, before: { employee: row.employeeId } })
   })
+  await dropFiles(gone)
   return "Draft removed"
 }
 

@@ -37,22 +37,35 @@ export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, currency, e
   const camRef = useRef<HTMLInputElement>(null)
   const addFiles = (list: FileList | null) => { if (list) setQueue((p) => [...p, ...Array.from(list)].slice(0, 20)) }
 
+  // Receipts can change only on a draft. So a claim with new receipts is saved as a draft first, the receipts
+  // upload, and only then is it sent. The saved id is kept, so trying again updates the same claim.
+  const [savedId, setSavedId] = useState<string | undefined>(editing?.id)
+  const receiptsOpen = !editing || editing.draft
   const send = (draft: boolean) =>
     run(async () => {
-      const res = await saveTravelExpenseAction(orgSlug, { ...f, requestId: f.requestId || null, totalAmount: total, draft }, editing?.id)
-      if (res.ok && res.id && queue.length) {
+      const claim = { ...f, requestId: f.requestId || null, totalAmount: total }
+      let id = savedId
+      if (queue.length) {
+        const first = await saveTravelExpenseAction(orgSlug, { ...claim, draft: true }, id)
+        if (!first.ok || !first.id) return first
+        id = first.id
+        setSavedId(id)
         for (const file of queue) {
           const body = new FormData()
           body.append("file", file)
-          body.append("expenseId", res.id)
+          body.append("expenseId", id)
           const up = await fetch("/api/travel/receipt", { method: "POST", body }).catch(() => null)
           if (!up || !up.ok) {
             const j = up ? await up.json().catch(() => null) : null
-            return { ok: false, message: j?.message ?? "The claim was saved, but a receipt could not be uploaded. Open the claim to add it again." }
+            return { ok: false, message: `Saved as a draft, not sent. "${file.name}" could not be uploaded: ${j?.message ?? "check your connection"}. Remove or replace it, then save again.` }
           }
+          // Uploaded: it moves from the queue to the saved list, so a retry does not upload it twice
+          setQueue((q) => q.filter((x) => x !== file))
+          setExisting((x) => [...x, { id: `new-${x.length}`, name: file.name, contentType: file.type || null, size: file.size }])
         }
+        if (draft) return first
       }
-      return res
+      return saveTravelExpenseAction(orgSlug, { ...claim, draft }, id)
     }, onClose)
 
   const dropExisting = (id: string) => run(() => removeTravelReceiptAction(orgSlug, id), () => setExisting((x) => x.filter((r) => r.id !== id)))
@@ -133,8 +146,8 @@ export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, currency, e
                 <li key={r.id} className="flex items-center justify-between gap-2 rounded-xl border border-line px-3 py-2 text-sm">
                   <span className="flex min-w-0 items-center gap-2"><Paperclip className="h-3.5 w-3.5 flex-shrink-0 text-muted" aria-hidden /><span className="truncate text-ink">{r.name}</span></span>
                   <span className="flex flex-shrink-0 items-center gap-1.5">
-                    <a href={`/api/travel/receipt?id=${r.id}`} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1 rounded-full border border-gray-300 px-3 text-xs font-semibold text-ink hover:bg-page"><Eye className="h-3.5 w-3.5" aria-hidden /> View</a>
-                    <button type="button" disabled={pending} onClick={() => dropExisting(r.id)} aria-label={`Remove ${r.name}`} className="text-gray-300 hover:text-red-600 disabled:opacity-50"><X className="h-4 w-4" aria-hidden /></button>
+                    {!r.id.startsWith("new-") && <a href={`/api/travel/receipt?id=${r.id}`} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1 rounded-full border border-gray-300 px-3 text-xs font-semibold text-ink hover:bg-page"><Eye className="h-3.5 w-3.5" aria-hidden /> View</a>}
+                    {receiptsOpen && !r.id.startsWith("new-") && <button type="button" disabled={pending} onClick={() => dropExisting(r.id)} aria-label={`Remove ${r.name}`} className="text-gray-300 hover:text-red-600 disabled:opacity-50"><X className="h-4 w-4" aria-hidden /></button>}
                   </span>
                 </li>
               ))}
@@ -147,13 +160,16 @@ export function ExpenseForm({ orgSlug, choices, isHr, selfId, links, currency, e
             </ul>
           )}
 
-          <div className="flex flex-wrap gap-2">
+          {receiptsOpen ? (<><div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex h-10 items-center gap-1.5 rounded-full border border-gray-300 px-4 text-sm font-semibold text-ink hover:bg-page"><Upload className="h-4 w-4" aria-hidden /> Upload file</button>
             <button type="button" onClick={() => camRef.current?.click()} className="inline-flex h-10 items-center gap-1.5 rounded-full border border-gray-300 px-4 text-sm font-semibold text-ink hover:bg-page"><Camera className="h-4 w-4" aria-hidden /> Take photo</button>
             <input ref={fileRef} type="file" accept="image/*,application/pdf" multiple className="sr-only" onChange={(e) => { addFiles(e.target.files); e.target.value = "" }} />
             <input ref={camRef} type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { addFiles(e.target.files); e.target.value = "" }} />
           </div>
-          <p className="text-xs text-muted">Receipts upload when you save. PDF, JPG or PNG, up to 10 MB each.</p>
+          <p className="text-xs text-muted">Receipts upload when you save. PDF, JPG or PNG, up to 10 MB each.</p></>
+          ) : (
+            <p className="text-xs text-muted">This claim was sent, so its receipts stay as they were sent.</p>
+          )}
         </section>
 
         <RunMessage message={message} />

@@ -6,7 +6,7 @@ import { fieldCls, mainBtn, plainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { STEPS, stepComplete, type StepKey } from "@/lib/joiners"
-import { SectionFields, sectionComplete } from "@/components/onboarding/custom-sections"
+import { answersOf, SectionFields, sectionComplete, type Answers } from "@/components/onboarding/custom-sections"
 import { AddressPlaceFields } from "@/components/address-place-fields"
 import { RequiredMark } from "@/components/ui/required-mark"
 import { blankRole, fromDrafts, toDrafts, WorkRolesInput, type RoleDraft } from "@/components/work-roles-input"
@@ -63,6 +63,8 @@ export function Wizard({ data }: { data: FormView }) {
   const [noDependents, setNoDep] = useState(data.noDependents)
   const [permSame, setPermSame] = useState(data.permSame)
   const [docs, setDocs] = useState<Record<string, Doc>>(() => Object.fromEntries(data.docs.map((d) => [d.slot, d])))
+  const [answers, setAnswers] = useState<Answers>(() => answersOf(data.custom.sections))
+  const onAnswer = (key: string, a: Partial<Answers[string]>) => setAnswers((p) => ({ ...p, [key]: { ...(p[key] ?? { value: "", fileName: null }), ...a } }))
   const [saved, setSaved] = useState(false)
   const [done, setDone] = useState(!!data.submittedAt && data.stage !== "CHANGES_REQUESTED")
 
@@ -76,9 +78,9 @@ export function Wizard({ data }: { data: FormView }) {
   )
   const completed = useMemo(() => {
     const s = new Set(completedFixed)
-    customSecs.forEach((sec, i) => { if (sectionComplete(sec)) s.add(`custom-${i}`) })
+    customSecs.forEach((sec, i) => { if (sectionComplete(sec, answers)) s.add(`custom-${i}`) })
     return s
-  }, [completedFixed, customSecs])
+  }, [completedFixed, customSecs, answers])
 
   async function persist(k: StepKey): Promise<{ ok: boolean; message?: string }> {
     setSaved(false)
@@ -139,7 +141,7 @@ export function Wizard({ data }: { data: FormView }) {
         {cur.kind === "custom" && (
           <div>
             <p className="mb-4 text-sm text-muted">Your employer asked for these. Answers save as you go.</p>
-            <SectionFields sec={cur.section} />
+            <SectionFields key={cur.key} sec={cur.section} answers={answers} onAnswer={onAnswer} />
           </div>
         )}
         {cur.kind === "fixed" && cur.fixedKey === "review" && (

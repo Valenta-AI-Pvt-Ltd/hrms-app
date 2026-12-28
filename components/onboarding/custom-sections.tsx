@@ -12,36 +12,32 @@ type Custom = FormView["custom"]
 type Section = Custom["sections"][number]
 type Field = Section["fields"][number]
 
-/**
- * The candidate's view of the extra sections HR added for them. Text/choice answers autosave on blur;
- * files upload immediately. Required fields are enforced by the server at submit.
- */
-export function CustomSections({ data }: { data: Custom }) {
-  if (!data.sections.length) return null
-  return (
-    <div className="space-y-6">
-      {data.sections.map((sec) => (
-        <fieldset key={sec.name} className="space-y-4">
-          <legend className="text-sm font-semibold text-ink">{sec.name}</legend>
-          <SectionFields sec={sec} />
-        </fieldset>
-      ))}
-    </div>
-  )
-}
+/** What the candidate has saved for each field, kept by the wizard so it survives moving between steps. */
+export type Answers = Record<string, { value: string; fileName: string | null }>
+type OnAnswer = (key: string, a: Partial<Answers[string]>) => void
+
+/** The answers as the page loaded them. */
+export const answersOf = (sections: Section[]): Answers =>
+  Object.fromEntries(sections.flatMap((s) => s.fields.map((f) => [f.key, { value: f.value, fileName: f.fileName }])))
 
 /** The fields of one extra section, laid out in a two-column grid. Each field autosaves on its own. */
-export function SectionFields({ sec }: { sec: Section }) {
+export function SectionFields({ sec, answers, onAnswer }: { sec: Section; answers: Answers; onAnswer: OnAnswer }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      {sec.fields.map((f) => <FieldInput key={f.key} field={f} />)}
+      {sec.fields.map((f) => <FieldInput key={f.key} field={f} answer={answers[f.key]} onAnswer={onAnswer} />)}
     </div>
   )
 }
 
-/** Whether every required field in a section already has an answer (from the data as loaded). */
-export function sectionComplete(sec: Section): boolean {
-  return sec.fields.every((f) => !f.required || (f.type === "FILE" ? !!f.fileName : !!(f.value && f.value.trim())))
+/** Whether every required field in a section has a saved answer. A checkbox needs at least one ticked. */
+export function sectionComplete(sec: Section, answers: Answers): boolean {
+  return sec.fields.every((f) => {
+    if (!f.required) return true
+    const a = answers[f.key]
+    if (f.type === "FILE") return !!a?.fileName
+    if (f.type === "CHECKBOX") return safeArray(a?.value ?? "").length > 0
+    return !!a?.value?.trim()
+  })
 }
 
 function Label({ field, children, wide }: { field: Field; children: React.ReactNode; wide?: boolean }) {
@@ -54,23 +50,29 @@ function Label({ field, children, wide }: { field: Field; children: React.ReactN
   )
 }
 
-function FieldInput({ field }: { field: Field }) {
-  const [value, setValue] = useState<string>(field.type === "CHECKBOX" ? field.value || "[]" : field.value)
+function FieldInput({ field, answer, onAnswer }: { field: Field; answer: Answers[string] | undefined; onAnswer: OnAnswer }) {
+  // Start from the last saved answer, not the page-load value, so going back never shows an empty field
+  const stored = answer?.value ?? field.value
+  const [value, setValue] = useState<string>(field.type === "CHECKBOX" ? stored || "[]" : stored)
   const [saved, setSaved] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const save = async (v: string) => {
+    if (v === stored) return // nothing changed: never write over the saved answer
     setSaved(false)
-    const res = await saveResponsesAction([{ key: field.key, value: v }]).catch(() => ({ ok: false }))
-    if (res.ok) setSaved(true)
+    setError(null)
+    const res: { ok: boolean; message?: string } = await saveResponsesAction([{ key: field.key, value: v }]).catch(() => ({ ok: false, message: "Could not save. Check your connection." }))
+    if (res.ok) { setSaved(true); onAnswer(field.key, { value: v }) }
+    else setError(res.message ?? "Could not save")
   }
 
-  if (field.type === "FILE") return <FileField field={field} />
+  if (field.type === "FILE") return <FileField field={field} fileName={answer?.fileName ?? field.fileName} onAnswer={onAnswer} />
 
   if (field.type === "TEXTAREA") {
     return (
       <Label field={field} wide>
         <textarea value={value} onChange={(e) => setValue(e.target.value)} onBlur={() => save(value)} rows={3} className={cn(fieldCls, "h-auto py-2")} />
-        <Saved on={saved} />
+        <Saved on={saved} error={error} />
       </Label>
     )
   }
@@ -82,7 +84,7 @@ function FieldInput({ field }: { field: Field }) {
           <option value="">Choose…</option>
           {field.options.map((o) => <option key={o} value={o}>{o}</option>)}
         </select>
-        <Saved on={saved} />
+        <Saved on={saved} error={error} />
       </Label>
     )
   }
@@ -97,7 +99,7 @@ function FieldInput({ field }: { field: Field }) {
             </label>
           ))}
         </div>
-        <Saved on={saved} />
+        <Saved on={saved} error={error} />
       </Label>
     )
   }
@@ -118,7 +120,7 @@ function FieldInput({ field }: { field: Field }) {
             </label>
           ))}
         </div>
-        <Saved on={saved} />
+        <Saved on={saved} error={error} />
       </Label>
     )
   }
@@ -127,13 +129,13 @@ function FieldInput({ field }: { field: Field }) {
   return (
     <Label field={field}>
       <input type={inputType} value={value} onChange={(e) => setValue(e.target.value)} onBlur={() => save(value)} className={fieldCls} />
-      <Saved on={saved} />
+      <Saved on={saved} error={error} />
     </Label>
   )
 }
 
-function FileField({ field }: { field: Field }) {
-  const [name, setName] = useState<string | null>(field.fileName)
+function FileField({ field, fileName, onAnswer }: { field: Field; fileName: string | null; onAnswer: OnAnswer }) {
+  const [name, setName] = useState<string | null>(fileName)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -145,7 +147,7 @@ function FileField({ field }: { field: Field }) {
       const res = await fetch("/api/onboard/upload", { method: "POST", body })
       const json = await res.json().catch(() => ({ ok: false }))
       if (!res.ok || !json.ok) setErr(json.message ?? "Upload failed")
-      else setName(file.name)
+      else { setName(file.name); onAnswer(field.key, { fileName: file.name }) }
     } catch {
       setErr("Upload failed")
     } finally {
@@ -171,7 +173,8 @@ function FileField({ field }: { field: Field }) {
   )
 }
 
-function Saved({ on }: { on: boolean }) {
+function Saved({ on, error }: { on: boolean; error?: string | null }) {
+  if (error) return <span role="alert" className="mt-1 block text-xs font-normal text-red-600">{error}</span>
   if (!on) return null
   return <span className="mt-1 inline-flex items-center gap-1 text-xs font-normal text-emerald-700"><Check className="h-3 w-3" aria-hidden /> Saved</span>
 }

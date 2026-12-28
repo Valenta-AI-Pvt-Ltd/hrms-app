@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  checkAnswer,
   normalizeField,
   slugify,
   validateField,
@@ -46,5 +47,37 @@ describe("normalizeField", () => {
     const n = normalizeField(field({ key: "shift", label: "Shift", type: "DROPDOWN", options: [" Day ", "", "Night"] }), 0)
     expect(n.key).toBe("shift")
     expect(n.options).toEqual(["Day", "Night"])
+  })
+})
+
+describe("checkAnswer", () => {
+  const f = (type: string, options: string[] = []) => ({ label: "Q", type, options })
+
+  it("lets an empty answer through", () => {
+    expect(checkAnswer(f("NUMBER"), "  ")).toEqual({ ok: true, value: "" })
+    expect(checkAnswer(f("CHECKBOX", ["A"]), "")).toEqual({ ok: true, value: "" })
+  })
+
+  it("checks numbers, emails and dates", () => {
+    expect(checkAnswer(f("NUMBER"), "12.5")).toEqual({ ok: true, value: "12.5" })
+    expect(checkAnswer(f("NUMBER"), "abc").ok).toBe(false)
+    expect(checkAnswer(f("EMAIL"), "A@B.co")).toEqual({ ok: true, value: "a@b.co" })
+    expect(checkAnswer(f("EMAIL"), "not-mail").ok).toBe(false)
+    expect(checkAnswer(f("DATE"), "2026-02-28")).toEqual({ ok: true, value: "2026-02-28" })
+    expect(checkAnswer(f("DATE"), "2026-02-30").ok).toBe(false)
+  })
+
+  it("only takes listed choices", () => {
+    expect(checkAnswer(f("DROPDOWN", ["Yes", "No"]), "No")).toEqual({ ok: true, value: "No" })
+    expect(checkAnswer(f("RADIO", ["Yes", "No"]), "Maybe").ok).toBe(false)
+    expect(checkAnswer(f("CHECKBOX", ["A", "B", "C"]), '["C","A","A"]')).toEqual({ ok: true, value: '["A","C"]' })
+    expect(checkAnswer(f("CHECKBOX", ["A"]), '["Z"]').ok).toBe(false)
+    expect(checkAnswer(f("CHECKBOX", ["A"]), "not json").ok).toBe(false)
+  })
+
+  it("limits text length", () => {
+    expect(checkAnswer(f("TEXT"), "x".repeat(500)).ok).toBe(true)
+    expect(checkAnswer(f("TEXT"), "x".repeat(501))).toEqual({ ok: false, error: "Q: keep it under 500 characters" })
+    expect(checkAnswer(f("TEXTAREA"), "x".repeat(5000)).ok).toBe(true)
   })
 })

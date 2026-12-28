@@ -23,7 +23,7 @@ export function AddDrawer({ orgSlug, managers, onClose, onSaved }: { orgSlug: st
   const set = (k: keyof typeof empty) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((p) => ({ ...p, [k]: e.target.value }))
 
   // Dev helper: the result message carries the pre-onboarding link when email is off, so log it.
-  const submit = (sendLink: boolean) => run(() => addJoinerAction(orgSlug, f, sendLink).then((res) => { if (sendLink) console.log("[onboarding] send link →", res.message); return res }), onSaved)
+  const submit = (sendLink: boolean) => run(() => addJoinerAction(orgSlug, f, sendLink), onSaved)
 
   return (
     <Panel title="Add candidate" side wide busy={pending} onClose={onClose}>

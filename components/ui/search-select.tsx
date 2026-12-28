@@ -26,6 +26,8 @@ export function SearchSelect({ label, placeholder, value, options, onChange, loa
   const [open, setOpen] = useState(false)
   const [text, setText] = useState("")
   const [active, setActive] = useState(0)
+  // Enter picks only after the person typed or moved with the arrows, so it never replaces the value by itself
+  const [chose, setChose] = useState(false)
   const off = disabled || loading
   const { shown, more } = filterPlaces(options, text)
   const listOpen = open && !off
@@ -47,9 +49,11 @@ export function SearchSelect({ label, placeholder, value, options, onChange, loa
       e.preventDefault()
       if (!listOpen) { setOpen(true); return }
       if (shown.length) setActive((a) => (a + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length)
+      setChose(true)
     } else if (e.key === "Enter" && listOpen) {
       e.preventDefault() // never submits the form around it
-      if (shown[active]) pick(shown[active])
+      if (chose && shown[active]) pick(shown[active])
+      else { setOpen(false); setText("") } // nothing chosen yet: keep the value
     }
   }
 
@@ -69,8 +73,8 @@ export function SearchSelect({ label, placeholder, value, options, onChange, loa
           // While searching, the box holds what is typed; the chosen name moves to the placeholder.
           value={listOpen ? text : value}
           placeholder={loading ? "Loading…" : listOpen && value ? value : placeholder}
-          onChange={(e) => { setText(e.target.value); setActive(0); setOpen(true) }}
-          onFocus={() => { setText(""); setActive(0); setOpen(true) }}
+          onChange={(e) => { setText(e.target.value); setActive(0); setOpen(true); setChose(true) }}
+          onFocus={() => { setText(""); setActive(0); setOpen(true); setChose(false) }}
           onClick={() => setOpen(true)}
           onBlur={() => { setOpen(false); setText("") }}
           onKeyDown={onKeyDown}

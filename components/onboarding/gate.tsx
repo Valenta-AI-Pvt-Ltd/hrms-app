@@ -15,7 +15,7 @@ export function Gate({ token, name, email }: { token: string; name: string; emai
   const [code, setCode] = useState("")
 
   // Dev helper: with no mailer the server returns the code in the message, so log it to the console.
-  const askCode = () => startOtpAction(token).then((res) => { console.log("[onboarding] OTP →", res.message); return res })
+  const askCode = () => startOtpAction(token)
 
   return (
     <div className="mx-auto max-w-md rounded-2xl border border-line bg-white p-8">

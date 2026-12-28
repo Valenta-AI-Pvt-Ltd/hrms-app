@@ -28,7 +28,8 @@ export async function POST(req: NextRequest) {
     return reply(200)
   } catch (e) {
     if (e instanceof UserError) return reply(400, e.message)
-    if (isAuthError(e)) return reply(403, "You do not have permission to do this")
+    // Signed out: 401, the same as opening a receipt. Signed in but not allowed: 403.
+    if (isAuthError(e)) return e instanceof Error && e.message === "Not signed in" ? reply(401, "Sign in again") : reply(403, "You do not have permission to do this")
     console.error("[travel receipt upload]", e)
     return reply(500, "The receipt could not be saved. Please try again.")
   }

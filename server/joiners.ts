@@ -37,11 +37,17 @@ async function allowedTo(actor: Actor, action: string): Promise<boolean> {
   const overrides = (saved?.policy as Record<string, Record<string, boolean>> | undefined) ?? {}
   return actionAllowed(action, ROLE_TO_ACCESS[actor.role] ?? null, overrides)
 }
+/** Whether this person may add or remove fields on a candidate's form (the table's "Change form fields" row). */
+export const canChangeForm = (actor: Actor) => allowedTo(actor, "Change form fields, emails and roles")
 /** Enforce the Access & visibility table: the saved toggles decide what each HR role may do. */
 async function ensureCan(actor: Actor, action: string) {
   mustHr(actor)
   if (!(await allowedTo(actor, action))) throw new UserError("Your role is not allowed to do this")
 }
+/** Where HR sees answers to fields that were removed from the candidate's form. */
+export const REMOVED_SECTION = "Answers to removed fields"
+/** Refused because of the Access & visibility table: the document route answers 403 for it, not 404. */
+export class NoAccess extends UserError {}
 /** The access-table action that gates seeing a document slot, or null when any reviewer may see it. */
 const docAction = (category: string): string | null =>
   category === "Last 3 payslips" ? "See previous payslips" : category === "ID documents" ? "See ID documents" : null
@@ -270,19 +276,28 @@ export async function reviewData(actor: Actor, id: string) {
   const tmpl = j.templateId
     ? await unscopedPrisma.formTemplate.findFirst({ where: { id: j.templateId, orgId: actor.orgId, archived: false }, include: { fields: { where: { archived: false }, orderBy: { order: "asc" } } } })
     : null
-  const responses = tmpl ? await unscopedPrisma.joinerFieldResponse.findMany({ where: { joinerId: j.id } }) : []
+  // Every answer, also those whose field was removed later: HR can still read them
+  const responses = await unscopedPrisma.joinerFieldResponse.findMany({ where: { joinerId: j.id, orgId: actor.orgId }, orderBy: { updatedAt: "asc" } })
   const rByKey = new Map(responses.map((r) => [r.fieldKey, r]))
+  const live = new Set(tmpl?.fields.map((f) => f.key) ?? [])
+  const leftOver = responses.filter((r) => !live.has(r.fieldKey) && (r.value || r.fileUrl))
   const customSections = tmpl ? groupBySection(tmpl.fields).map((sec) => ({
     name: sec.name,
     fields: sec.fields.map((f) => {
       const r = rByKey.get(f.key)
-      return { key: f.key, label: f.label, type: f.type as string, options: f.options, value: f.type === "FILE" ? "" : (r?.value ?? ""), file: r?.fileUrl ? { name: r.value || "Uploaded file" } : null }
+      return { key: f.key, label: f.label, type: f.type as string, options: f.options, value: f.type === "FILE" ? "" : (r?.value ?? ""), file: r?.fileUrl ? { name: r.value || "Uploaded file" } : null, removed: false }
     }),
   })) : []
+  if (leftOver.length) {
+    customSections.push({
+      name: REMOVED_SECTION,
+      fields: leftOver.map((r) => ({ key: r.fieldKey, label: r.label, type: r.type as string, options: [], value: r.fileUrl ? "" : (r.value ?? ""), file: r.fileUrl ? { name: r.value || "Uploaded file" } : null, removed: true })),
+    })
+  }
   // HR admin / super admin can add a field for just this candidate (clone-on-edit), until they convert.
-  const canAddFields = (actor.role === "SUPER_ADMIN" || actor.role === "HR_ADMIN") && j.stage !== "CONVERTED"
+  const canAddFields = j.stage !== "CONVERTED" && (await canChangeForm(actor))
   const custom = {
-    sectionNames: customSections.map((s) => s.name),
+    sectionNames: customSections.map((s) => s.name).filter((n) => n !== REMOVED_SECTION),
     canAddFields,
     sections: customSections,
   }
@@ -339,15 +354,24 @@ export async function docRef(actor: Actor, joinerId: string, slot: string): Prom
   if (!d) throw new UserError("Document not found")
   const meta = DOC_SLOTS.find((s) => s.slot === slot)
   const action = meta ? docAction(meta.category) : null
-  if (action && !(await allowedTo(actor, action))) throw new UserError("Your role is not allowed to open this document")
+  if (action && !(await allowedTo(actor, action))) throw new NoAccess("Your role is not allowed to open this document")
   return { fileUrl: d.fileUrl, contentType: d.contentType, name: d.name }
 }
+
+/**
+ * Files uploaded to extra fields can hold the same personal data as the built-in slots, so they follow the
+ * same rows of the access table: anything about pay follows "See previous payslips", everything else
+ * "See ID documents".
+ */
+const fileAction = (label: string, key: string) =>
+  /pay\s*slip|payslip|salary|pay_slip|ctc/i.test(`${label} ${key}`) ? "See previous payslips" : "See ID documents"
 
 /** Opens a candidate's uploaded file for a template FILE field (custom section). */
 export async function responseFileRef(actor: Actor, joinerId: string, fieldKey: string): Promise<{ fileUrl: string; contentType: string | null; name: string }> {
   mustHr(actor)
   const r = await unscopedPrisma.joinerFieldResponse.findFirst({ where: { joinerId, orgId: actor.orgId, fieldKey, fileUrl: { not: null } } })
   if (!r || !r.fileUrl) throw new UserError("File not found")
+  if (!(await allowedTo(actor, fileAction(r.label ?? "", fieldKey)))) throw new NoAccess("Your role is not allowed to open this document")
   return { fileUrl: r.fileUrl, contentType: r.contentType, name: r.value || "file" }
 }
 
@@ -614,7 +638,7 @@ export async function getAccess(actor: Actor) {
 }
 
 export async function saveAccess(actor: Actor, policy: Record<string, Record<string, boolean>>): Promise<string> {
-  if (actor.role !== "SUPER_ADMIN" && actor.role !== "HR_ADMIN") throw new UserError("Only the super admin or an HR admin can change this table")
+  if (actor.role !== "SUPER_ADMIN") throw new UserError("Only the super admin can change this table")
   await unscopedPrisma.onboardingAccess.upsert({
     where: { orgId: actor.orgId },
     create: { orgId: actor.orgId, policy, updatedBy: actor.userId },

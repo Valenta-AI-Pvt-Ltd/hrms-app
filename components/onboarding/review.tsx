@@ -26,7 +26,7 @@ export type ReviewData = {
   job: Record<string, string | null>
   docs: Doc[]; sections: { key: string; done: boolean }[]; seesPayslips: boolean
   canManage: boolean; convertedEmployeeId: string | null
-  custom: { sectionNames: string[]; canAddFields: boolean; sections: { name: string; fields: { key: string; label: string; type: string; options: string[]; value: string; file: { name: string } | null }[] }[] }
+  custom: { sectionNames: string[]; canAddFields: boolean; sections: { name: string; fields: { key: string; label: string; type: string; options: string[]; value: string; file: { name: string } | null; removed: boolean }[] }[] }
   entered: Entered
   edit: EditValues
   before: { submitted: boolean; jobComplete: boolean; allVerified: boolean }; canConvert: boolean
@@ -368,7 +368,7 @@ function CustomReview({ orgSlug, id, custom, onChanged }: { orgSlug: string; id:
             <div key={sec.name}>
               <div className="mb-2 flex items-center justify-between gap-2">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">{sec.name}</h3>
-                {canEdit && <button type="button" onClick={() => setRemoving({ kind: "section", name: sec.name })} className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:text-red-700"><Trash2 className="h-3 w-3" aria-hidden /> Delete section</button>}
+                {canEdit && !sec.fields.every((f) => f.removed) && <button type="button" onClick={() => setRemoving({ kind: "section", name: sec.name })} className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:text-red-700"><Trash2 className="h-3 w-3" aria-hidden /> Delete section</button>}
               </div>
               <dl className="space-y-2 text-sm">
                 {sec.fields.map((f) => (
@@ -378,7 +378,7 @@ function CustomReview({ orgSlug, id, custom, onChanged }: { orgSlug: string; id:
                       {f.type === "FILE"
                         ? (f.file ? <a href={`/api/onboarding/doc?id=${id}&field=${encodeURIComponent(f.key)}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-brand hover:underline"><Eye className="h-3.5 w-3.5" aria-hidden /> View</a> : <span className="text-muted">Not uploaded</span>)
                         : (show(f) || <span className="text-muted">—</span>)}
-                      {canEdit && <button type="button" onClick={() => setRemoving({ kind: "field", fieldKey: f.key, label: f.label })} aria-label={`Remove ${f.label}`} className="text-gray-300 hover:text-red-600"><X className="h-3.5 w-3.5" aria-hidden /></button>}
+                      {canEdit && !f.removed && <button type="button" onClick={() => setRemoving({ kind: "field", fieldKey: f.key, label: f.label })} aria-label={`Remove ${f.label}`} className="text-gray-300 hover:text-red-600"><X className="h-3.5 w-3.5" aria-hidden /></button>}
                     </dd>
                   </div>
                 ))}

@@ -91,7 +91,7 @@ function scopeFilter(f: { department?: string; location?: string }): Prisma.Empl
 /* Live status today: on leave > checked in (office / home) > not checked in */
 /**
  * Who is off today because of the weekend or a holiday. Workspace-wide days off apply to
- * everyone; a location's holiday only to people at that location. Optional holidays don't count.
+ * everyone; a location's holiday only to people at that location.
  */
 export async function daysOffToday(orgId: string, today: Date) {
   const cal = await loadCalendar(orgId, today, today)

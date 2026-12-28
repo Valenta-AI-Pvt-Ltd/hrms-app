@@ -93,3 +93,43 @@ export function groupBySection<T extends { section?: string | null }>(fields: T[
   }
   return order.map((name) => ({ name, fields: bucket.get(name)! }))
 }
+
+export type Answer = { ok: true; value: string } | { ok: false; error: string }
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const LIMIT: Partial<Record<FieldType, number>> = { TEXTAREA: 5000, TEXT: 500 }
+
+/**
+ * Checks a candidate's answer against its field, the same rules the form follows, and returns it cleaned.
+ * Empty is always allowed here: required fields are checked when the form is submitted. Not for FILE.
+ */
+export function checkAnswer(f: { label: string; type: FieldType | string; options: string[] }, raw: unknown): Answer {
+  const v = (typeof raw === "string" ? raw : "").trim()
+  const bad = (why: string): Answer => ({ ok: false, error: `${f.label}: ${why}` })
+  if (f.type === "CHECKBOX") {
+    if (!v) return { ok: true, value: "" }
+    let list: unknown
+    try { list = JSON.parse(v) } catch { return bad("choose from the list") }
+    if (!Array.isArray(list) || list.some((x) => typeof x !== "string" || !f.options.includes(x))) return bad("choose from the list")
+    const picked = f.options.filter((o) => (list as string[]).includes(o)) // in the field's order, no repeats
+    return { ok: true, value: picked.length ? JSON.stringify(picked) : "" }
+  }
+  if (!v) return { ok: true, value: "" }
+  switch (f.type) {
+    case "NUMBER":
+      return v.length <= 30 && Number.isFinite(Number(v)) ? { ok: true, value: v } : bad("enter a number")
+    case "EMAIL":
+      return v.length <= 254 && EMAIL.test(v) ? { ok: true, value: v.toLowerCase() } : bad("enter a valid email address")
+    case "DATE": {
+      const d = /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T00:00:00Z`) : null
+      return d && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? { ok: true, value: v } : bad("enter a valid date")
+    }
+    case "DROPDOWN":
+    case "RADIO":
+      return f.options.includes(v) ? { ok: true, value: v } : bad("choose from the list")
+    default: {
+      const max = LIMIT[f.type as FieldType] ?? 500
+      return v.length <= max ? { ok: true, value: v } : bad(`keep it under ${max} characters`)
+    }
+  }
+}

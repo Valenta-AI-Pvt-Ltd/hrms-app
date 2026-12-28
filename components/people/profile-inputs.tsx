@@ -1,7 +1,7 @@
 "use client"
 
 import { Plus, Trash2 } from "lucide-react"
-import { blankRole, fromDrafts, toDrafts, WorkRolesInput } from "@/components/work-roles-input"
+import { blankRole, fromDrafts, toDrafts, WorkRolesInput, type RoleDraft } from "@/components/work-roles-input"
 import { RequiredMark } from "@/components/ui/required-mark"
 import { fieldsOf, MAX_ROWS, PROFILE_LISTS, type ListInput, type ListName, type ProfileSection, type Row } from "@/lib/profile-fields"
 
@@ -80,6 +80,18 @@ export const fromFormList = (list: FormList): ListInput => ({
   rows: list.rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== "key")) as Row),
 })
 
+/**
+ * The roles a row starts with in the editor. A company saved before roles existed has its title, dates and
+ * description on the row itself: they become its first role, so adding a role never loses them.
+ */
+export function rolesOf(row: Record<string, string | undefined>): RoleDraft[] {
+  const drafts = toDrafts(row.roles ?? "")
+  if (drafts.length) return drafts
+  const { jobTitle = "", fromDate = "", toDate = "", description = "" } = row
+  if (!jobTitle && !fromDate && !toDate && !description) return []
+  return [{ ...blankRole(), jobTitle, fromDate, toDate, description }]
+}
+
 /** Add, change and take out rows, for example previous jobs. Nothing is saved until the form is. */
 export function ListInputs({ name, list, onChange, note }: { name: ListName; list: FormList; onChange: (l: FormList) => void; note?: string }) {
   const { title, one } = PROFILE_LISTS[name]
@@ -129,7 +141,7 @@ export function ListInputs({ name, list, onChange, note }: { name: ListName; lis
                   format="day"
                   inputCls={inputCls}
                   company={row.companyName}
-                  roles={toDrafts(row[f.key] ?? "")}
+                  roles={rolesOf(row)}
                   onChange={(roles) => setCell(row, f.key, JSON.stringify(fromDrafts(roles)))}
                 />
               ) : (

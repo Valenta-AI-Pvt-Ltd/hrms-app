@@ -6,7 +6,7 @@ import {
   hashOtp, joinerFromCookie, newOtp, otpExpiry, otpOk, signInJoiner, signOutJoiner,
 } from "@/lib/joiner-auth"
 import { contentTypeOf, WRONG_FILE } from "@/lib/document-types"
-import { groupBySection } from "@/lib/form-templates"
+import { checkAnswer, groupBySection } from "@/lib/form-templates"
 import { canSubmit, DOC_SLOTS, requiredSlots, STEP_KEYS, stepComplete, type OnboardingStage, type StepKey } from "@/lib/joiners"
 import { sendMail, esc, mailIsOn } from "@/lib/mail"
 import { notifyUser } from "@/lib/notify"
@@ -284,10 +284,15 @@ export async function saveResponses(values: { key: string; value: string }[]): P
   const tmpl = await templateFor(j)
   if (!tmpl) return
   const byKey = new Map(tmpl.fields.map((f) => [f.key, f]))
-  for (const { key, value } of values) {
+  // Check every answer first, so a bad one saves nothing
+  const checked = values.flatMap(({ key, value }) => {
     const f = byKey.get(key)
-    if (!f || f.type === "FILE") continue // files are saved by their own upload
-    const v = (typeof value === "string" ? value : "").slice(0, 5000)
+    if (!f || f.type === "FILE") return [] // files are saved by their own upload
+    const r = checkAnswer(f, value)
+    if (!r.ok) throw new UserError(r.error)
+    return [{ key, f, v: r.value }]
+  })
+  for (const { key, f, v } of checked) {
     await unscopedPrisma.joinerFieldResponse.upsert({
       where: { joinerId_fieldKey: { joinerId: j.id, fieldKey: key } },
       create: { orgId: j.orgId, joinerId: j.id, fieldKey: key, label: f.label, type: f.type, value: v || null },

@@ -40,7 +40,7 @@ export function AccessGrid({ orgSlug, rows, roles, canEdit }: { orgSlug: string;
   return (
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-4">
-        <p className="text-sm text-muted">Who can do what in Onboarding. {!canEdit ? <span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5" aria-hidden /> Only the super admin or an HR admin can change this table.</span> : editing ? "Tick or untick a cell, then save." : "Click Edit to change who can do what."}</p>
+        <p className="text-sm text-muted">Who can do what in Onboarding. {!canEdit ? <span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5" aria-hidden /> Only the super admin can change this table.</span> : editing ? "Tick or untick a cell, then save." : "Click Edit to change who can do what."}</p>
         {canEdit && (editing ? (
           <div className="flex items-center gap-2">
             <button type="button" disabled={pending} onClick={cancel} className="rounded-xl border border-line px-4 py-2 text-sm font-medium text-ink hover:bg-page">Cancel</button>
