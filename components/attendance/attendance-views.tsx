@@ -8,6 +8,7 @@ import { attendanceTotals, dayOfMoment, MAX_DAYS, monthOf, reach, readPeriod, sa
 import { clockLabel, type Shift } from "@/lib/shift"
 import { cn } from "@/lib/utils"
 import { hhmm, LiveTimer, minutesOf, useNow, workedMinutes } from "./attendance-time"
+import { SpotLabel, spotText } from "./spot"
 
 const VIEW_TABS = { timeline: { label: "Timeline", icon: ChartGantt }, table: { label: "Table", icon: Table2 }, calendar: { label: "Calendar", icon: CalendarDays } }
 
@@ -103,6 +104,7 @@ function TimelineView({ days, shift, todayIso }: ViewProps) {
                 <p className="text-sm font-semibold tabular-nums text-ink" suppressHydrationWarning>{times(d)}</p>
                 {detail && <p className="truncate text-xs text-muted" title={detail}>{detail}</p>}
                 {d.note && <p className="truncate text-xs text-muted" title={d.note}>Note: {d.note}</p>}
+                {d.where.in && <p className="flex min-w-0"><SpotLabel spot={d.where.in} /></p>}
               </div>
               <p role="cell" className="text-sm font-semibold tabular-nums text-ink">{worked !== null ? hhmm(worked) : "—"}</p>
               <div role="cell" className="flex flex-col items-start gap-1">
@@ -127,9 +129,9 @@ function TableView({ days, shift, todayIso }: ViewProps) {
   const td = "whitespace-nowrap px-4 py-3"
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[820px] text-sm">
+      <table className="w-full min-w-[960px] text-sm">
         <thead className="border-b border-line bg-page/60">
-          <tr>{["Date", "In – out", "Worked", "Against shift", "Details", "Status", "Payable"].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
+          <tr>{["Date", "In – out", "Worked", "Against shift", "Location", "Details", "Status", "Payable"].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
         </thead>
         <tbody className="divide-y divide-line">
           {days.map((d) => {
@@ -141,6 +143,7 @@ function TableView({ days, shift, todayIso }: ViewProps) {
                 <td className={cn(td, "tabular-nums")} suppressHydrationWarning>{times(d)}</td>
                 <td className={cn(td, "font-semibold tabular-nums text-ink")}>{worked !== null ? hhmm(worked) : "—"}</td>
                 <td className={cn(td, "tabular-nums", diff === null ? "text-muted" : diff < 0 ? "text-amber-800" : "text-emerald-700")}>{diff === null ? "—" : `${diff < 0 ? "−" : "+"}${hhmm(diff)}`}</td>
+                <td className="max-w-[14rem] px-4 py-3" title={[d.where.in && `In: ${spotText(d.where.in)}`, d.where.out && `Out: ${spotText(d.where.out)}`, d.where.in?.reason && `Reason: ${d.where.in.reason}`].filter(Boolean).join("\n") || undefined}>{d.where.in ? <SpotLabel spot={d.where.in} /> : <span className="text-muted">—</span>}</td>
                 <td className="max-w-[16rem] truncate px-4 py-3 text-muted" title={d.note ?? undefined}>{[detailOf(d), d.note].filter(Boolean).join(" · ") || "—"}</td>
                 <td className={td}><span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", LOOK[d.state].chip)}>{wordOf(d)}</span></td>
                 <td className={td}><Pay d={d} /></td>

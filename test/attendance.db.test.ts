@@ -33,7 +33,7 @@ describe.skipIf(!enabled)("Attendance", () => {
     for (const t of [db.attendanceRecord, db.leaveRequest, db.leaveType, db.holiday]) await (t as typeof db.holiday).deleteMany({ where: { orgId } })
   })
   afterAll(async () => {
-    for (const t of [db.attendanceRecord, db.leaveRequest, db.leaveType, db.holiday, db.employee, db.user]) await (t as typeof db.holiday).deleteMany({ where: { orgId } })
+    for (const t of [db.attendanceRecord, db.leaveRequest, db.leaveType, db.holiday, db.employee, db.user, db.location]) await (t as typeof db.holiday).deleteMany({ where: { orgId } })
     await db.organization.delete({ where: { id: orgId } })
     await db.$disconnect()
   })
@@ -82,5 +82,66 @@ describe.skipIf(!enabled)("Attendance", () => {
       ["upcoming", null, null], ["holiday", "Founders Day", 1], ["weekend", null, 1],
     ])
     expect((await mine("far", week)).days.filter((d) => d.state === "leave")).toEqual([])
+  })
+
+  it("checks in by location: inside the office, outside with a reason, blocked, and without a position", async () => {
+    const a = await act()
+    const office = await db.location.create({ data: { orgId, name: "Gurugram HQ", city: "Gurugram", latitude: 28.4595, longitude: 77.0266, radiusM: 200 } })
+    await db.employee.update({ where: { id: people.emp.employeeId }, data: { locationId: office.id } })
+    const inside = { lat: 28.4596, lng: 77.0267, accuracy: 10 }
+    const kmAway = { lat: 28.4685, lng: 77.0266, accuracy: 10 }
+    const setMode = (geofence: string) => db.organization.update({ where: { id: orgId }, data: { settings: { geofence } } })
+    const record = async () => db.attendanceRecord.findFirstOrThrow({ where: { employeeId: people.emp.employeeId } })
+    try {
+      // The rule is off until an admin turns it on: no position is kept
+      expect((await a.checkIn(slug, "office", kmAway)).ok).toBe(true)
+      expect(await record()).toMatchObject({ checkInLat: null, checkInInside: null })
+      await db.attendanceRecord.deleteMany({ where: { orgId } })
+
+      // Allow with a reason: outside asks for a reason, then saves it with the distance
+      await setMode("flag")
+      const first = await a.checkIn(slug, "office", kmAway)
+      expect(first).toMatchObject({ ok: false, needReason: true })
+      expect(first.message).toContain("from Gurugram HQ")
+      expect(await db.attendanceRecord.count({ where: { orgId } })).toBe(0)
+      expect((await a.checkIn(slug, "office", kmAway, "Client visit")).ok).toBe(true)
+      expect(await record()).toMatchObject({ checkInInside: false, checkInOffice: "Gurugram HQ", checkInReason: "Client visit", status: "present" })
+      expect((await record()).checkInDistance).toBeGreaterThan(900)
+      expect((await mine("emp")).today.where.in).toMatchObject({ inside: false, office: "Gurugram HQ", reason: "Client visit" })
+
+      // HR sees it in the list of outside check-ins; a colleague with nobody under them gets no list
+      const { outsideCheckIns } = await import("@/server/attendance")
+      const day = (await record()).date.toISOString().slice(0, 10)
+      const listed = await outsideCheckIns({ ...people.emp, role: "HR_ADMIN" }, { from: day, to: day })
+      expect(listed?.map((x) => x.spot.reason)).toEqual(["Client visit"])
+      expect(await outsideCheckIns(people.emp, { from: day, to: day })).toBeNull()
+
+      // Check-out keeps the place but is never blocked
+      expect((await a.checkOut(slug, "", inside)).ok).toBe(true)
+      expect(await record()).toMatchObject({ checkOutInside: true, checkOutOffice: "Gurugram HQ" })
+
+      // Restrict: outside and no position are blocked; inside works with no reason; home is never blocked
+      await db.attendanceRecord.deleteMany({ where: { orgId } })
+      await setMode("restrict")
+      expect(await a.checkIn(slug, "office", kmAway, "Please")).toMatchObject({ ok: false })
+      expect(await a.checkIn(slug, "office", null)).toMatchObject({ ok: false })
+      expect((await a.checkIn(slug, "office", inside)).ok).toBe(true)
+      expect(await record()).toMatchObject({ checkInInside: true, checkInReason: null })
+      await db.attendanceRecord.deleteMany({ where: { orgId } })
+      // Work from home: never blocked, and the home position is not kept, at check-in or check-out
+      expect((await a.checkIn(slug, "wfh", kmAway)).ok).toBe(true)
+      expect((await a.checkOut(slug, "", kmAway)).ok).toBe(true)
+      expect(await record()).toMatchObject({ checkInLat: null, checkInInside: null, checkOutLat: null, checkOutInside: null })
+
+      // Off: no position is kept at all
+      await db.attendanceRecord.deleteMany({ where: { orgId } })
+      await setMode("off")
+      expect((await a.checkIn(slug, "office", kmAway)).ok).toBe(true)
+      expect(await record()).toMatchObject({ checkInLat: null, checkInInside: null })
+    } finally {
+      await db.attendanceRecord.deleteMany({ where: { orgId } })
+      await db.employee.update({ where: { id: people.emp.employeeId }, data: { locationId: null } })
+      await db.organization.update({ where: { id: orgId }, data: { settings: {} } })
+    }
   })
 })

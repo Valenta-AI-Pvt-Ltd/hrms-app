@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { DEFAULT_RADIUS_M, MAX_RADIUS_M, MIN_RADIUS_M } from "@/lib/geofence"
 import { isValidTimeZone } from "@/lib/settings-schema"
 
 // An error whose message is safe and useful to show to the person
@@ -44,7 +45,7 @@ export function parseDepartment(input: unknown): ParsedDepartment {
   return { ok: true, value: { name: p.data.name, code: code || null } }
 }
 
-export type LocationValues = { name: string; city: string; country: string; timezone: string }
+export type LocationValues = { name: string; city: string; country: string; timezone: string; latitude: number | null; longitude: number | null; radiusM: number }
 export type ParsedLocation = { ok: true; value: LocationValues } | { ok: false; message: string }
 
 const locSchema = z.object({
@@ -52,11 +53,32 @@ const locSchema = z.object({
   city: z.string().trim().min(2, "City must be 2 to 80 characters").max(80, "City must be 2 to 80 characters"),
   country: z.string().trim().min(2, "Country must be 2 to 60 characters").max(60, "Country must be 2 to 60 characters"),
   timezone: z.string().trim(),
+  // The office on the map, for check-in by location. Blank means no fence for this office.
+  latitude: z.union([z.number(), z.string()]).optional(),
+  longitude: z.union([z.number(), z.string()]).optional(),
+  radiusM: z.union([z.number(), z.string()]).optional(),
 })
+
+// A blank box is "not set"; anything else must be a number
+const numberOrBlank = (v: number | string | undefined): number | null | "bad" => {
+  if (v === undefined || (typeof v === "string" && v.trim() === "")) return null
+  const n = typeof v === "number" ? v : Number(v.trim())
+  return Number.isFinite(n) ? n : "bad"
+}
 
 export function parseLocation(input: unknown): ParsedLocation {
   const p = locSchema.safeParse(input)
   if (!p.success) return { ok: false, message: p.error.issues[0]?.message ?? "Check the form and try again" }
   if (!isValidTimeZone(p.data.timezone)) return { ok: false, message: "Choose a valid time zone, for example Asia/Kolkata" }
-  return { ok: true, value: p.data }
+  const lat = numberOrBlank(p.data.latitude)
+  const lng = numberOrBlank(p.data.longitude)
+  const radius = numberOrBlank(p.data.radiusM)
+  if (lat === "bad" || lng === "bad") return { ok: false, message: "Latitude and longitude must be numbers, for example 28.4595 and 77.0266" }
+  if ((lat === null) !== (lng === null)) return { ok: false, message: "Give both latitude and longitude, or leave both blank" }
+  if (lat !== null && (lat < -90 || lat > 90)) return { ok: false, message: "Latitude must be between -90 and 90" }
+  if (lng !== null && (lng < -180 || lng > 180)) return { ok: false, message: "Longitude must be between -180 and 180" }
+  if (radius === "bad" || (radius !== null && (!Number.isInteger(radius) || radius < MIN_RADIUS_M || radius > MAX_RADIUS_M)))
+    return { ok: false, message: `The office area must be a whole number of metres from ${MIN_RADIUS_M} to ${MAX_RADIUS_M}` }
+  const { name, city, country, timezone } = p.data
+  return { ok: true, value: { name, city, country, timezone, latitude: lat, longitude: lng, radiusM: radius ?? DEFAULT_RADIUS_M } }
 }

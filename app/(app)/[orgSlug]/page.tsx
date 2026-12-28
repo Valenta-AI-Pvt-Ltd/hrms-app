@@ -107,7 +107,7 @@ export default async function OrgHomePage({
   after(() => attendanceAlertsSoon(org.id))
   const isHR = HR_ROLES.includes(actor.role)
   const view = sp.view === "dashboard" || sp.view === "calendar" ? sp.view : "overview"
-  const { timezone, currency, ai } = await getOrgSettings(org.id)
+  const { timezone, currency, ai, geofence } = await getOrgSettings(org.id)
   // HR figures and lists, plus the shared Home data (my day, attention, celebrations) for every role
   const [overview, home] = await Promise.all([
     isHR && view === "dashboard" ? loadOverview(org.id, orgToday(timezone)) : Promise.resolve(null),
@@ -214,7 +214,7 @@ export default async function OrgHomePage({
             <div className="-mt-10 space-y-4 pb-1 lg:-mt-[6.5rem] lg:min-h-0 lg:overflow-y-auto lg:pr-1 lg:pt-12 [scrollbar-width:thin]">
               {space ? (
                 <>
-                  <ProfileCard orgSlug={orgSlug} code={space.me.code} name={space.me.name} image={space.me.image} designation={space.me.designation} today={space.today} />
+                  <ProfileCard orgSlug={orgSlug} code={space.me.code} name={space.me.name} image={space.me.image} designation={space.me.designation} today={space.today} geofence={geofence} />
                   <ReportingTo manager={space.manager} base={base} />
                   <DepartmentMembers members={space.members} count={space.memberCount} department={space.me.department} departmentId={space.me.departmentId} base={base} />
                 </>

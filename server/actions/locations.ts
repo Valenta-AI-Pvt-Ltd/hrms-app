@@ -6,6 +6,7 @@ import { unscopedPrisma } from "@/lib/prisma"
 import { requireActor } from "@/lib/access"
 import { allowCall } from "@/lib/rate-limit"
 import { audit, AUDIT_ACTIONS, changedFields } from "@/lib/audit"
+import { updateOrgSettings } from "@/lib/settings"
 import { parseLocation, structureFailure, UserError, type StructureResult } from "@/lib/org-structure"
 
 const ADMINS: Role[] = ["SUPER_ADMIN", "HR_ADMIN"]
@@ -70,7 +71,7 @@ export async function updateLocation(orgSlug: string, locationId: string, input:
       })
       if (dup) throw new UserError(`A location called "${v.name}" already exists`)
 
-      const before = { name: loc.name, city: loc.city, country: loc.country, timezone: loc.timezone }
+      const before = { name: loc.name, city: loc.city, country: loc.country, timezone: loc.timezone, latitude: loc.latitude, longitude: loc.longitude, radiusM: loc.radiusM }
       const diff = changedFields(before, { ...v })
       if (!diff) return // nothing changed: no write, no audit entry
 
@@ -124,6 +125,21 @@ export async function deleteLocation(orgSlug: string, locationId: string): Promi
 
     revalidatePath(`/${orgSlug}/settings/structure`)
     return { ok: true, message: "Location deleted" }
+  } catch (e) {
+    return structureFailure(e)
+  }
+}
+/**
+ * Saves the check-in location rule (geo-fencing): off, allowed outside with a reason, or blocked
+ * outside the office area. Validation, the workspace lock and the audit entry are in updateOrgSettings.
+ */
+export async function saveGeofenceMode(orgSlug: string, mode: unknown): Promise<StructureResult> {
+  try {
+    const actor = await requireActor(orgSlug, ADMINS)
+    const r = await updateOrgSettings(actor, { geofence: mode })
+    if (!r.ok) return { ok: false, message: r.message === "Not allowed" ? "You do not have permission to do this" : "Choose one of the options" }
+    revalidatePath(`/${orgSlug}`, "layout")
+    return { ok: true, message: "Saved. The rule applies from the next check-in." }
   } catch (e) {
     return structureFailure(e)
   }
