@@ -77,10 +77,15 @@ export function allowCall(key: string, max: number, windowMs: number) {
   return true
 }
 
-// On Railway the proxy adds the real client address at the END of x-forwarded-for
-export async function clientIp(): Promise<string> {
-  const h = await headers()
-  const xff = h.get("x-forwarded-for")
-  if (xff) return xff.split(",").map((s) => s.trim()).filter(Boolean).pop() ?? "unknown"
-  return h.get("x-real-ip") ?? "unknown"
+/**
+ * The caller's address. Railway and Vercel both set x-real-ip themselves, so it comes first: a caller can
+ * add their own x-forwarded-for entries to get a fresh limit. Behind another proxy (nginx for example),
+ * that proxy must set x-real-ip, replacing any value the caller sent.
+ */
+export function ipFrom(h: Headers): string {
+  const real = h.get("x-real-ip")?.trim()
+  if (real) return real
+  return h.get("x-forwarded-for")?.split(",").map((s) => s.trim()).filter(Boolean).pop() ?? "unknown"
 }
+
+export const clientIp = async (): Promise<string> => ipFrom(await headers())

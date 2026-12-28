@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { unscopedPrisma } from "@/lib/prisma"
 import { hash } from "bcryptjs"
 import { addDays } from "date-fns"
-import { allowCall } from "@/lib/rate-limit"
+import { allowCall, ipFrom } from "@/lib/rate-limit"
 import { DEFAULT_CATEGORIES, DEFAULT_FAQS } from "@/lib/helpdesk-cases"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -27,9 +27,7 @@ const isUniqueError = (e: unknown) => (e as { code?: string })?.code === "P2002"
 
 export async function POST(req: Request) {
   try {
-        const xff = req.headers.get("x-forwarded-for")
-    const ip = xff ? xff.split(",").map((s) => s.trim()).filter(Boolean).pop() ?? "unknown" : "unknown"
-    if (!allowCall(`signup:${ip}`, 10, 60 * 60 * 1000)) {
+    if (!allowCall(`signup:${ipFrom(req.headers)}`, 10, 60 * 60 * 1000)) {
       return NextResponse.json({ error: "Too many attempts. Try again later." }, { status: 429 })
     }
 
@@ -86,7 +84,8 @@ export async function POST(req: Request) {
               email,
               name,
               passwordHash,
-              role: "HR_ADMIN",
+              // The company creator: only a Super Admin can make another one, so the first comes from here
+              role: "SUPER_ADMIN",
               isActive: true,
             },
           })
