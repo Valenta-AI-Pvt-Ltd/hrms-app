@@ -8,7 +8,8 @@ import {
 import { contentTypeOf, WRONG_FILE } from "@/lib/document-types"
 import { checkAnswer, groupBySection } from "@/lib/form-templates"
 import { canSubmit, DOC_SLOTS, requiredSlots, STEP_KEYS, stepComplete, type OnboardingStage, type StepKey } from "@/lib/joiners"
-import { sendMail, esc, mailIsOn, devLogOn } from "@/lib/mail"
+import { esc, devLogOn } from "@/lib/mail"
+import { orgMailIsOn, sendOrgMail } from "@/lib/org-mail"
 import { notifyUser } from "@/lib/notify"
 import { unscopedPrisma } from "@/lib/prisma"
 import { saveFile } from "@/lib/storage"
@@ -42,13 +43,13 @@ export async function joinerByToken(token: string) {
 }
 
 export async function startOtp(token: string): Promise<string> {
-  const j = await unscopedPrisma.joiner.findUnique({ where: { token }, select: { id: true, firstName: true, personalEmail: true, stage: true, tokenExpiry: true } })
+  const j = await unscopedPrisma.joiner.findUnique({ where: { token }, select: { id: true, orgId: true, firstName: true, personalEmail: true, stage: true, tokenExpiry: true } })
   if (!j || j.stage === "CONVERTED" || !linkLive(j)) throw new UserError("This link is no longer valid. Ask HR for a new one.")
   const code = newOtp()
   await unscopedPrisma.joiner.update({ where: { id: j.id }, data: { otpHash: hashOtp(code), otpExpiry: otpExpiry(), otpAttempts: 0 } })
-  if (mailIsOn()) {
+  if (await orgMailIsOn(j.orgId)) {
     try {
-      await sendMail({ to: j.personalEmail, subject: "Your pre-onboarding code", html: `<p>Hi ${esc(firstNameOf(j))},</p><p>Your one-time code is <b style="font-size:20px">${esc(code)}</b></p><p>It is valid for 15 minutes.</p>` })
+      await sendOrgMail(j.orgId, { to: j.personalEmail, subject: "Your pre-onboarding code", html: `<p>Hi ${esc(firstNameOf(j))},</p><p>Your one-time code is <b style="font-size:20px">${esc(code)}</b></p><p>It is valid for 15 minutes.</p>` })
     } catch (e) {
       console.error("[joiner-form] otp email failed", e)
     }

@@ -8,11 +8,11 @@ import { orgMonthKey } from "@/lib/dates"
 export async function resolveOrgFromHost(host: string): Promise<Organization | null> {
   const appBase = process.env.NEXT_PUBLIC_APP_BASE_DOMAIN ?? "localhost:3000"
   if (!host.endsWith(appBase) && host !== appBase) {
-    return unscopedPrisma.organization.findFirst({ where: { domain: host } })
+    return unscopedPrisma.organization.findFirst({ where: { domain: host, sandboxOfId: null } })
   }
   const slug = host.replace(`.${appBase}`, "").split(".")[0]
   if (!slug || slug === "app" || host === appBase) return null
-  return unscopedPrisma.organization.findUnique({ where: { slug } })
+  return unscopedPrisma.organization.findUnique({ where: { slug, sandboxOfId: null } })
 }
 
 export const getOrg = cache(async (orgSlug: string): Promise<Organization | null> => {

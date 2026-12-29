@@ -59,6 +59,10 @@ const SUB_LABELS: Record<string, string> = {
   requests: "My requests",
   tickets: "All tickets",
   manage: "Manage",
+  sandbox: "Sandbox",
+  changes: "Compare and publish",
+  history: "History",
+  emails: "Held emails",
 }
 
 type Props = {

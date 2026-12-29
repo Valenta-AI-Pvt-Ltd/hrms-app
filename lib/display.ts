@@ -50,6 +50,10 @@ export function makeDisplay(settings: DisplaySettings) {
     at(moment: string | Date) {
       return `${this.on(moment, SHORT_DATE)}, ${this.time(moment)}`
     },
+    /** "15 Dec 2026, 9:05 AM" in the person's time zone, for history that goes back years. */
+    dateTime(moment: string | Date) {
+      return `${this.on(moment)}, ${this.time(moment)}`
+    },
   }
 }
 export type Display = ReturnType<typeof makeDisplay>

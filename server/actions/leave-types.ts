@@ -6,13 +6,13 @@ import type { Prisma, Role } from "@prisma/client"
 import { unscopedPrisma } from "@/lib/prisma"
 import { requireActor, type Actor } from "@/lib/access"
 import { audit, AUDIT_ACTIONS } from "@/lib/audit"
-import { changedFields, pickFields } from "@/lib/audit-values"
 import { getOrgSettings } from "@/lib/settings"
 import { orgYear } from "@/lib/dates"
-import { blockedByAllowance, ensureBalances, syncCredits } from "@/lib/leave-balances"
-import { COMP_OFF_CODE } from "@/lib/leave-credits"
-import { available, availableToKeep, canApplyAllowance } from "@/lib/leave-math"
-import { ACCRUALS } from "@/lib/leave-accrual"
+import { UserError } from "@/lib/employee-edit"
+import { ensureBalances } from "@/lib/leave-balances"
+import { available, availableToKeep } from "@/lib/leave-math"
+import { leaveDays as days, leaveTypeSchema, type LeaveTypeInput } from "@/lib/leave-type-schema"
+import { addLeaveType, changeLeaveType, switchLeaveType } from "@/server/leave-types"
 
 // Leave policy is a settings change; balance adjustments are day-to-day HR work
 const POLICY_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN"]
@@ -21,8 +21,6 @@ const ADJUST_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
 export type LeaveTypeResult =
   | { ok: true; message?: string; skipped?: string[] }
   | { ok: false; message: string }
-
-class UserError extends Error {}
 
 function failure(e: unknown): LeaveTypeResult {
   if (e instanceof UserError) return { ok: false, message: e.message }
@@ -34,41 +32,6 @@ function failure(e: unknown): LeaveTypeResult {
   console.error("[leave-types]", e)
   return { ok: false, message: "Something went wrong. Please try again." }
 }
-
-// Half days are the smallest unit the leave pages use
-const days = z
-  .number()
-  .finite()
-  .min(0)
-  .max(365)
-  .refine((n) => Number.isInteger(n * 2), "Use whole or half days")
-
-const typeInput = z
-  .object({
-    name: z.string().trim().min(1, "Enter a name").max(60),
-    code: z
-      .string()
-      .trim()
-      .toUpperCase()
-      .regex(/^[A-Z0-9]{1,10}$/, "Code must be 1 to 10 letters or numbers"),
-    description: z.string().trim().max(200).optional().transform((s) => s || null),
-    daysAllowed: days,
-    isPaid: z.boolean(),
-    lopWhenShort: z.boolean().optional().default(false),
-    carryForward: z.boolean(),
-    maxCarry: days.nullable(),
-    accrual: z.enum(ACCRUALS).optional().default("YEARLY"),
-    lapseEachPeriod: z.boolean().optional().default(false),
-    color: z
-      .string()
-      .regex(/^#[0-9a-fA-F]{6}$/, "Colour must look like #3A5A8C")
-      .nullable()
-      .optional()
-      .transform((c) => c ?? null),
-  })
-  .transform((t) => ({ ...t, maxCarry: t.carryForward ? t.maxCarry : null, lopWhenShort: t.isPaid && t.lopWhenShort, lapseEachPeriod: t.accrual === "HALF_YEARLY" && t.lapseEachPeriod }))
-
-export type LeaveTypeInput = z.input<typeof typeInput>
 
 const id = z.string().min(1).max(100)
 
@@ -107,18 +70,6 @@ async function locked<T>(actor: Actor, roles: Role[], fn: (tx: Tx) => Promise<T>
   }
 }
 
-// The app's own comp off type is not in Settings, so its code needs its own message
-async function codeIsFree(tx: Tx, orgId: string, code: string) {
-  if (code === COMP_OFF_CODE && (await tx.leaveType.count({ where: { orgId, code, madeByApp: true } })))
-    throw new UserError(`The app already uses the code ${code} for comp off. Choose another code.`)
-}
-
-const POLICY_FIELDS = ["name", "code", "description", "daysAllowed", "isPaid", "lopWhenShort", "carryForward", "maxCarry", "accrual", "lapseEachPeriod", "color", "isActive"] as const
-
-function policyFields(t: { [K in (typeof POLICY_FIELDS)[number]]: string | number | boolean | null }) {
-  return pickFields(t, POLICY_FIELDS)
-}
-
 function refresh(orgSlug: string) {
   revalidatePath(`/${orgSlug}/settings/leave`)
   revalidatePath(`/${orgSlug}/leave`)
@@ -128,17 +79,8 @@ function refresh(orgSlug: string) {
 export async function createLeaveType(orgSlug: string, input: LeaveTypeInput): Promise<LeaveTypeResult> {
   try {
     const actor = await requireActor(orgSlug, POLICY_ROLES)
-    const data = parse(typeInput, input)
-    await locked(actor, POLICY_ROLES, async (tx) => {
-      await codeIsFree(tx, actor.orgId, data.code)
-      const created = await tx.leaveType.create({ data: { ...data, orgId: actor.orgId } })
-      await audit(tx, actor, {
-        action: AUDIT_ACTIONS.leaveTypeCreated,
-        entity: "leave_type",
-        entityId: created.id,
-        after: policyFields(created),
-      })
-    })
+    const data = parse(leaveTypeSchema, input)
+    await locked(actor, POLICY_ROLES, (tx) => addLeaveType(tx, actor, data))
     refresh(orgSlug)
     return { ok: true, message: `${data.name} added. Balances are created as people next use leave.` }
   } catch (e) {
@@ -163,83 +105,11 @@ export async function updateLeaveType(
   try {
     const actor = await requireActor(orgSlug, POLICY_ROLES)
     const typeId = parse(id, leaveTypeId)
-    const data = parse(typeInput, input)
+    const data = parse(leaveTypeSchema, input)
     const { timezone } = await getOrgSettings(actor.orgId)
     const year = orgYear(timezone)
 
-    const outcome = await locked(actor, POLICY_ROLES, async (tx) => {
-      const before = await tx.leaveType.findFirst({ where: { id: typeId, orgId: actor.orgId, madeByApp: false } })
-      if (!before) throw new UserError("Leave type not found")
-      await codeIsFree(tx, actor.orgId, data.code)
-
-      const after = await tx.leaveType.update({ where: { id: before.id }, data })
-      const delta = after.daysAllowed - before.daysAllowed
-
-      let applied = 0
-      let skipped: string[] = []
-      // The checks below count the extra days people have taken, so those figures must be up to date
-      const syncExtra = async () => {
-        const withExtra = await tx.leaveCredit.findMany({ where: { orgId: actor.orgId, leaveTypeId: before.id, status: "APPROVED" }, select: { employeeId: true }, distinct: ["employeeId"] })
-        await syncCredits(tx, actor.orgId, withExtra.map((c) => c.employeeId))
-      }
-      const parted = after.accrual !== "YEARLY"
-      const partsChanged = parted && (before.accrual !== after.accrual || before.lapseEachPeriod !== after.lapseEachPeriod || delta !== 0)
-      if (partsChanged) {
-        // Types given in parts work their balances out again each time they are read, so a new rule reaches
-        // everyone at once. Refuse it when it would give someone fewer days than they already used or asked for.
-        await syncExtra()
-        const blocked = await blockedByAllowance(tx, actor.orgId, before.id, year)
-        if (blocked.length) {
-          const list = blocked.length > 5 ? `${blocked.slice(0, 5).join(", ")} and ${blocked.length - 5} more` : blocked.join(", ")
-          throw new UserError(`Not saved: ${list} already used or asked for more ${after.name} days than this would give them so far. Change their leave or give them extra days first.`)
-        }
-        // Rows of this year and later now follow the parts started so far
-        const rows = await tx.leaveBalance.findMany({ where: { orgId: actor.orgId, leaveTypeId: before.id, year: { gte: year } }, select: { employeeId: true, year: true } })
-        for (const y of [...new Set(rows.map((r) => r.year))]) await ensureBalances(tx, actor.orgId, [...new Set(rows.filter((r) => r.year === y).map((r) => r.employeeId))], y)
-      }
-      // Back to once a year: rows hold a part of the year, so they get the whole allowance again
-      const backToYearly = !parted && before.accrual !== "YEARLY"
-      const applying = !parted && (backToYearly || (applyToExisting && delta !== 0))
-      if (applying) {
-        await syncExtra()
-        const rows = await tx.leaveBalance.findMany({
-          where: { orgId: actor.orgId, leaveTypeId: before.id, year: { gte: year }, allocated: { not: after.daysAllowed } },
-          select: {
-            id: true, allocated: true, adjusted: true, carried: true, creditUsed: true, used: true, pending: true, year: true,
-            employee: { select: { firstName: true, lastName: true, displayName: true } },
-          },
-        })
-        const ok = rows.filter((r) => canApplyAllowance(r, after.daysAllowed))
-        const blocked = rows.filter((r) => !canApplyAllowance(r, after.daysAllowed))
-        if (ok.length > 0) {
-          const res = await tx.leaveBalance.updateMany({
-            where: { id: { in: ok.map((r) => r.id) } },
-            data: { allocated: after.daysAllowed },
-          })
-          applied = res.count
-        }
-        skipped = blocked.map((r) => {
-          const e = r.employee
-          const name = e.displayName || `${e.firstName} ${e.lastName}`.trim()
-          return r.year === year ? name : `${name} (${r.year})`
-        })
-      }
-
-      const diff = changedFields(policyFields(before), policyFields(after))
-      if (diff || applied > 0 || skipped.length > 0) {
-        await audit(tx, actor, {
-          action: AUDIT_ACTIONS.leaveTypeUpdated,
-          entity: "leave_type",
-          entityId: before.id,
-          before: diff?.before ?? null,
-          after: {
-            ...(diff?.after ?? {}),
-            ...(applying ? { balancesUpdated: applied, balancesLeftUnchanged: skipped.length, fromYear: year } : {}),
-          },
-        })
-      }
-      return { applied, skipped, delta, backToYearly }
-    })
+    const outcome = await locked(actor, POLICY_ROLES, (tx) => changeLeaveType(tx, actor, typeId, data, applyToExisting, year))
 
     refresh(orgSlug)
     let message = "Saved."
@@ -266,20 +136,7 @@ export async function setLeaveTypeActive(orgSlug: string, leaveTypeId: string, a
   try {
     const actor = await requireActor(orgSlug, POLICY_ROLES)
     const typeId = parse(id, leaveTypeId)
-    const name = await locked(actor, POLICY_ROLES, async (tx) => {
-      const t = await tx.leaveType.findFirst({ where: { id: typeId, orgId: actor.orgId, madeByApp: false }, select: { id: true, name: true, isActive: true } })
-      if (!t) throw new UserError("Leave type not found")
-      if (t.isActive === active) return t.name
-      await tx.leaveType.update({ where: { id: t.id }, data: { isActive: active } })
-      await audit(tx, actor, {
-        action: active ? AUDIT_ACTIONS.leaveTypeRestored : AUDIT_ACTIONS.leaveTypeArchived,
-        entity: "leave_type",
-        entityId: t.id,
-        before: { isActive: t.isActive },
-        after: { isActive: active },
-      })
-      return t.name
-    })
+    const name = await locked(actor, POLICY_ROLES, (tx) => switchLeaveType(tx, actor, typeId, active))
     refresh(orgSlug)
     return { ok: true, message: active ? `${name} restored.` : `${name} archived. Pending requests can still be approved.` }
   } catch (e) {

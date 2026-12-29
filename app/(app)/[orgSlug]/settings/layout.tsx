@@ -11,7 +11,7 @@ export default async function SettingsLayout({
 }) {
   const { orgSlug } = await params
   const actor = await getSettingsActor(orgSlug)
-  const groups = visibleGroups(actor.role)
+  const groups = visibleGroups(actor.role, !!actor.sandbox)
 
   return (
     <div className="space-y-5">

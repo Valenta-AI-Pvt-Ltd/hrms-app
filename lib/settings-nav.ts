@@ -28,17 +28,19 @@ export const SETTINGS_NAV: SettingsGroup[] = [
       { label: "Holidays and working week", href: "/holidays", roles: ADMINS },
       { label: "Approvals", href: "/approvals", roles: ADMINS },
       { label: "General", href: "/general", roles: ADMINS },
+      { label: "Sandbox", href: "/sandbox", roles: ADMINS },
       // Company, departments, audit log and the rest are added here by later packages.
     ],
   },
 ]
 
 // The groups and links this role may see. A group with no links is left out.
-export function visibleGroups(role: string) {
+// Inside a sandbox every test person sees the Sandbox page, whatever role they are testing.
+export function visibleGroups(role: string, inSandbox = false) {
   return SETTINGS_NAV.map((g) => ({
     title: g.title,
     items: g.items
-      .filter((i) => (i.roles as string[]).includes(role))
+      .filter((i) => (i.roles as string[]).includes(role) || (inSandbox && i.href === "/sandbox"))
       .map((i) => ({ label: i.label, href: i.href })),
   })).filter((g) => g.items.length > 0)
 }

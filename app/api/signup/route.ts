@@ -97,7 +97,7 @@ export async function POST(req: Request) {
               employeeCode: "EMP0001",
               firstName: firstName || name,
               lastName: rest.join(" "),
-              designation: "HR Administrator",
+              designation: "Super Admin",
             },
           })
 

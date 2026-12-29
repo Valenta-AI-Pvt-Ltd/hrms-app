@@ -96,12 +96,13 @@ type Props = {
   orgName: string
   plan: string
   role: string
+  sandbox?: boolean
   /** Phone and tablet: whether the slide-out menu is open. */
   open?: boolean
   onClose?: () => void
 }
 
-export function Sidebar({ orgSlug, orgName, plan, role, open = false, onClose }: Props) {
+export function Sidebar({ orgSlug, orgName, plan, role, sandbox = false, open = false, onClose }: Props) {
   const pathname = usePathname()
 
   // Only show the items this role can use, and drop sections that end up empty
@@ -129,7 +130,11 @@ export function Sidebar({ orgSlug, orgName, plan, role, open = false, onClose }:
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-[15px] 3xl:text-base font-semibold truncate">{orgName}</p>
-            <p className="text-xs 3xl:text-[13px] text-white/60 capitalize">{plan.toLowerCase()} plan</p>
+            {sandbox ? (
+              <p className="mt-0.5 inline-block rounded bg-amber-400 px-1.5 text-[11px] font-bold uppercase tracking-wide text-ink">Sandbox</p>
+            ) : (
+              <p className="text-xs 3xl:text-[13px] text-white/60 capitalize">{plan.toLowerCase()} plan</p>
+            )}
           </div>
           <button
             type="button"

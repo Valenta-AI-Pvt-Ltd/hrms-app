@@ -10,7 +10,12 @@ export type Actor = {
   orgSlug: string
   role: Role
   employeeId: string | null
+  /** Set only inside a sandbox: the real admin behind this test person, and the company they came from. */
+  sandbox?: { id: string; name: string; realUserId: string; homeOrgId: string; homeSlug: string }
 }
+
+/** Who may open a sandbox. Checked again on every request made inside it. */
+export const SANDBOX_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN"]
 
 // The person is not signed in, is switched off, or has no access.
 export class AuthError extends Error {
@@ -45,7 +50,7 @@ async function loadUser(id: string) {
         isActive: true,
         orgId: true,
         sessionVersion: true,
-        org: { select: { slug: true } },
+        org: { select: { slug: true, sandboxOfId: true, sandboxCopy: { select: { id: true, name: true, orgId: true, archivedAt: true, org: { select: { slug: true } } } } } },
         employee: { select: { id: true } },
       },
     })
@@ -65,6 +70,22 @@ async function loadUser(id: string) {
 
 const loadUserCached = cache(loadUser)
 
+/**
+ * A sandbox can only be reached by switching into it from the real company. So a session in a sandbox
+ * must name the real admin, and that admin must still be allowed to be there: active, in the company the
+ * sandbox belongs to, an admin, and signed in since their last password reset. The other way round, a
+ * session that names a real admin must be in a sandbox. Anything else is refused.
+ */
+async function sandboxOf(org: { sandboxOfId: string | null; sandboxCopy: { id: string; name: string; orgId: string; archivedAt: Date | null; org: { slug: string } } | null }, realUserId: string | undefined, realSessionVersion: number | undefined): Promise<Actor["sandbox"]> {
+  if (!org.sandboxOfId && !realUserId) return undefined
+  const box = org.sandboxCopy
+  if (!org.sandboxOfId || !realUserId || !box || box.archivedAt || box.orgId !== org.sandboxOfId) throw new AuthError("Not signed in")
+  const real = await loadUserCached(realUserId)
+  if (!real || !real.isActive || real.orgId !== org.sandboxOfId || !SANDBOX_ROLES.includes(real.role) || real.sessionVersion !== (realSessionVersion ?? 0))
+    throw new AuthError("Not signed in")
+  return { id: box.id, name: box.name, realUserId: real.id, homeOrgId: box.orgId, homeSlug: box.org.slug }
+}
+
 export async function requireActor(orgSlug?: string, roles?: Role[]): Promise<Actor> {
   const session = await auth()
   const id = session?.user?.id
@@ -74,6 +95,7 @@ export async function requireActor(orgSlug?: string, roles?: Role[]): Promise<Ac
   if (!user || !user.isActive || !user.orgId || !user.org) throw new AuthError("Not allowed")
   // Signed in before the password was reset: refused at once, without waiting for the token's own check
   if (user.sessionVersion !== (session.user.sessionVersion ?? 0)) throw new AuthError("Not signed in")
+  const sandbox = await sandboxOf(user.org, session.user.sandboxRealUserId, session.user.sandboxRealSessionVersion)
   if (orgSlug && user.org.slug !== orgSlug) throw new AuthError("Not found")
   if (roles && !roles.includes(user.role)) throw new AuthError("Not allowed")
 
@@ -83,6 +105,7 @@ export async function requireActor(orgSlug?: string, roles?: Role[]): Promise<Ac
     orgSlug: user.org.slug,
     role: user.role,
     employeeId: user.employee?.id ?? null,
+    ...(sandbox ? { sandbox } : {}),
   }
 }
 

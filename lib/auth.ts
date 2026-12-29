@@ -5,6 +5,7 @@ import { unscopedPrisma } from "@/lib/prisma"
 import { compare } from "bcryptjs"
 import type { Role } from "@prisma/client"
 import { isBlocked, recordFailure, clearFailures, ipFrom } from "@/lib/rate-limit"
+import { redeemTicket } from "@/lib/sandbox-ticket"
 
 const DUMMY_HASH = "$2a$12$CwTycUXWue0Thq9StjUM0uJ8.7n0m0c5Y2hQ6Fz3sQ7xK9w1bq5aS"
 
@@ -29,7 +30,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           const org = await unscopedPrisma.organization.findUnique({
             where: { slug: credentials.orgSlug as string },
           })
-          const user = org
+          // Nobody signs in to a sandbox: it is opened from inside the real company
+          const user = org && !org.sandboxOfId
             ? await unscopedPrisma.user.findFirst({
                 where: {
                   orgId: org.id,
@@ -52,6 +54,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         }
       },
     }),
+    // Moves an admin into or out of a sandbox. The one-time ticket is made and used on the server only.
+    Credentials({
+      id: "sandbox",
+      name: "Sandbox",
+      credentials: { ticket: { type: "text" } },
+      async authorize(credentials) {
+        try {
+          return await redeemTicket(credentials?.ticket)
+        } catch (e) {
+          console.error("[sandbox] ticket", e)
+          return null
+        }
+      },
+    }),
   ],
   callbacks: {
         async jwt({ token, user }) {
@@ -60,6 +76,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
       // From the row the password was checked against, so a reset at the same moment still ends this session
       if (user) token.sessionVersion = (user as { sessionVersion?: number }).sessionVersion ?? 0
+      // Only a sandbox ticket sets these; any other sign-in clears them
+      if (user) {
+        const real = user as { sandboxRealUserId?: string; sandboxRealSessionVersion?: number }
+        token.sandboxRealUserId = real.sandboxRealUserId
+        token.sandboxRealSessionVersion = real.sandboxRealSessionVersion
+      }
 
       const now = Date.now()
       const checkedAt = (token.checkedAt as number | undefined) ?? 0
@@ -92,12 +114,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         session.user.isActive = token.isActive as boolean
         session.user.orgId = token.orgId as string | null
         session.user.sessionVersion = (token.sessionVersion as number | undefined) ?? 0
+        session.user.sandboxRealUserId = token.sandboxRealUserId as string | undefined
+        session.user.sandboxRealSessionVersion = token.sandboxRealSessionVersion as number | undefined
       }
       return session
     },
     async signIn({ user, account }) {
       if (!user.email) return false
-      if (account?.provider !== "credentials") {
+      if (account?.provider !== "credentials" && account?.provider !== "sandbox") {
         const existingUser = await unscopedPrisma.user.findFirst({
           where: { email: user.email, isActive: false },
         })
@@ -134,6 +158,9 @@ declare module "next-auth" {
       isActive: boolean
       orgId: string | null
       sessionVersion?: number
+      /** Inside a sandbox: the real admin. See requireActor in lib/access.ts. */
+      sandboxRealUserId?: string
+      sandboxRealSessionVersion?: number
     }
   }
 }

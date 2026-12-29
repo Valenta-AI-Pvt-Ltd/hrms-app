@@ -112,11 +112,13 @@ type AccrualType = { id: string; daysAllowed: number; accrual: string; lapseEach
 /**
  * Before a type given in parts changes its rule: the people whose balance (this year or later) would
  * then give fewer days than they have already used or asked for. Their names, with the year when it is
- * not `fromYear`. The type must already hold its new settings (inside the saving transaction).
+ * not `fromYear`. The type must already hold its new settings (inside the saving transaction), or pass
+ * them as `rule` to ask what would happen without saving anything.
  */
-export async function blockedByAllowance(db: Db, orgId: string, leaveTypeId: string, fromYear: number): Promise<string[]> {
-  const type = await db.leaveType.findFirst({ where: { id: leaveTypeId, orgId }, select: { id: true, daysAllowed: true, accrual: true, lapseEachPeriod: true } })
-  if (!type) return []
+export async function blockedByAllowance(db: Db, orgId: string, leaveTypeId: string, fromYear: number, rule?: { daysAllowed: number; accrual: string; lapseEachPeriod: boolean }): Promise<string[]> {
+  const saved = await db.leaveType.findFirst({ where: { id: leaveTypeId, orgId }, select: { id: true, daysAllowed: true, accrual: true, lapseEachPeriod: true } })
+  if (!saved) return []
+  const type = { ...saved, ...rule }
   const rows = await db.leaveBalance.findMany({
     where: { orgId, leaveTypeId, year: { gte: fromYear } },
     select: {

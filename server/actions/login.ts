@@ -36,7 +36,7 @@ export async function findWorkspaces(
   // unknown email make the same number of database round trips and take the same time.
   const orgIds = [...new Set(users.map((u) => u.orgId).filter((id): id is string => !!id))]
   const orgs = await unscopedPrisma.organization.findMany({
-    where: { id: { in: orgIds.length > 0 ? orgIds : ["none"] } },
+    where: { id: { in: orgIds.length > 0 ? orgIds : ["none"] }, sandboxOfId: null }, // nobody signs in to a sandbox
     select: { id: true, slug: true, name: true },
   })
   const orgById = new Map(orgs.map((o) => [o.id, o] as const))

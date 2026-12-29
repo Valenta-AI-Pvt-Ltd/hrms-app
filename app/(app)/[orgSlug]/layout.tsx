@@ -4,6 +4,8 @@ import { redirect, notFound } from "next/navigation"
 import { requireActor, isServiceError, type Actor } from "@/lib/access"
 import { unscopedPrisma } from "@/lib/prisma"
 import { AppShell } from "@/components/nav/app-shell"
+import { SandboxBanner } from "@/components/sandbox/banner"
+import { testPeople } from "@/server/sandbox/pages"
 
 export default async function AppLayout({
   children,
@@ -21,13 +23,18 @@ export default async function AppLayout({
     // A database or network failure is not the same as being signed out: show the error page
     if (isServiceError(e)) throw e
     // Signed in but wrong workspace ("Not found"): show not found.
-    if (e instanceof Error && e.message === "Not found") notFound()
+    if (e instanceof Error && e.message === "Not found") {
+      // An old tab or bookmark of the real company while a sandbox is open: go to the sandbox, where the way out is
+      const here = await requireActor().catch(() => null)
+      if (here?.sandbox?.homeSlug === orgSlug) redirect(`/${here.orgSlug}/settings/sandbox`)
+      notFound()
+    }
     // Signed out, or switched off: go to login.
     actor = null
   }
   if (!actor) redirect("/login")
 
-  const [org, user, unread, display] = await Promise.all([
+  const [org, user, unread, display, people] = await Promise.all([
     unscopedPrisma.organization.findUnique({
       where: { id: actor.orgId },
       select: { name: true, plan: true },
@@ -40,6 +47,7 @@ export default async function AppLayout({
       where: { userId: actor.userId, orgId: actor.orgId, isRead: false },
     }),
     getDisplay(),
+    actor.sandbox ? testPeople(actor.orgId) : [],
   ])
   if (!org) notFound()
 
@@ -53,6 +61,8 @@ export default async function AppLayout({
       userImage={user?.image ?? null}
       role={actor.role}
       unread={unread}
+      sandbox={!!actor.sandbox}
+      banner={actor.sandbox && <SandboxBanner orgSlug={orgSlug} name={actor.sandbox.name} people={people} me={actor.userId} />}
     >
       <DisplayProvider timeZone={display.timeZone} companyTimeZone={display.companyTimeZone} dateFormat={display.dateFormat}>
         {children}
