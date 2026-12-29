@@ -159,6 +159,7 @@ export default async function EmployeeProfilePage({
   const canSeePrivate = isHr || isSelf || isTheirManager
   const canSeePersonal = isHr || isSelf // personal email, marital status, date of birth
   const canInvite = isHr && !isSelf
+  const hasPassword = canInvite && (await unscopedPrisma.user.count({ where: { id: employee.userId, passwordHash: { not: null } } })) > 0
   const canEdit = isHr || isSelf
 
   // This year's balances through the shared function (creates missing rows, applies carry forward)
@@ -521,7 +522,7 @@ export default async function EmployeeProfilePage({
 
           {canInvite && employee.status !== "SEPARATED" && (
             <Card title="Sign-in access" action={<KeyRound className="h-5 w-5 text-muted" aria-hidden />}>
-              <InviteButton orgSlug={orgSlug} employeeId={employee.id} />
+              <InviteButton orgSlug={orgSlug} employeeId={employee.id} hasPassword={hasPassword} />
             </Card>
           )}
 

@@ -58,6 +58,9 @@ model Organization {
   sandboxCopies    Organization[]       @relation("SandboxCopies")
   sandboxes        Sandbox[]            @relation("SandboxHome")
   sandboxCopy      Sandbox?             @relation("SandboxCopy") // set only on the copy in use now
+  emailTemplates EmailTemplate[]
+  emailDesigns EmailDesign[]
+  emailImages EmailImage[]
 
   @@index([sandboxOfId])
   @@map("organizations")
@@ -91,6 +94,11 @@ model OrganizationInvite {
   expiresAt   DateTime
   usedAt      DateTime?
   invitedById String
+  codeHash    String? // the one-time code, see server/link-code.ts
+  codeExpiry  DateTime?
+  codeTries   Int          @default(0)
+  codesSent   Int          @default(0)
+  ticketHash  String? // given for the right code, needed to set the password
   createdAt   DateTime     @default(now())
   org         Organization @relation(fields: [orgId], references: [id])
 
@@ -150,6 +158,11 @@ model PasswordReset {
   tokenHash String    @unique
   expiresAt DateTime
   usedAt    DateTime?
+  codeHash   String? // the one-time code, see server/link-code.ts
+  codeExpiry DateTime?
+  codeTries  Int       @default(0)
+  codesSent  Int       @default(0)
+  ticketHash String? // given for the right code, needed to set the password
   createdAt DateTime  @default(now())
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -2570,4 +2583,63 @@ model SandboxTicket {
 
   @@index([expiresAt])
   @@map("sandbox_tickets")
+}
+
+/// Who else gets one email of lib/email-templates.ts, whether it is on, and the design in use. No row: the original.
+model EmailTemplate {
+  id          String       @id @default(cuid())
+  orgId       String
+  event       String
+  enabled     Boolean? // empty: the email's own default
+  designId    String? // the design in use; empty: the original
+  toPeople    String[] // "user:<id>", "email:<address>", "manager" or "hr"
+  ccPeople    String[]
+  updatedById String
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  design      EmailDesign? @relation(fields: [designId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, event])
+  @@map("email_templates")
+}
+
+/// An email designed in the email builder. The draft (design) and what is sent (publishedDesign) are kept apart.
+model EmailDesign {
+  id               String          @id @default(cuid())
+  orgId            String
+  event            String // the email it is for: this decides which placeholders it has
+  name             String
+  description      String          @default("")
+  subject          String
+  design           Json
+  rev              Int             @default(1) // goes up with every save, so two editors cannot overwrite each other
+  publishedRev     Int? // the rev that was published last; empty: never
+  publishedSubject String?
+  publishedDesign  Json?
+  publishedAt      DateTime?
+  createdById      String
+  updatedById      String
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  org              Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  usedBy           EmailTemplate[]
+
+  @@index([orgId, event])
+  @@map("email_designs")
+}
+
+/// A picture in an email. Anybody with the link can see it, because email apps load it without signing in.
+model EmailImage {
+  id          String       @id // 32 random hex characters: the link cannot be guessed
+  orgId       String
+  fileUrl     String // where lib/storage keeps it
+  contentType String
+  fileSize    Int
+  createdById String
+  createdAt   DateTime     @default(now())
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@map("email_images")
 }

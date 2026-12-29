@@ -3,12 +3,12 @@ import { tmpdir } from "os"
 import path from "path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-const smtp = vi.hoisted(() => ({ options: [] as unknown[], sent: [] as unknown[], fail: false }))
+const smtp = vi.hoisted(() => ({ options: [] as unknown[], sent: [] as unknown[], rejected: [] as string[], fail: false }))
 vi.mock("nodemailer", () => ({
   default: {
     createTransport: (o: unknown) => {
       smtp.options.push(o)
-      return { sendMail: async (m: unknown) => { if (smtp.fail) throw new Error("535 bad login"); smtp.sent.push(m) } }
+      return { sendMail: async (m: unknown) => { if (smtp.fail) throw new Error("535 bad login"); smtp.sent.push(m); return { rejected: smtp.rejected } } }
     },
   },
 }))
@@ -49,6 +49,17 @@ describe("sendMail through Gmail SMTP", () => {
     for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v)
   }
   const mail = { to: "new.joiner@example.com", subject: "Hello", html: "<p>Hi</p>" }
+
+  it("sends to several people and CC, and fails when the person it is for is refused", async () => {
+    set({ SMTP_USER: "hrms@example.com", SMTP_PASS: "several people" })
+    await sendMail({ ...mail, to: ["a@example.com", "b@example.com"], cc: ["c@example.com"] })
+    expect(smtp.sent.at(-1)).toMatchObject({ to: ["a@example.com", "b@example.com"], cc: ["c@example.com"] })
+    smtp.rejected = ["c@example.com"]
+    expect(await sendMail({ ...mail, to: "a@example.com", cc: ["c@example.com"] })).toBe("sent")
+    smtp.rejected = ["A@example.com"]
+    await expect(sendMail({ ...mail, to: ["a@example.com", "b@example.com"] })).rejects.toThrow("refused")
+    smtp.rejected = []
+  })
 
   it("is off without a user and an app password", async () => {
     set({ SMTP_USER: "hrms@example.com" })

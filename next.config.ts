@@ -46,7 +46,11 @@ const nextConfig: NextConfig = {
   },
   serverExternalPackages: ["@prisma/client", "prisma", "bcryptjs"],
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }]
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // The email builder also shows pictures from other sites, as the email itself will
+      { source: "/:org/settings/email-templates/:path*", headers: [{ key: "Content-Security-Policy", value: csp.replace("img-src 'self'", "img-src 'self' https:") }] },
+    ]
   },
 }
 

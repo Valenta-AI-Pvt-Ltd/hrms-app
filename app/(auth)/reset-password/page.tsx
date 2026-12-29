@@ -1,15 +1,15 @@
 import Link from "next/link"
 import { ArrowLeft, Info } from "lucide-react"
 import { AuthShell, primaryButtonClass } from "@/components/auth/auth-shell"
-import { ResetForm } from "@/components/auth/reset-form"
-import { checkResetLink } from "@/server/actions/password-reset"
+import { LinkForm } from "@/components/auth/link-form"
+import { linkState } from "@/server/link-code"
 
 export const metadata = { title: "Set a new password" }
 
 /** Step 2 of password reset: the page the emailed link opens. */
 export default async function ResetPasswordPage({ searchParams }: { searchParams: Promise<{ token?: string }> }) {
   const { token = "" } = await searchParams
-  const usable = await checkResetLink(token)
+  const link = await linkState("reset", token)
 
   return (
     <AuthShell>
@@ -19,11 +19,11 @@ export default async function ResetPasswordPage({ searchParams }: { searchParams
 
       <div className="mb-6">
         <h2 className="text-[30px] font-bold tracking-tight text-ink">Set a new password</h2>
-        {usable && <p className="text-[15px] text-muted mt-2">Choose a new password for your account.</p>}
+        {link && <p className="text-[15px] text-muted mt-2">Choose a new password for your account.</p>}
       </div>
 
-      {usable ? (
-        <ResetForm token={token} />
+      {link ? (
+        <LinkForm kind="reset" token={token} email={link.email} codeNeeded={link.codeNeeded} />
       ) : (
         <div className="space-y-5">
           <div role="alert" className="flex items-start gap-3 rounded-xl bg-amber-50 px-4 py-3.5 text-sm text-amber-900 ring-1 ring-inset ring-amber-200">
