@@ -13,7 +13,6 @@ export type GeneralResult = { ok: boolean; message?: string }
 export type GeneralInput = {
   weeklyHours: number
   timesheetMaxRows: number
-  helpdeskCategories: string[]
   aiEnabled: boolean
 }
 
@@ -25,14 +24,9 @@ export async function updateGeneralSettings(orgSlug: string, input: GeneralInput
     if (!allowCall(`general:${actor.userId}`, 30, 60 * 60 * 1000))
       return { ok: false, message: "Too many changes. Try again later." }
 
-    const categories = (Array.isArray(input?.helpdeskCategories) ? input.helpdeskCategories : [])
-      .map((c) => String(c).trim())
-      .filter(Boolean)
-
     const r = await updateOrgSettings(actor, {
       weeklyHours: Number(input?.weeklyHours),
       timesheetMaxRows: Number(input?.timesheetMaxRows),
-      helpdeskCategories: categories,
       ai: { enabled: input?.aiEnabled === true },
     })
     if (!r.ok) return { ok: false, message: r.message === "Not allowed" ? "You do not have permission to do this" : r.message }

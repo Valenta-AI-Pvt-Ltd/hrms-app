@@ -19,14 +19,58 @@ const iconBtn = "flex h-8 w-8 items-center justify-center rounded-lg text-muted 
 
 export function ManageCases({ orgSlug, categories, faqs }: { orgSlug: string; categories: CategoryCard[]; faqs: FaqItem[] }) {
   const { pending, message, run } = useRun()
-  const [editCat, setEditCat] = useState<CategoryCard | null | "new">(null)
   const [editFaq, setEditFaq] = useState<FaqItem | null | "new">(null)
 
   return (
     <div className="space-y-6">
       <RunMessage message={message} />
 
-      {/* Categories */}
+      <CategoryList orgSlug={orgSlug} categories={categories} />
+
+      {/* FAQs */}
+      <section className="overflow-hidden rounded-2xl border border-line bg-white">
+        <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+          <div>
+            <h2 className="text-[15px] font-semibold text-ink">FAQ answers</h2>
+            <p className="text-[13px] text-muted">Shown on the FAQ tab when published</p>
+          </div>
+          <button type="button" onClick={() => setEditFaq("new")} className={cn(mainBtn, "h-9 px-4 text-[13px]")}><Plus className="h-4 w-4" aria-hidden /> Add FAQ</button>
+        </div>
+        {faqs.length === 0 ? (
+          <p className="px-5 py-10 text-center text-sm text-muted">No FAQs yet. Add common questions and answers here.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {faqs.map((f, i) => (
+              <li key={f.id} className="flex items-center gap-3 px-4 py-3 sm:px-5">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-ink">{f.question}</span>
+                  <span className="block truncate text-xs text-muted">{f.category ? `${f.category} · ` : ""}{f.answer}</span>
+                </span>
+                <button type="button" disabled={pending} onClick={() => run(() => saveFaqAction(orgSlug, { question: f.question, answer: f.answer, categoryId: f.categoryId, published: !f.published }, f.id))} className={toggleCls(f.published)}>{f.published ? "Published" : "Draft"}</button>
+                <span className="hidden items-center sm:flex">
+                  <button type="button" disabled={pending || i === 0} onClick={() => run(() => moveFaqAction(orgSlug, f.id, "up"))} aria-label="Move up" className={iconBtn}><ChevronUp className="h-4 w-4" aria-hidden /></button>
+                  <button type="button" disabled={pending || i === faqs.length - 1} onClick={() => run(() => moveFaqAction(orgSlug, f.id, "down"))} aria-label="Move down" className={iconBtn}><ChevronDown className="h-4 w-4" aria-hidden /></button>
+                </span>
+                <button type="button" onClick={() => setEditFaq(f)} aria-label="Edit FAQ" className={iconBtn}><Pencil className="h-4 w-4" aria-hidden /></button>
+                <button type="button" disabled={pending} onClick={() => window.confirm("Remove this FAQ?") && run(() => removeFaqAction(orgSlug, f.id))} aria-label="Remove FAQ" className={cn(iconBtn, "hover:bg-red-50 hover:text-red-700")}><Trash2 className="h-4 w-4" aria-hidden /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {editFaq !== null && <FaqForm orgSlug={orgSlug} categories={categories} editing={editFaq === "new" ? null : editFaq} onClose={() => setEditFaq(null)} />}
+    </div>
+  )
+}
+
+/** The Ask Us categories with everything HR can do to them. Also shown on Settings > General. */
+export function CategoryList({ orgSlug, categories }: { orgSlug: string; categories: CategoryCard[] }) {
+  const { pending, message, run } = useRun()
+  const [editCat, setEditCat] = useState<CategoryCard | null | "new">(null)
+  return (
+    <div className="space-y-3">
+      <RunMessage message={message} />
       <section className="overflow-hidden rounded-2xl border border-line bg-white">
         <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
           <div>
@@ -61,41 +105,7 @@ export function ManageCases({ orgSlug, categories, faqs }: { orgSlug: string; ca
           </ul>
         )}
       </section>
-
-      {/* FAQs */}
-      <section className="overflow-hidden rounded-2xl border border-line bg-white">
-        <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-          <div>
-            <h2 className="text-[15px] font-semibold text-ink">FAQ answers</h2>
-            <p className="text-[13px] text-muted">Shown on the FAQ tab when published</p>
-          </div>
-          <button type="button" onClick={() => setEditFaq("new")} className={cn(mainBtn, "h-9 px-4 text-[13px]")}><Plus className="h-4 w-4" aria-hidden /> Add FAQ</button>
-        </div>
-        {faqs.length === 0 ? (
-          <p className="px-5 py-10 text-center text-sm text-muted">No FAQs yet. Add common questions and answers here.</p>
-        ) : (
-          <ul className="divide-y divide-line">
-            {faqs.map((f, i) => (
-              <li key={f.id} className="flex items-center gap-3 px-4 py-3 sm:px-5">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-ink">{f.question}</span>
-                  <span className="block truncate text-xs text-muted">{f.category ? `${f.category} · ` : ""}{f.answer}</span>
-                </span>
-                <button type="button" disabled={pending} onClick={() => run(() => saveFaqAction(orgSlug, { question: f.question, answer: f.answer, categoryId: f.categoryId, published: !f.published }, f.id))} className={toggleCls(f.published)}>{f.published ? "Published" : "Draft"}</button>
-                <span className="hidden items-center sm:flex">
-                  <button type="button" disabled={pending || i === 0} onClick={() => run(() => moveFaqAction(orgSlug, f.id, "up"))} aria-label="Move up" className={iconBtn}><ChevronUp className="h-4 w-4" aria-hidden /></button>
-                  <button type="button" disabled={pending || i === faqs.length - 1} onClick={() => run(() => moveFaqAction(orgSlug, f.id, "down"))} aria-label="Move down" className={iconBtn}><ChevronDown className="h-4 w-4" aria-hidden /></button>
-                </span>
-                <button type="button" onClick={() => setEditFaq(f)} aria-label="Edit FAQ" className={iconBtn}><Pencil className="h-4 w-4" aria-hidden /></button>
-                <button type="button" disabled={pending} onClick={() => window.confirm("Remove this FAQ?") && run(() => removeFaqAction(orgSlug, f.id))} aria-label="Remove FAQ" className={cn(iconBtn, "hover:bg-red-50 hover:text-red-700")}><Trash2 className="h-4 w-4" aria-hidden /></button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
       {editCat !== null && <CategoryForm orgSlug={orgSlug} editing={editCat === "new" ? null : editCat} onClose={() => setEditCat(null)} />}
-      {editFaq !== null && <FaqForm orgSlug={orgSlug} categories={categories} editing={editFaq === "new" ? null : editFaq} onClose={() => setEditFaq(null)} />}
     </div>
   )
 }
