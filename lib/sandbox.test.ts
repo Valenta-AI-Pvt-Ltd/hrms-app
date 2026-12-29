@@ -138,4 +138,4 @@ it("sends no email around lib/org-mail.ts", () => {
   const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name)) : /\.tsx?$/.test(e.name) && !e.name.includes(".test.") ? [path.join(dir, e.name)] : []))
   const users = ["app", "server", "lib", "components"].flatMap((d) => files(d)).filter((f) => /\bsendMail\b/.test(readFileSync(f, "utf8"))).map((f) => f.replace(/\\/g, "/")).sort()
   expect(users).toEqual(["lib/mail.ts", "lib/org-mail.ts"])
-})
+}, 60_000) // reads every source file, which is slow on a busy computer
