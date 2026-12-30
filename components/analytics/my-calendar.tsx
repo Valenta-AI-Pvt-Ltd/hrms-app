@@ -34,7 +34,7 @@ export function MyCalendar({ days, start }: { days: CalDay[]; start: string | nu
           return (
             <button
               key={d.date} type="button" onClick={() => setPicked(d.date)} aria-pressed={on} title={`${d.label}: ${look?.name ?? "Not yet"}`}
-              className={cn("flex aspect-square min-h-9 items-center justify-center rounded-[10px] text-[13px] font-semibold tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand", look?.cls ?? "border border-dashed border-[#9aa6b2] bg-white text-[#9aa6b2]", on && "ring-2 ring-ink ring-offset-1")}
+              className={cn("flex aspect-square min-h-9 items-center justify-center rounded-[10px] text-[13px] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand", look?.cls ?? "border border-dashed border-[#9aa6b2] bg-white text-[#9aa6b2]", on && "ring-2 ring-ink ring-offset-1")}
             >
               <span aria-hidden>{Number(d.date.slice(8))}</span><span className="sr-only">{d.label}: {look?.name ?? "not yet"}</span>
             </button>

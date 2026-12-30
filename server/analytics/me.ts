@@ -4,7 +4,7 @@ import { attendanceTotals, type DayState } from "@/lib/attendance"
 import { isoDay, orgToday } from "@/lib/dates"
 import { goalProgress } from "@/lib/goals"
 import { employeeContext } from "@/lib/holidays"
-import { monthEnd, monthStart, plusDays, readPeriod, type Asked } from "@/lib/analytics/period"
+import { monthEnd, monthStart, plusDays, type Asked } from "@/lib/analytics/period"
 import { round, type Chart } from "@/lib/analytics/view"
 import { available, entitled } from "@/lib/leave-math"
 import { getDisplay } from "@/lib/preferences"
@@ -17,7 +17,8 @@ import { myAttendance } from "@/server/attendance"
 import { need } from "@/server/analytics/scope"
 
 export type MyAnalytics = {
-  period: { preset: string; text: string }
+  /** Months as YYYY-MM: the one shown, and the first and last that can be picked. */
+  period: { month: string; min: string; max: string; current: boolean; text: string }
   totals: { present: number; home: number; leave: number; hours: number | null; workdays: number }
   days: { date: string; label: string; state: DayState; half: boolean; home: boolean; text: string }[]
   leave: { name: string; left: number; given: number }[]
@@ -34,8 +35,14 @@ export async function myAnalytics(actor: Actor, asked: Asked, now = new Date()):
   const { orgId } = actor
   const [settings, show] = await Promise.all([getOrgSettings(orgId), getDisplay()])
   const today = orgToday(settings.timezone, now)
-  // Whole months only: the calendar shows one
-  const p = readPeriod({ period: asked.period === "last" ? "last" : "month" }, today)
+  // Whole months only: the calendar shows one. From the month they joined (at most three years back) to this month.
+  const ym = (d: Date) => isoDay(d).slice(0, 7)
+  const joined = (await unscopedPrisma.employee.findUnique({ where: { id }, select: { joinDate: true } }))?.joinDate
+  const last = monthStart(today), floor = monthStart(today, -35)
+  const first = joined && monthStart(joined) > floor ? (monthStart(joined) > last ? last : monthStart(joined)) : floor
+  const raw = Array.isArray(asked.month) ? asked.month[0] : asked.month
+  const want = raw && /^\d{4}-(0[1-9]|1[0-2])$/.test(raw) ? new Date(`${raw}-01T00:00:00Z`) : asked.period === "last" ? monthStart(today, -1) : last
+  const p = { from: want > last ? last : want < first ? first : want }
   const to = monthEnd(p.from), yearFrom = monthStart(today, -11)
   const [mine, balances, leaves, ctx, goals] = await Promise.all([
     myAttendance(actor, { from: isoDay(p.from), to: isoDay(to) }), balancesFor(orgId, id, today.getUTCFullYear()),
@@ -71,7 +78,7 @@ export async function myAnalytics(actor: Actor, asked: Asked, now = new Date()):
     return round(n)
   }
   return {
-    period: { preset: p.preset, text: show.day(p.from, { month: "long", year: "numeric" }) },
+    period: { month: ym(p.from), min: ym(first), max: ym(last), current: p.from.getTime() === last.getTime(), text: show.day(p.from, { month: "long", year: "numeric" }) },
     totals: { present: t.present, home: days.filter((d) => d.home).length, leave: t.leave, hours: hours.length ? round(hours.reduce((a, x) => a + x, 0) / hours.length) : null, workdays: days.filter((d) => d.date <= isoDay(today) && !["weekend", "holiday", "upcoming", "outside"].includes(d.state)).length },
     days: days.map((d) => ({ date: d.date, label: show.day(d.date, { weekday: "long", day: "numeric", month: "long" }), state: d.state, half: d.half, home: d.home, text: say(d) })),
     leave: balances.filter((b) => entitled(b) > 0).map((b) => ({ name: b.name, left: round(available(b))!, given: round(entitled(b))! })),

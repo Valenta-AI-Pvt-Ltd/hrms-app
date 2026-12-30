@@ -1,9 +1,10 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { ArrowLeft, CalendarDays, Lock } from "lucide-react"
+import { ArrowLeft, Lock } from "lucide-react"
 import { ChartCard } from "@/components/analytics/chart-card"
 import { headBtn, ModuleHead } from "@/components/analytics/module-head"
 import { MyCalendar, type CalDay, type Look } from "@/components/analytics/my-calendar"
+import { MonthPicker } from "@/components/analytics/month-picker"
 import { requireActor, isServiceError } from "@/lib/access"
 import type { Asked } from "@/lib/analytics/period"
 import { cn } from "@/lib/utils"
@@ -43,9 +44,9 @@ export default async function MyAnalyticsPage({ params, searchParams }: { params
   const days: CalDay[] = m.days.map((d) => ({ date: d.date, label: d.label, look: lookOf(d), text: d.text }))
   const today = m.days.find((d) => d.state === "today" || d.state === "in_progress")?.date ?? [...m.days].reverse().find((d) => d.state !== "upcoming")?.date ?? null
   const figures: [string, string | number, string, string][] = [
-    ["Present", m.totals.present, "days", `Of ${m.totals.workdays} working ${m.totals.workdays === 1 ? "day" : "days"} so far`],
+    ["Present", m.totals.present, "days", `Of ${m.totals.workdays} working ${m.totals.workdays === 1 ? "day" : "days"}${m.period.current ? " so far" : ""}`],
     ["From home", m.totals.home, "days", "Included in present"],
-    ["Leave", m.totals.leave, "days", "Approved, in this month"],
+    ["Leave", m.totals.leave, "days", m.period.current ? "Approved, in this month" : `Approved, in ${m.period.text}`],
     ["Average", m.totals.hours === null ? "–" : m.totals.hours, m.totals.hours === null ? "" : "h", "Per day worked, breaks included"],
   ]
 
@@ -53,7 +54,7 @@ export default async function MyAnalyticsPage({ params, searchParams }: { params
     <div className="space-y-4">
       {head}
       {banner}
-      <nav aria-label="Month" className="flex flex-wrap gap-2">{[["month", "This month"], ["last", "Last month"]].map(([k, name]) => <Link key={k} href={`${base}/analytics/me${k === "last" ? "?period=last" : ""}`} aria-current={m.period.preset === k ? "page" : undefined} className={cn("inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border px-3 text-[13px] font-semibold", m.period.preset === k ? "border-brand bg-brand-tint text-ink" : "border-gray-300 bg-white text-ink hover:border-brand")}><CalendarDays className="h-[15px] w-[15px]" aria-hidden />{name}</Link>)}</nav>
+      <MonthPicker href={`${base}/analytics/me`} value={m.period.month} min={m.period.min} max={m.period.max} />
       <section aria-label={`Figures for ${m.period.text}`} className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {figures.map(([label, value, unit, note]) => <div key={label} className="flex flex-col gap-1 rounded-2xl border border-line bg-white p-4"><span className="text-[13px] font-semibold text-muted">{label}</span><span className="text-[28px] font-bold leading-tight tabular-nums text-ink">{value}{unit && <span className="text-sm font-semibold text-muted"> {unit}</span>}</span><span className="text-xs text-muted">{note}</span></div>)}
       </section>

@@ -192,6 +192,21 @@ describe.skipIf(!enabled)("Analytics", () => {
     expect(await myAnalytics({ ...who.asha, employeeId: null }, {}, now)).toBeNull()
   })
 
+  it("lets people pick any month from the one they joined to this one", async () => {
+    const { myAnalytics } = await import("@/server/analytics/me")
+    const pick = async (month?: string) => (await myAnalytics(who.asha, month ? { month } : {}, now))!
+    const june = await pick()
+    expect(june.period).toMatchObject({ month: "2026-06", min: "2025-01", max: "2026-06", current: true })
+    const may = await pick("2026-05")
+    expect(may.period).toMatchObject({ month: "2026-05", current: false })
+    expect(may.days[0].date).toBe("2026-05-01")
+    expect(may.days.at(-1)?.date).toBe("2026-05-31")
+    expect(may.totals).toMatchObject({ home: 0, leave: 0 })
+    expect((await pick("2027-01")).period.month).toBe("2026-06") // not after this month
+    expect((await pick("2019-03")).period.month).toBe("2025-01") // not before joining
+    expect((await pick("2026-13")).period.month).toBe("2026-06") // not a month
+  })
+
   it("exports the page for the same people and writes it down", async () => {
     const { GET } = await import("@/app/api/export/analytics/route")
     const get = (k: string, name: string) => { session.actor = who[k]; return GET(new Request(`http://localhost/api/export/analytics?orgSlug=${org.slug}&view=${name}&period=own&from=2026-06-08&to=2026-06-12`)) }
