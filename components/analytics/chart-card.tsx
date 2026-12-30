@@ -20,7 +20,7 @@ export function ChartCard({ chart, onPick, onClear, className }: { chart: Chart;
       {!table && !empty && !chart.hidden && <Legend chart={chart} />}
       {/* Only the table scrolls. A scrollbar around the plot changes its size, the plot redraws to fit, and the two chase each other. */}
       <div className={cn("min-h-0 flex-1", table ? "" : "overflow-hidden")}>
-        {chart.hidden ? <Quiet icon={EyeOff} title="Hidden">{chart.hidden}</Quiet> : empty ? <Quiet icon={ChartNoAxesColumn} title="Nothing in this period" action={onClear && { label: "Clear filters", run: onClear }}>{onClear ? "Try a longer period or fewer filters." : "Try a longer period."}</Quiet> : table ? <ChartTable chart={chart} /> : (
+        {chart.hidden ? <Quiet icon={EyeOff} title="Hidden">{chart.hidden}</Quiet> : empty ? <Quiet icon={ChartNoAxesColumn} title="Nothing in this period" action={onClear && { label: "Clear filters", run: onClear }}>{onClear ? "Try another period or fewer filters." : "Try another period."}</Quiet> : table ? <ChartTable chart={chart} /> : (
           <Safe key={chart.id}><div className="h-full" role="group" aria-label={describe(chart)}><Plot chart={chart} onPick={onPick} /></div></Safe>
         )}
       </div>

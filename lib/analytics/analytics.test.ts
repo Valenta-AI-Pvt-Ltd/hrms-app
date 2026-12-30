@@ -20,6 +20,20 @@ describe("the period", () => {
       expect(daysIn(readPeriod({ period: "own", from, to }, today))).toBe(30)
     expect(daysIn(readPeriod({ period: "own", from: "2026-12-01", to: "2026-12-03" }, today))).toBe(3)
   })
+  it("shows a picked month or year, and compares with the one before", () => {
+    const feb = readPeriod({ period: "m", month: "2024-02" }, today)
+    expect([feb.preset, feb.from, feb.to, feb.before.from, feb.before.to]).toEqual(["m", d("2024-02-01"), d("2024-02-29"), d("2024-01-01"), d("2024-01-29")])
+    const mar = readPeriod({ period: "m", month: "2026-03" }, today) // 31 days, February has 28
+    expect([mar.before.from, mar.before.to]).toEqual([d("2026-02-01"), d("2026-02-28")])
+    expect(readPeriod({ period: "m", month: "2026-12" }, today)).toMatchObject({ from: d("2026-12-01"), to: today, before: { from: d("2026-11-01"), to: d("2026-11-30") } })
+    const y = readPeriod({ period: "y", year: "2025" }, today)
+    expect([y.from, y.to, y.before.from, y.before.to]).toEqual([d("2025-01-01"), d("2025-12-31"), d("2024-01-01"), d("2024-12-30")])
+    expect(readPeriod({ period: "y", year: "2026" }, today)).toMatchObject({ from: d("2026-01-01"), to: today })
+  })
+  it("falls back to 30 days for a month or year in the future, too far back, or not a month", () => {
+    for (const asked of [{ period: "m", month: "2027-01" }, { period: "m", month: "2026-13" }, { period: "m", month: "2010-05" }, { period: "m" }, { period: "y", year: "2027" }, { period: "y", year: "2016" }, { period: "y", year: "20x5" }])
+      expect(readPeriod(asked, today).preset).toBe("30")
+  })
   it("drops filter values that are not ids", () => expect(readFilters({ department: "a' or 1=1", location: ["loc1", "x"], type: "BOSS" })).toEqual({ department: "", location: "loc1", manager: "", type: "" }))
 })
 

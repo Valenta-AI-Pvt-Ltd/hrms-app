@@ -127,8 +127,13 @@ describe.skipIf(!enabled)("Analytics", () => {
     expect(figure(v, "AT-04").previous).toBeUndefined()
     expect(figure(v, "AT-04").value).toBe(1)
     expect(figure(v, "AT-05").value).toBe(1)
-    expect(figure(v, "AT-01").value).toBe(1)
-    expect(figure(v, "AT-02").value).toBe(2)
+    // A week in the past says nothing about today
+    expect(v.figures.some((f) => f.id === "AT-01" || f.id === "AT-02")).toBe(false)
+    expect(v.notes.join(" ")).not.toContain("Rates end yesterday")
+    const live = await view("boss", "attendance", { period: "7" })
+    expect(figure(live, "AT-01").value).toBe(1)
+    expect(figure(live, "AT-02").value).toBe(2)
+    expect(live.notes.join(" ")).toContain("Rates end yesterday")
     expect(v.notes.join(" ")).toContain("1 person does not use check-in")
     const daily = chart(v, "AT-C1").rows
     expect(daily.map((r) => r.rate)).toEqual([100, 100, 100, 50])

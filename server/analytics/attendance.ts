@@ -30,6 +30,9 @@ export async function todayLists(s: Scope) {
     active,
   }
 }
+/** Whether the period reaches today: only then do figures about today belong on the page. */
+export const reachesToday = (s: Scope) => s.period.to.getTime() >= s.today.getTime()
+
 export function todayFigures(t: Awaited<ReturnType<typeof todayLists>>): Figure[] {
   const share = (n: number, all: number, of: string) => (all ? `${Math.round((n / all) * 100)}% of ${of}` : undefined)
   return [
@@ -103,7 +106,7 @@ export async function attendanceView(s: Scope): Promise<View> {
   ]
   return {
     figures: [
-      ...todayFigures(t),
+      ...(reachesToday(s) ? todayFigures(t) : []),
       attendanceFigure(now, old),
       { id: "AT-07", label: "Average hours", value: hours(now), previous: hours(old), unit: "hours", why: "No check-outs in this period" },
       { id: "AT-04", label: "Late arrivals", value: n(now, "late"), previous: earlier(n(old, "late")), better: "down", unit: "checkins", behind: "late" },
@@ -114,9 +117,9 @@ export async function attendanceView(s: Scope): Promise<View> {
     charts,
     table: { title: "Departments", head: ["Department", "Attendance", "Absences per 100 days", "Late arrivals", "Average hours"], rows: departments.sort((x, y) => x.label.localeCompare(y.label)).map((d) => ({ label: d.label, ref: d.ref, cells: [rate(d.list) === null ? "–" : `${round(rate(d.list))}%`, round(absenceRate(d.list)), n(d.list, "late"), hours(d.list)] })) },
     notes: [
-      ...(t.dayOff ? [t.dayOff === "Weekend" ? "Today is a day off." : `Today is a day off: ${t.dayOff}.`] : []),
+      ...(t.dayOff && reachesToday(s) ? [t.dayOff === "Weekend" ? "Today is a day off." : `Today is a day off: ${t.dayOff}.`] : []),
       ...(notTracked.length ? [`${notTracked.length} ${notTracked.length === 1 ? "person does" : "people do"} not use check-in and ${notTracked.length === 1 ? "is" : "are"} not counted in the period.`] : []),
-      "Rates end yesterday, because today is not over.",
+      ...(reachesToday(s) ? ["Rates end yesterday, because today is not over."] : []),
     ],
   }
 }

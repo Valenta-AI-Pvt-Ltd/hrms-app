@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { ChevronDown, Loader2, SlidersHorizontal } from "lucide-react"
-import { PRESETS, type Filters } from "@/lib/analytics/period"
+import { PRESETS, YEARS_BACK, type Filters } from "@/lib/analytics/period"
 import type { FilterOptions } from "@/server/analytics/scope"
 import { cn } from "@/lib/utils"
 
@@ -31,7 +31,8 @@ export function FilterBar({ preset, from, to, today, filters, options, pending, 
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
-        <Pick label="Period" value={own ? "own" : preset} options={Object.entries(PRESETS).map(([id, name]) => ({ id, name }))} onChange={(v) => { setOwn(v === "own"); if (v !== "own") onSet({ period: v, from: "", to: "" }) }} />
+        <Pick label="Period" value={own ? "own" : preset} options={Object.entries(PRESETS).map(([id, name]) => ({ id, name }))} onChange={(v) => { setOwn(v === "own"); if (v !== "own") onSet({ period: v, from: "", to: "", month: v === "m" ? today.slice(0, 7) : "", year: v === "y" ? today.slice(0, 4) : "" }) }} />
+        {!own && (preset === "m" || preset === "y") && <MonthYear month={preset === "m" ? from.slice(0, 7) : null} year={from.slice(0, 4)} today={today} onSet={onSet} />}
         <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="inline-flex h-10 flex-shrink-0 items-center gap-2 rounded-full border border-line bg-white px-4 text-sm font-medium text-ink sm:hidden"><SlidersHorizontal className="h-4 w-4" aria-hidden /> Filters{active > 0 && ` (${active})`}</button>
         <div className={cn("hidden flex-wrap gap-2 sm:flex")}><Groups filters={filters} options={options} onSet={onSet} /></div>
         {active > 0 && <button type="button" onClick={() => onSet({ department: "", location: "", type: "", manager: "" })} className="hidden whitespace-nowrap px-2 text-sm font-semibold text-brand hover:text-brand-dark sm:block">Clear filters</button>}
@@ -46,6 +47,23 @@ export function FilterBar({ preset, from, to, today, filters, options, pending, 
         </form>
       )}
     </div>
+  )
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+/** The month and year of the "A month" and "A year" periods. Months after this one cannot be picked. */
+function MonthYear({ month, year, today, onSet }: { month: string | null; year: string; today: string; onSet: Set }) {
+  const [ty, tm] = [Number(today.slice(0, 4)), Number(today.slice(5, 7))]
+  const years = Array.from({ length: YEARS_BACK + 1 }, (_, i) => ty - i).map((y) => ({ id: String(y), name: String(y) }))
+  if (month === null) return <Pick label="Year" value={year} options={years} onChange={(v) => onSet({ period: "y", year: v })} />
+  const m = Number(month.slice(5, 7))
+  const months = MONTHS.map((name, i) => ({ id: String(i + 1).padStart(2, "0"), name })).filter((_, i) => Number(year) < ty || i + 1 <= tm)
+  return (
+    <>
+      <Pick label="Month" value={String(m).padStart(2, "0")} options={months} onChange={(v) => onSet({ period: "m", month: `${year}-${v}` })} />
+      <Pick label="Year" value={year} options={years} onChange={(v) => onSet({ period: "m", month: `${v}-${String(Number(v) === ty && m > tm ? tm : m).padStart(2, "0")}` })} />
+    </>
   )
 }
 

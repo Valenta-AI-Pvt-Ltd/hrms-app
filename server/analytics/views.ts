@@ -7,7 +7,7 @@ import { pct, round, type View } from "@/lib/analytics/view"
 import { UserError } from "@/lib/employee-edit"
 import { unscopedPrisma } from "@/lib/prisma"
 import { lopReport } from "@/server/loss-of-pay"
-import { absenceRate, attendanceFacts, attendanceFigure, attendanceView, byDepartment, dailyChart, todayFigures, todayLists } from "@/server/analytics/attendance"
+import { absenceRate, attendanceFacts, attendanceFigure, attendanceView, byDepartment, dailyChart, reachesToday, todayFigures, todayLists } from "@/server/analytics/attendance"
 import { leaveDays } from "@/server/analytics/day-facts"
 import { busiestDay, leaveView, requestCounts, total, typeChart, waitingFigure } from "@/server/analytics/leave"
 import { departmentOf, idsWhere, isActive, nameOf, need, NotAllowed, type Scope } from "@/server/analytics/scope"
@@ -27,7 +27,7 @@ async function overview(s: Scope): Promise<Page> {
   const people = groupBy(s.people.filter(isActive), (p) => p.departmentId ?? "none")
   const days = `the ${daysIn(s.period)} days before`
   return {
-    figures: [f.headcount, attendanceFigure(now, old), todayFigures(t)[2], s.company && f.attrition.value !== null ? f.attrition : waitingFigure(s, counts)],
+    figures: [f.headcount, attendanceFigure(now, old), reachesToday(s) ? todayFigures(t)[2] : { ...todayFigures(t)[2], label: "On leave today" }, s.company && f.attrition.value !== null ? f.attrition : waitingFigure(s, counts)],
     insights: insights({
       days, attendance: { now: attendanceFigure(now, old).value, before: attendanceFigure(now, old).previous ?? null, workingDays: workdays(now), workingDaysBefore: workdays(old) },
       absence: absenceRate(now), departments: perDepartment.map((d) => ({ name: d.label, people: d.people, absence: absenceRate(d.list) })),

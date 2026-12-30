@@ -2,9 +2,11 @@ import { DAY_MS, isoDay } from "@/lib/dates"
 
 /* The period and filters of the analytics pages, read from the address. Pure, so the server and the filter bar agree. */
 
-export const PRESETS = { "7": "Last 7 days", "30": "Last 30 days", "90": "Last 90 days", month: "This month", last: "Last month", year: "This year", own: "Own dates" } as const
+export const PRESETS = { "7": "Last 7 days", "30": "Last 30 days", "90": "Last 90 days", month: "This month", last: "Last month", year: "This year", m: "A month", y: "A year", own: "Own dates" } as const
 export type Preset = keyof typeof PRESETS
 export const MAX_PERIOD_DAYS = 366
+/** How many years back a month or a year can be picked. */
+export const YEARS_BACK = 9
 
 export type Asked = Record<string, string | string[] | undefined>
 export type Period = { preset: Preset; from: Date; to: Date; before: { from: Date; to: Date } } // before: as many days just before it
@@ -21,6 +23,9 @@ function day(v: string | undefined): Date | null {
   return Number.isNaN(d.getTime()) || isoDay(d) !== v ? null : d
 }
 
+/** The same stretch of the month or year before: as many days from its start, never past its end. */
+const alike = (from: Date, end: Date, length: number) => { const to = plusDays(from, length - 1); return { from, to: to > end ? end : to } }
+
 /** The period asked for, or the last 30 days when it is missing, wrong, too long or in the future. */
 export function readPeriod(asked: Asked, today: Date): Period {
   const make = (preset: Preset, from: Date, to: Date): Period => {
@@ -32,6 +37,18 @@ export function readPeriod(asked: Asked, today: Date): Period {
   if (p === "month") return make(p, monthStart(today), today)
   if (p === "last") return make(p, monthStart(today, -1), monthEnd(today, -1))
   if (p === "year") return make(p, new Date(Date.UTC(today.getUTCFullYear(), 0, 1)), today)
+  // A month or a year: the current one ends today
+  if (p === "m") {
+    const m = one(asked.month)
+    if (m && /^\d{4}-(0[1-9]|1[0-2])$/.test(m)) {
+      const from = new Date(`${m}-01T00:00:00Z`)
+      if (from <= today && from.getUTCFullYear() >= today.getUTCFullYear() - YEARS_BACK) { const end = monthEnd(from), to = end > today ? today : end; return { ...make(p, from, to), before: alike(monthStart(from, -1), monthEnd(from, -1), daysIn({ from, to })) } }
+    }
+  }
+  if (p === "y") {
+    const y = Number(one(asked.year))
+    if (Number.isInteger(y) && y <= today.getUTCFullYear() && y >= today.getUTCFullYear() - YEARS_BACK) { const from = new Date(Date.UTC(y, 0, 1)), end = new Date(Date.UTC(y, 11, 31)), to = end > today ? today : end; return { ...make(p, from, to), before: alike(new Date(Date.UTC(y - 1, 0, 1)), new Date(Date.UTC(y - 1, 11, 31)), daysIn({ from, to })) } }
+  }
   if (p === "own") {
     const [from, to] = [day(one(asked.from)), day(one(asked.to))]
     if (from && to && from <= to && to <= today && daysIn({ from, to }) <= MAX_PERIOD_DAYS) return make(p, from, to)
