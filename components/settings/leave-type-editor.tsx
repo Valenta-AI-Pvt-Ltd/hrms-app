@@ -135,7 +135,7 @@ export function LeaveTypeEditor({ orgSlug, year, original, takenCodes }: { orgSl
         </div>
       )}
 
-      <form onSubmit={submit} className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_19rem] xl:items-start">
+      <form onSubmit={submit} className="flex flex-col gap-5">
         <div className="min-w-0 space-y-5">
           <section className="rounded-2xl border border-line bg-white p-5">
             <SettingHead icon={Tag} title="Name and look" text="How the leave type shows in requests, calendars and balances." />
@@ -238,27 +238,25 @@ export function LeaveTypeEditor({ orgSlug, year, original, takenCodes }: { orgSl
           </div>
         </div>
 
-        {/* How it reads, as it is filled in */}
-        <aside aria-label="Preview" className="order-first overflow-hidden rounded-2xl border border-line bg-white xl:order-none">
-          <p className="border-b border-line bg-page/60 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted">Preview</p>
-          <div className="p-5">
-            <div className="flex items-start gap-3">
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-[11px] font-bold tracking-wide" style={{ backgroundColor: `${color}1f`, color }}>{(f.code || "—").slice(0, 4)}</span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[15px] font-semibold text-ink">{f.name || "Leave type name"}</p>
-                <p className="line-clamp-2 text-xs text-muted">{f.description || "No description"}</p>
-              </div>
+        {/* How it reads, as it is filled in: a strip above the form, so the form keeps the full width */}
+        <aside aria-label="Preview" className="order-first overflow-hidden rounded-2xl border border-line bg-white p-5">
+          <div className="flex items-center gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-[11px] font-bold tracking-wide" style={{ backgroundColor: `${color}1f`, color }}>{(f.code || "—").slice(0, 4)}</span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Preview</p>
+              <p className="truncate text-[15px] font-semibold text-ink">{f.name || "Leave type name"}</p>
+              <p className="truncate text-xs text-muted">{f.description || "No description"}</p>
             </div>
-            <p className="mt-4 flex items-baseline gap-1.5">
-              <span className="text-4xl font-semibold leading-none tabular-nums text-ink">{daysOk ? n : "–"}</span>
-              <span className="text-sm text-muted">days a year</span>
+            <p className="shrink-0 text-right">
+              <span className="block text-3xl font-semibold leading-none tabular-nums text-ink">{daysOk ? n : "–"}</span>
+              <span className="text-[11px] text-muted">days a year</span>
             </p>
-            <ul className="mt-4 space-y-2.5 text-xs text-ink">
-              <li className="flex gap-2.5"><CalendarRange className="mt-px h-4 w-4 shrink-0 text-muted" aria-hidden /><span>{given}</span></li>
-              <li className="flex gap-2.5"><Wallet className="mt-px h-4 w-4 shrink-0 text-muted" aria-hidden /><span>{PAY.find((p) => p.value === pay)!.title}</span></li>
-              <li className="flex gap-2.5"><Repeat className="mt-px h-4 w-4 shrink-0 text-muted" aria-hidden /><span>{carry}</span></li>
-            </ul>
           </div>
+          <ul className="mt-4 flex flex-wrap gap-2 text-xs text-ink">
+            <li className="inline-flex items-center gap-1.5 rounded-full bg-page px-3 py-1.5"><CalendarRange className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />{given}</li>
+            <li className="inline-flex items-center gap-1.5 rounded-full bg-page px-3 py-1.5"><Wallet className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />{PAY.find((p) => p.value === pay)!.title}</li>
+            <li className="inline-flex items-center gap-1.5 rounded-full bg-page px-3 py-1.5"><Repeat className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />{carry}</li>
+          </ul>
         </aside>
       </form>
     </div>
