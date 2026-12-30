@@ -75,6 +75,9 @@ const PEOPLE: { key: string; first: string; last: string; role: Role; job: strin
   { key: "employee-2", first: "Test", last: "Employee Two", role: "EMPLOYEE", job: "Associate", boss: "manager" },
 ]
 
+/** Nothing planned in an old copy will ever run, so it does not stay in the list of the daily job. */
+const dropPlans = (tx: Tx, copyOrgId: string) => tx.joiner.updateMany({ where: { orgId: copyOrgId, scheduledConvertAt: { not: null } }, data: { scheduledConvertAt: null } })
+
 /** Makes the hidden company: the same configuration, made-up people, nothing else. Records what each copy stands for. */
 async function makeCopy(tx: Tx, actor: Actor, sandboxId: string): Promise<string> {
   const { orgId } = actor
@@ -89,7 +92,7 @@ async function makeCopy(tx: Tx, actor: Actor, sandboxId: string): Promise<string
     data: {
       id: copyId, sandboxOfId: orgId, slug, name: org.name, domain: org.domain, plan: org.plan, features: org.features as Prisma.InputJsonValue,
       settings: org.settings as Prisma.InputJsonValue, country: org.country, currency: org.currency, timezone: org.timezone,
-      billingStatus: org.billingStatus, maxSeats: 50, aiCallsQuota: 200, // the assistant costs real money, also in a sandbox
+      billingStatus: org.billingStatus, maxSeats: 50, // AI calls count for the real company, see lib/tenant
     },
   })
 
@@ -145,6 +148,7 @@ export async function resetSandbox(actor: Actor, sandboxId: string): Promise<str
     if (box.id !== sandboxId) throw new UserError("This sandbox is not open any more. Reload the page.")
     // Only the notes about the old copy go; the old copy itself stays, linked to nothing, so nobody can open it
     await tx.sandboxItem.deleteMany({ where: { sandboxId: box.id } })
+    await dropPlans(tx, box.copyOrgId)
     const copyOrgId = await makeCopy(tx, actor, box.id)
     await tx.sandbox.update({
       where: { id: box.id },
@@ -160,6 +164,7 @@ export async function archiveSandbox(actor: Actor, sandboxId: string): Promise<s
   await lockedChange(actor, true, async (tx) => {
     const box = await openSandbox(tx, actor.orgId)
     if (box.id !== sandboxId) throw new UserError("This sandbox is not open any more. Reload the page.")
+    await dropPlans(tx, box.copyOrgId)
     await tx.sandbox.update({ where: { id: box.id }, data: { activeKey: null, copyOrgId: null, archivedAt: new Date(), testingSince: null } })
     await logEvent(tx, actor, box.id, SANDBOX_EVENTS.archived)
     await audit(tx, actor, { action: AUDIT_ACTIONS.sandboxArchived, entity: "sandbox", entityId: box.id, before: { name: box.name } })

@@ -12,7 +12,7 @@ import { previewUndoAction, undoPublishAction } from "@/server/actions/sandbox"
 import type { deploymentHistory } from "@/server/sandbox/pages"
 
 type Data = Awaited<ReturnType<typeof deploymentHistory>>
-type Preview = { rev: string; steps: { position: number; name: string; typeLabel: string; can: boolean; note: string | null }[] }
+type Preview = { rev: string; steps: { position: number; name: string; typeLabel: string; can: boolean; note: string | null; people: string[] }[] }
 
 export function Deployments({ orgSlug, data }: { orgSlug: string; data: Data }) {
   const show = useDisplay()
@@ -68,7 +68,7 @@ export function Deployments({ orgSlug, data }: { orgSlug: string; data: Data }) 
               {undo.preview.steps.map((s) => (
                 <li key={s.position} className="flex items-start gap-2.5 px-3.5 py-2.5 text-sm">
                   {s.can ? <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-700" aria-hidden /> : <Minus className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-700" aria-hidden />}
-                  <span className="min-w-0"><span className="font-medium text-ink">{s.name}</span> <span className="text-muted">{s.typeLabel} · {s.can ? "will be undone" : "stays as it is"}</span>{s.note && <span className="block text-xs text-muted">{s.note}.</span>}</span>
+                  <span className="min-w-0"><span className="font-medium text-ink">{s.name}</span> <span className="text-muted">{s.typeLabel} · {s.can ? "will be undone" : "stays as it is"}</span>{s.note && <span className="block text-xs text-muted">{s.note}.{s.people.length > 0 && <> People: {s.people.slice(0, 10).join(", ")}{s.people.length > 10 && ` and ${s.people.length - 10} more`}.</>}</span>}</span>
                 </li>
               ))}
             </ul>

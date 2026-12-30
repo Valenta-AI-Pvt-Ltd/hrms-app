@@ -70,20 +70,42 @@ async function loadUser(id: string) {
 
 const loadUserCached = cache(loadUser)
 
+type SandboxOrg = { sandboxOfId: string | null; sandboxCopy: { id: string; name: string; orgId: string; archivedAt: Date | null; org: { slug: string } } | null }
 /**
  * A sandbox can only be reached by switching into it from the real company. So a session in a sandbox
  * must name the real admin, and that admin must still be allowed to be there: active, in the company the
  * sandbox belongs to, an admin, and signed in since their last password reset. The other way round, a
  * session that names a real admin must be in a sandbox. Anything else is refused.
  */
-async function sandboxOf(org: { sandboxOfId: string | null; sandboxCopy: { id: string; name: string; orgId: string; archivedAt: Date | null; org: { slug: string } } | null }, realUserId: string | undefined, realSessionVersion: number | undefined): Promise<Actor["sandbox"]> {
+async function sandboxOf(org: SandboxOrg, realUserId: string | undefined, realSessionVersion: number | undefined): Promise<Actor["sandbox"]> {
   if (!org.sandboxOfId && !realUserId) return undefined
   const box = org.sandboxCopy
   if (!org.sandboxOfId || !realUserId || !box || box.archivedAt || box.orgId !== org.sandboxOfId) throw new AuthError("Not signed in")
-  const real = await loadUserCached(realUserId)
-  if (!real || !real.isActive || real.orgId !== org.sandboxOfId || !SANDBOX_ROLES.includes(real.role) || real.sessionVersion !== (realSessionVersion ?? 0))
-    throw new AuthError("Not signed in")
+  const real = await realAdmin(org.sandboxOfId, realUserId, realSessionVersion)
+  if (!real) throw new AuthError("Not signed in")
   return { id: box.id, name: box.name, realUserId: real.id, homeOrgId: box.orgId, homeSlug: box.org.slug }
+}
+
+/** The admin behind a sandbox session, if they may still be there. */
+async function realAdmin(homeOrgId: string, id: string, sessionVersion: number | undefined) {
+  const real = await loadUserCached(id)
+  const ok = real?.isActive && real.org && real.orgId === homeOrgId && SANDBOX_ROLES.includes(real.role) && real.sessionVersion === (sessionVersion ?? 0)
+  return ok ? { id: real.id, sessionVersion: real.sessionVersion, slug: real.org!.slug } : null
+}
+
+/**
+ * The real admin of a session whose sandbox was archived or reset while they were inside. They can do nothing
+ * in the old copy, but need not sign in again: they may go back to their own account. Null for everybody else.
+ */
+export async function closedSandbox() {
+  const session = await auth()
+  const { id, sandboxRealUserId, sandboxRealSessionVersion, sessionVersion } = session?.user ?? {}
+  if (!id || !sandboxRealUserId) return null
+  const user = await loadUserCached(id)
+  if (!user?.isActive || !user.org?.sandboxOfId || user.sessionVersion !== (sessionVersion ?? 0)) return null
+  const box = user.org.sandboxCopy // only the copy in use now has one
+  if (box && !box.archivedAt) return null
+  return realAdmin(user.org.sandboxOfId, sandboxRealUserId, sandboxRealSessionVersion)
 }
 
 export async function requireActor(orgSlug?: string, roles?: Role[]): Promise<Actor> {

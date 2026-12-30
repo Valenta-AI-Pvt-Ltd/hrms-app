@@ -8,7 +8,7 @@ import { DEFAULT_CATEGORIES, DEFAULT_FAQS } from "@/lib/helpdesk-cases"
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const RESERVED = new Set([
   "login", "signup", "invite", "api", "pricing", "platform", "admin",
-  "app", "auth", "billing", "settings", "static", "public", "www", "_next",
+  "app", "auth", "billing", "settings", "static", "public", "www", "_next", "sandbox-closed",
 ])
 
 function makeSlug(orgName: string) {

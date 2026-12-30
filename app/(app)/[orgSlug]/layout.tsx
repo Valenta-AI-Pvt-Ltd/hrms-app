@@ -1,7 +1,7 @@
 import { getDisplay } from "@/lib/preferences"
 import { DisplayProvider } from "@/components/display-provider"
 import { redirect, notFound } from "next/navigation"
-import { requireActor, isServiceError, type Actor } from "@/lib/access"
+import { closedSandbox, requireActor, isServiceError, type Actor } from "@/lib/access"
 import { unscopedPrisma } from "@/lib/prisma"
 import { AppShell } from "@/components/nav/app-shell"
 import { SandboxBanner } from "@/components/sandbox/banner"
@@ -29,6 +29,8 @@ export default async function AppLayout({
       if (here?.sandbox?.homeSlug === orgSlug) redirect(`/${here.orgSlug}/settings/sandbox`)
       notFound()
     }
+    // Somebody archived or reset the sandbox this admin was in: back to the real company, still signed in
+    if (await closedSandbox()) redirect("/sandbox-closed")
     // Signed out, or switched off: go to login.
     actor = null
   }

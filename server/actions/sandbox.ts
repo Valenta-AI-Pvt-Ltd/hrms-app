@@ -1,7 +1,7 @@
 "use server"
 
 import { z } from "zod"
-import type { Actor } from "@/lib/access"
+import { closedSandbox, type Actor } from "@/lib/access"
 import { signIn } from "@/lib/auth"
 import { UserError } from "@/lib/employee-edit"
 import type { Check } from "@/lib/sandbox"
@@ -9,7 +9,7 @@ import { SANDBOX_NAME_MAX, SANDBOX_NOTE_MAX } from "@/lib/sandbox"
 import { run, valid, type RunResult } from "@/server/run"
 import { resolveConflict, updateFromProduction, validateSandbox } from "@/server/sandbox/compare"
 import { archiveSandbox, createSandbox, resetSandbox, setTesting } from "@/server/sandbox/core"
-import { actAs, enterSandbox, leaveSandbox, type Move } from "@/server/sandbox/pages"
+import { actAs, enterSandbox, leaveClosed, leaveSandbox, type Move } from "@/server/sandbox/pages"
 import { previewUndo, publish, reviewPublish, undoPublish } from "@/server/sandbox/publish"
 
 /* Thin entry points. Who may do what is decided in server/sandbox, not here. */
@@ -55,17 +55,32 @@ export const undoPublishAction = async (orgSlug: string, deploymentId: string, r
   run(orgSlug, "sandbox", (actor) => undoPublish(actor, valid(id, deploymentId), valid(z.string().max(64), rev)))
 
 /* Changing who the session is. The ticket never leaves the server; the browser only gets the new address. */
+async function become({ ticket, path }: Move) {
+  try {
+    await signIn("sandbox", { ticket, redirect: false })
+  } catch (e) {
+    console.error("[sandbox] switch failed", e)
+    throw new UserError("Could not switch. Please try again.")
+  }
+  return { message: "Opening…", data: path }
+}
 async function move(orgSlug: string, plan: (actor: Actor) => Promise<Move>): Promise<RunResult & { data?: string }> {
-  return runWith(orgSlug, async (actor) => {
-    const { ticket, path } = await plan(actor)
-    try {
-      await signIn("sandbox", { ticket, redirect: false })
-    } catch (e) {
-      console.error("[sandbox] switch failed", e)
-      throw new UserError("Could not switch. Please try again.")
-    }
-    return { message: "Opening…", data: path }
-  })
+  // Wherever they wanted to go: a sandbox that was closed has only the way out
+  const out = await leaveClosedSandboxAction()
+  return out.ok ? out : runWith(orgSlug, async (actor) => become(await plan(actor)))
+}
+/** Whether the sandbox this session is in was archived or reset. */
+export const sandboxClosedAction = async (): Promise<boolean> => !!(await closedSandbox())
+/** Takes the admin back to their own account after somebody else archived or reset the sandbox they were in. */
+export async function leaveClosedSandboxAction(): Promise<RunResult & { data?: string }> {
+  try {
+    const real = await closedSandbox()
+    if (!real) return { ok: false, message: "This sandbox is not closed, or your session ended. Please sign in again." }
+    return { ok: true, ...(await become(await leaveClosed(real))) }
+  } catch (e) {
+    if (!(e instanceof UserError)) console.error("[sandbox] leaving a closed sandbox failed", e)
+    return { ok: false, message: e instanceof UserError ? e.message : "Something went wrong. Please try again." }
+  }
 }
 export const enterSandboxAction = async (orgSlug: string) => move(orgSlug, enterSandbox)
 export const actAsAction = async (orgSlug: string, userId: string) => move(orgSlug, (actor) => actAs(actor, valid(id, userId)))

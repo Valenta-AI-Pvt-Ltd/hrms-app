@@ -6,7 +6,7 @@ import { UserError } from "@/lib/employee-edit"
 import { blockedByAllowance } from "@/lib/leave-balances"
 import { unscopedPrisma } from "@/lib/prisma"
 import { fieldLabel, isNewRef, NEW_PREFIX, SANDBOX_EVENTS, showValue, typeLabel, type Check, type Fields, type Item, type ItemType, type ShownChange, type ShownField } from "@/lib/sandbox"
-import { changesRev, compareConfigs, differing, keyOf, mapRefs, needsOf, writeOrder, type Change, type Comparison, type Mapping, type ProductionChange } from "@/lib/sandbox-compare"
+import { sameValue, changesRev, compareConfigs, differing, keyOf, mapRefs, needsOf, writeOrder, type Change, type Comparison, type Mapping, type ProductionChange } from "@/lib/sandbox-compare"
 import { countLevel, validateChanges, type Facts } from "@/lib/sandbox-validate"
 import { loadConfig, type Db } from "@/server/sandbox/config"
 import { lockedChange, logEvent, mustManage, openSandbox, readMappings, type Tx } from "@/server/sandbox/core"
@@ -44,12 +44,7 @@ export async function loadFacts(db: Db, orgId: string, production: Item[], chang
   const overused: Record<string, number> = {}
   for (const c of changes) {
     if (c.type !== "leaveType" || c.kind !== "MODIFIED" || !c.productionId || !c.before) continue
-    if (!c.changed.some((f) => ["daysAllowed", "accrual", "lapseEachPeriod"].includes(f))) continue
-    const next = { ...c.before, ...c.after }
-    const rule = { daysAllowed: Number(next.daysAllowed), accrual: String(next.accrual), lapseEachPeriod: next.lapseEachPeriod === true }
-    // Once-a-year types keep the balances people have, unless the new days are applied to them too
-    if (rule.accrual === "YEARLY" && c.before.accrual === "YEARLY" && !applyAllowances) continue
-    overused[c.productionId] = (await blockedByAllowance(db, orgId, c.productionId, thisYear, rule)).length
+    overused[c.productionId] = (await overAllowance(db, orgId, c.productionId, thisYear, c.before, { ...c.before, ...c.after }, applyAllowances)).length
   }
   const add = (into: Record<string, number>, id: string | null, n: number) => { if (id) into[id] = (into[id] ?? 0) + n }
   const facts: Facts = { thisYear, peopleIn: {}, otherUses: {}, waiting: {}, ticketsIn: {}, overused, reservedLeaveCodes: own.map((t) => t.code), hrApprovers, peopleWithoutManager }
@@ -60,6 +55,17 @@ export async function loadFacts(db: Db, orgId: string, production: Item[], chang
   for (const r of waiting) add(facts.waiting, r.leaveTypeId, r._count._all)
   for (const r of tickets) add(facts.ticketsIn, r.categoryId, r._count._all)
   return facts
+}
+
+/**
+ * Who has already used or asked for more days than a leave type would give after this change. Empty when
+ * the change does not touch their balances. Writes nothing.
+ */
+export async function overAllowance(db: Db, orgId: string, id: string, year: number, now: Fields, next: Fields, applyAllowances: boolean): Promise<string[]> {
+  if (["daysAllowed", "accrual", "lapseEachPeriod"].every((f) => sameValue(now[f], next[f]))) return []
+  // Once-a-year types keep the balances people have, unless the new days are applied to them too
+  if (next.accrual === "YEARLY" && now.accrual === "YEARLY" && !applyAllowances) return []
+  return blockedByAllowance(db, orgId, id, year, { daysAllowed: Number(next.daysAllowed), accrual: String(next.accrual), lapseEachPeriod: next.lapseEachPeriod === true })
 }
 
 /** Names for ids, from both sides, so a change reads "Goa office" and not an id. */

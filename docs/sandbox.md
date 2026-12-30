@@ -15,7 +15,7 @@ We chose this over a `sandbox` flag on every table, because one forgotten filter
 
 ### Going in and out
 
-`enterSandbox`, `actAs` and `leaveSandbox` make a one-time ticket (60 seconds, stored as a hash). The server uses it at once to change the whole session into a test person. The session also holds the real admin's id. On every request `requireActor` checks that this admin is still active, still a Super Admin or HR Admin of the owning company, and has not reset their password. If not, the session ends.
+`enterSandbox`, `actAs` and `leaveSandbox` make a one-time ticket (60 seconds, stored as a hash). The server uses it at once to change the whole session into a test person. The session also holds the real admin's id. On every request `requireActor` checks that this admin is still active, still a Super Admin or HR Admin of the owning company, and has not reset their password. If not, the session ends. If only the sandbox was archived or reset, `closedSandbox` lets the admin go back to their own account through `/sandbox-closed`, without signing in again.
 
 `lib/session-cookie.ts` belongs to this. The proxy used to renew the session cookie on every request, which could put the previous person back right after a switch. It now renews it only when a whole page loads.
 
@@ -72,6 +72,7 @@ To add a type: add it to `ITEM_TYPES`, load it in `config.ts`, write it in `writ
 - A deleted record comes back as a new record. People who were in it are not put back.
 - A new leave type that people already have a balance for is archived, not removed.
 - Leave that was requested in the meantime is not counted again.
+- Somebody who already used more days than the earlier allowance keeps the published one. For leave given in parts (half-yearly or monthly) the leave type stays as it is, until their leave is changed or they get extra days. The review, the result and the history all say so; names are shown to the admin but not kept in the history.
 
 **Reset** makes a new copy. The old one stays in the database but cannot be opened.
 
@@ -113,6 +114,7 @@ To go back, deploy the earlier code and leave the tables in place. The earlier c
 - Old copies stay in the database after a reset or archive. There is no clean-up job yet.
 - An admin can still type a real person's details into a sandbox. The page asks them not to.
 - Uploaded files of a sandbox go to the same file storage as everything else, under the copy's own id.
+- AI assistant calls in a sandbox count against the real company’s quota.
 
 ## Not in the HRMS yet
 
