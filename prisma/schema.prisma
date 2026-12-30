@@ -2718,3 +2718,21 @@ model ForecastScenario {
   @@index([orgId, scope])
   @@map("forecast_scenarios")
 }
+
+/// A key another system uses to call the public API of one company. Only a hash of the secret is kept.
+model ApiKey {
+  id          String    @id @default(cuid())
+  orgId       String
+  name        String
+  prefix      String    @unique // the visible start of the key, to find it and to show it
+  hash        String // sha256 of the whole key
+  scopes      String[] // what it may do, for example "employees:write"
+  createdById String
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  revokedById String?
+
+  @@index([orgId, createdAt])
+  @@map("api_keys")
+}

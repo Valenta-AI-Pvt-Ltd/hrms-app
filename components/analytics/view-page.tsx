@@ -43,8 +43,8 @@ export async function ViewPage({ orgSlug, name, asked }: { orgSlug: string; name
   return (
     <div className="space-y-5">
       <AnalyticsHeader
-        orgSlug={orgSlug} view={view} title={TABS.find((t) => t.id === view)!.label} scope={`${s.company ? "Whole company" : "Your team"}, ${people}. Updated ${s.show.time(s.now)}`}
-        tabs={TABS.filter((t) => may(actor, t.permission)).map(({ id, label }) => ({ id, label }))} canExport={may(actor, "analytics.export")} canConfigure={may(actor, "analytics.configure")} hasOwn={!!actor.employeeId}
+        orgSlug={orgSlug} role={actor.role} view={view} title={TABS.find((t) => t.id === view)!.label} scope={`${s.company ? "Whole company" : "Your team"}, ${people}. Updated ${s.show.time(s.now)}`}
+        tabs={TABS.filter((t) => (t.id === "payroll" ? s.payroll : may(actor, t.permission))).map(({ id, label }) => ({ id, label }))} canExport={may(actor, "analytics.export")} canConfigure={may(actor, "analytics.configure")} hasOwn={!!actor.employeeId}
       />
       {s.all.length
         ? <Dashboard key={view} orgSlug={orgSlug} page={page} period={{ preset: s.period.preset, from: isoDay(s.period.from), to: isoDay(s.period.to) }} today={isoDay(s.today)} filters={grouped ? s.filters : NO_FILTERS} options={grouped ? filterOptions(s) : { departments: [], locations: [], managers: [], types: [] }} />

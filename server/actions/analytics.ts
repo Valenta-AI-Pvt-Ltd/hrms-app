@@ -4,6 +4,8 @@ import { isAuthError, requireActor } from "@/lib/access"
 import { UserError } from "@/lib/employee-edit"
 import { allowCall } from "@/lib/rate-limit"
 import { updateOrgSettings } from "@/lib/settings"
+import { FORECAST_SCHEDULES, type ForecastSchedule } from "@/lib/settings-schema"
+import { unscopedPrisma } from "@/lib/prisma"
 import { run, type RunResult } from "@/server/run"
 import { need, loadScope, NotAllowed } from "@/server/analytics/scope"
 import { peopleBehind } from "@/server/analytics/views"
@@ -32,5 +34,32 @@ export async function saveAnalyticsSettings(orgSlug: string, input: { lateAfterM
     const r = await updateOrgSettings(actor, { lateAfterMinutes: Number(input?.lateAfterMinutes), historyStart })
     if (!r.ok) throw new UserError(r.message)
     return "Saved"
+  })
+}
+
+const superAdmin = (role: string) => { if (role !== "SUPER_ADMIN") throw new UserError("Only a Super Admin can change this") }
+
+/** How often the forecasts are made again without anybody asking. Super Admins only. */
+export async function saveForecastSchedule(orgSlug: string, schedule: ForecastSchedule): Promise<RunResult> {
+  return run(orgSlug, "analytics-settings", async (actor) => {
+    superAdmin(actor.role)
+    if (!FORECAST_SCHEDULES.includes(schedule)) throw new UserError("Choose how often")
+    const r = await updateOrgSettings(actor, { forecastSchedule: schedule })
+    if (!r.ok) throw new UserError(r.message)
+    return "Saved"
+  })
+}
+
+/** Who besides Super Admins may open Payroll analytics. Only active HR Admins and HR Managers of this company. */
+export async function savePayrollAccess(orgSlug: string, userIds: string[]): Promise<RunResult> {
+  return run(orgSlug, "analytics-settings", async (actor) => {
+    superAdmin(actor.role)
+    if (!Array.isArray(userIds) || userIds.length > 50 || userIds.some((id) => typeof id !== "string" || id.length > 40)) throw new UserError("Choose at most 50 people")
+    const ids = [...new Set(userIds)]
+    const allowed = await unscopedPrisma.user.count({ where: { orgId: actor.orgId, id: { in: ids }, isActive: true, role: { in: ["HR_ADMIN", "HR_MANAGER"] } } })
+    if (allowed !== ids.length) throw new UserError("Only active HR Admins and HR Managers can be given access")
+    const r = await updateOrgSettings(actor, { payrollAccess: ids })
+    if (!r.ok) throw new UserError(r.message)
+    return ids.length ? "Saved" : "Saved. Only Super Admins have access now"
   })
 }

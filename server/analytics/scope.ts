@@ -22,6 +22,9 @@ export function need(actor: Actor, permission: string) {
   if (!hasPermission(actor.role, permission)) throw new NotAllowed(permission)
 }
 export const may = (actor: Actor, permission: string) => hasPermission(actor.role, permission)
+/** Payroll analytics: Super Admins, and the HR Admins and HR Managers a Super Admin gave access to. The role is checked again on every visit. */
+export const mayPayroll = (actor: Actor, settings: { payrollAccess: string[] }) =>
+  may(actor, "analytics.payroll.view") || (["HR_ADMIN", "HR_MANAGER"].includes(actor.role) && settings.payrollAccess.includes(actor.userId))
 
 const HR = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
 const FIELDS = {
@@ -46,6 +49,7 @@ export type Scope = {
   period: Period
   filters: Filters
   settings: WorkspaceSettings
+  payroll: boolean // may open Payroll analytics
   show: Display
   departments: Map<string, string>
   locations: Map<string, string>
@@ -74,7 +78,7 @@ export async function loadScope(actor: Actor, asked: Asked, now = new Date()): P
   const people = all.filter((p) =>
     (!filters.department || (p.departmentId ?? "none") === filters.department) && (!filters.location || (p.locationId ?? "none") === filters.location) &&
     (!filters.type || p.employmentType === filters.type) && (!below || below.has(p.id)))
-  return { actor, orgId, company, all, people, today, now, period: readPeriod(asked, today), filters, settings, show, departments: new Map(departments.map((d) => [d.id, d.name])), locations: new Map(locations.map((l) => [l.id, l.name])) }
+  return { actor, orgId, company, all, people, today, now, period: readPeriod(asked, today), filters, settings, payroll: mayPayroll(actor, settings), show, departments: new Map(departments.map((d) => [d.id, d.name])), locations: new Map(locations.map((l) => [l.id, l.name])) }
 }
 
 export const departmentOf = (s: Scope, p: { departmentId: string | null }) => s.departments.get(p.departmentId ?? "") ?? "Not recorded"

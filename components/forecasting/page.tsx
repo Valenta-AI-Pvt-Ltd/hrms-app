@@ -9,7 +9,7 @@ import { Scenarios } from "@/components/forecasting/scenarios"
 import { isServiceError, requireActor } from "@/lib/access"
 import { METRICS, type Metric } from "@/lib/forecast/types"
 import { aheadName, chosenAhead, cut, inShort, reaches, say } from "@/lib/forecast/words"
-import { may, NotAllowed } from "@/server/analytics/scope"
+import { may, mayPayroll, NotAllowed } from "@/server/analytics/scope"
 import { accuracy, history, lastRuns, loadWho, metricPage, metricsOf, overview, PAGE, scenarios, type RunInfo, type Shown, type Who } from "@/server/forecasting/load"
 
 export type Asked = Record<string, string | string[] | undefined>
@@ -64,7 +64,7 @@ export async function ForecastPage({ orgSlug, name, asked }: { orgSlug: string; 
   return (
     <div className="space-y-5">
       <ForecastHeader
-        orgSlug={orgSlug} title={TABS.find((t) => t.id === name)!.label} scope={`${opened?.name ?? w.group.name}${date ? `. Forecast made ${w.s.show.on(date)}` : ". No forecast yet"}`}
+        orgSlug={orgSlug} role={w.actor.role} title={TABS.find((t) => t.id === name)!.label} scope={`${opened?.name ?? w.group.name}${date ? `. Forecast made ${w.s.show.on(date)}` : ". No forecast yet"}`}
         tabs={TABS.filter((t) => may(w.actor, t.permission)).map(({ id, label }) => ({ id, label }))} canRun={may(w.actor, "forecasting.run")} active={active} failed={runs[0]?.status === "FAILED" ? runs[0].message ?? "" : null}
         file={made?.result && may(w.actor, "analytics.export") ? made.id : null}
       />
@@ -95,6 +95,7 @@ function Missing({ c, forecast }: { c: Ctx; forecast: Shown | null }) {
   return <NoForecast waiting title="No forecast yet">{may(c.w.actor, "forecasting.run") ? "Forecasts are made once a week. Choose “Run forecast” to make them now." : "Forecasts are made once a week. Please look again later, or ask your HR admin to run it."}</NoForecast>
 }
 const Old = ({ forecast }: { forecast: Shown }) => forecast.old ? <Notice>This forecast is more than two weeks old. Newer data is not in it.</Notice> : null
+const SCHEDULE_TEXT = { weekly: "All forecasts are made together, once a week.", monthly: "All forecasts are made together, once a month.", manual: "Forecasts are made only when somebody chooses Run forecast." } as const
 const Low = () => <Notice>This forecast was often wrong when we tested it on your past data. Use the range, not the single number.</Notice>
 
 /* ---------------- One forecast ---------------- */
@@ -192,12 +193,12 @@ function Overview({ c, page }: { c: Ctx; page: Of<"overview"> }) {
           )
         })}
         {may(w.actor, "forecasting.recruitment.view") && <Later title="Recruitment">This needs a record of vacancies and hires. The app has only pre-onboarding today.</Later>}
-        {may(w.actor, "forecasting.payroll.view") && <Later title="Payroll cost">This needs a history of paid salaries. The app does not keep one yet.</Later>}
+        {mayPayroll(w.actor, w.s.settings) && <Later title="Payroll cost">This needs a history of paid salaries. The app does not keep one yet.</Later>}
       </div>
       {main?.result && <ForecastChart metric="headcount" title={WHAT.headcount.title} sub={WHAT.headcount.sub} actual={main.result.actual.slice(-36)} ahead={mainAhead} planned={main.result.planned} />}
       {!page.some((p) => p.forecast) && <Missing c={c} forecast={null} />}
       <section className={card}>
-        <h2 className="text-[15px] font-semibold text-ink">Last runs</h2><p className="mt-0.5 text-xs text-muted">All forecasts are made together, once a week.</p>
+        <h2 className="text-[15px] font-semibold text-ink">Last runs</h2><p className="mt-0.5 text-xs text-muted">{SCHEDULE_TEXT[w.s.settings.forecastSchedule]}</p>
         {runs.length === 0 ? <p className="py-4 text-sm text-muted">Nothing yet.</p> : <ul className="mt-2 divide-y divide-line text-sm">{runs.map((r) => <li key={r.id} className="flex flex-wrap justify-between gap-x-4 py-2 text-ink"><span>{w.s.show.dateTime(r.at)}</span><span className="text-muted">{r.by}{r.seconds ? `, ${r.seconds} s` : ""}</span><b className={`font-semibold ${r.status === "FAILED" ? "text-red-700" : ""}`}>{STATE[r.status] ?? r.status}</b></li>)}</ul>}
       </section>
     </>

@@ -98,6 +98,9 @@ export const AUDIT_ACTIONS = {
   announcementDeleted: "announcement.deleted",
 
   exportCreated: "export.created",
+  apiKeyCreated: "api_key.created",
+  apiKeyRevoked: "api_key.revoked",
+  employeesImportedByApi: "employees.imported_by_api",
   payAnalyticsViewed: "analytics.pay_viewed",
   forecastStarted: "forecast.started",
 

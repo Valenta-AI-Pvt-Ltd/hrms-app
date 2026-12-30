@@ -10,7 +10,7 @@ import { lopReport } from "@/server/loss-of-pay"
 import { absenceRate, attendanceFacts, attendanceFigure, attendanceView, byDepartment, dailyChart, todayFigures, todayLists } from "@/server/analytics/attendance"
 import { leaveDays } from "@/server/analytics/day-facts"
 import { busiestDay, leaveView, requestCounts, total, typeChart, waitingFigure } from "@/server/analytics/leave"
-import { departmentOf, idsWhere, isActive, nameOf, need, type Scope } from "@/server/analytics/scope"
+import { departmentOf, idsWhere, isActive, nameOf, need, NotAllowed, type Scope } from "@/server/analytics/scope"
 import { departmentChart, headcountChart, movementChart, onNotice, PEOPLE, shrinking, workforceFigures, workforceView } from "@/server/analytics/workforce"
 
 /** What the module is still missing, shown instead of empty charts. */
@@ -71,7 +71,7 @@ async function recruitment(s: Scope): Promise<Page> {
 
 /** There is no pay data. Loss of pay days come from the page that payroll uses, so the numbers are the same. */
 async function payroll(s: Scope): Promise<Page> {
-  need(s.actor, "analytics.payroll.view")
+  if (!s.payroll) throw new NotAllowed("analytics.payroll.view")
   const ids = new Set(s.people.map((p) => p.id))
   const months = Array.from({ length: 6 }, (_, i) => monthStart(s.period.to, i - 5))
   const reports: Awaited<ReturnType<typeof lopReport>>["lines"][] = []

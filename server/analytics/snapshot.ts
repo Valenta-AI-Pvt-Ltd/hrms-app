@@ -20,7 +20,7 @@ export async function companyScope(orgId: string, day: Date, now: Date): Promise
   const [people, settings] = await Promise.all([loadPeople(orgId), getOrgSettings(orgId)])
   const today = orgToday(settings.timezone, now)
   return {
-    actor: { orgId } as Actor, orgId, company: true, all: people, people, today, now, settings, departments: new Map(), locations: new Map(),
+    actor: { orgId } as Actor, orgId, company: true, all: people, people, today, now, settings, payroll: false, departments: new Map(), locations: new Map(),
     period: { preset: "own", from: day, to: day, before: { from: day, to: day } }, filters: { department: "", location: "", type: "", manager: "" },
     show: makeDisplay({ timeZone: settings.timezone, companyTimeZone: settings.timezone, dateFormat: "d MMM yyyy" }),
   }

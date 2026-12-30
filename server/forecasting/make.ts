@@ -10,6 +10,7 @@ import { forecast } from "@/lib/forecast/engine"
 import type { Made, Metric, Point } from "@/lib/forecast/types"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
+import type { ForecastSchedule } from "@/lib/settings-schema"
 import { dayFacts, leaveDays } from "@/server/analytics/day-facts"
 import { companyScope } from "@/server/analytics/snapshot"
 import { isActive, type Person, type Scope } from "@/server/analytics/scope"
@@ -136,7 +137,8 @@ const tenth = (v: number) => Math.round(v * 10) / 10
 
 const STUCK_MS = 15 * 60_000
 const KEEP_DAYS = 730
-const WEEK_MS = 6.5 * DAY_MS // a little under a week, so a daily job always makes them on the same day
+// A little under a week or a month, so a daily job always makes them on the same day
+const EVERY_MS = { weekly: 6.5 * DAY_MS, monthly: 27.5 * DAY_MS } as const
 
 /** Puts a run in the line, or returns null when one is waiting or running. */
 export async function queueRun(orgId: string, startedById: string | null, tx: Prisma.TransactionClient = unscopedPrisma): Promise<string | null> {
@@ -172,15 +174,21 @@ export async function workOn(runId: string, now = new Date()): Promise<boolean> 
 }
 
 /** The daily job: runs that wait, then every real company without forecasts of the last week. Stops in time and goes on next day. */
+/** Whether the schedule wants a new run: never for "manual", or once the last good run is old enough. */
+export const isDue = (every: ForecastSchedule, lastAt: number | undefined, now: number) =>
+  every !== "manual" && (lastAt === undefined || now - lastAt >= EVERY_MS[every])
+
 export async function runDue(now = new Date(), budgetMs = 240_000): Promise<{ made: number; failed: number; left: number }> {
   const end = Date.now() + budgetMs
   await freeStuck(undefined, now)
   await unscopedPrisma.forecastRun.deleteMany({ where: { createdAt: { lt: plusDays(now, -KEEP_DAYS) } } })
   const line = (await unscopedPrisma.forecastRun.findMany({ where: { status: "WAITING" }, select: { id: true }, orderBy: { createdAt: "asc" } })).map((r) => async () => r.id as string | null)
-  const recent = await unscopedPrisma.forecastRun.findMany({ where: { status: { not: "FAILED" }, createdAt: { gt: new Date(now.getTime() - WEEK_MS) } }, select: { orgId: true }, distinct: ["orgId"] })
-  const have = new Set(recent.map((r) => r.orgId))
+  const last = new Map((await unscopedPrisma.forecastRun.findMany({ where: { status: { not: "FAILED" } }, orderBy: { createdAt: "desc" }, distinct: ["orgId"], select: { orgId: true, createdAt: true } })).map((r) => [r.orgId, r.createdAt.getTime()]))
   const orgs = await unscopedPrisma.organization.findMany({ where: { sandboxOfId: null, employees: { some: {} } }, select: { id: true }, orderBy: { createdAt: "asc" } })
-  for (const o of orgs) if (!have.has(o.id)) line.push(() => queueRun(o.id, null))
+  for (const o of orgs) {
+    // Each company chooses how often: every week, every month, or only when somebody starts it
+    if (isDue((await getOrgSettings(o.id)).forecastSchedule, last.get(o.id), now.getTime())) line.push(() => queueRun(o.id, null))
+  }
   let made = 0, failed = 0, at = 0
   for (; at < line.length && Date.now() < end; at++) {
     const id = await line[at]().catch(() => null)

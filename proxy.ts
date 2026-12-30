@@ -13,6 +13,7 @@ const PUBLIC_ROUTES = [
   "/api/places", // country, state and city lists for address dropdowns (public data; the onboarding form has no account)
   "/api/email-images", "/email-assets", // pictures in emails: email apps load them without an account
   "/api/cron", // checks CRON_SECRET itself
+  "/api/v1", // the public API for other systems: checks its API key itself
 ]
 
 const guard = auth((req) => {

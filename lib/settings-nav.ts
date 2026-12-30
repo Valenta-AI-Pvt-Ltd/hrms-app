@@ -30,6 +30,7 @@ export const SETTINGS_NAV: SettingsGroup[] = [
       { label: "General", href: "/general", roles: ADMINS },
       { label: "Email templates", href: "/email-templates", roles: ADMINS },
       { label: "Sandbox", href: "/sandbox", roles: ADMINS },
+      { label: "API keys", href: "/api-keys", roles: ["SUPER_ADMIN"] },
       // Company, departments, audit log and the rest are added here by later packages.
     ],
   },
@@ -41,7 +42,8 @@ export function visibleGroups(role: string, inSandbox = false) {
   return SETTINGS_NAV.map((g) => ({
     title: g.title,
     items: g.items
-      .filter((i) => (i.roles as string[]).includes(role) || (inSandbox && i.href === "/sandbox"))
+      // API keys act on the real company, so a sandbox does not offer them
+      .filter((i) => ((i.roles as string[]).includes(role) && !(inSandbox && i.href === "/api-keys")) || (inSandbox && i.href === "/sandbox"))
       .map((i) => ({ label: i.label, href: i.href })),
   })).filter((g) => g.items.length > 0)
 }

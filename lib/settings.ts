@@ -9,6 +9,7 @@ import {
   mergeSettings,
   settingsPatchSchema,
   storedSettings,
+  SUPER_ADMIN_SETTINGS,
   withDefaults,
   type OrgSettings,
 } from "@/lib/settings-schema"
@@ -56,6 +57,8 @@ export type SaveSettingsResult = { ok: true; settings: OrgSettings } | { ok: fal
  */
 export async function updateOrgSettings(actor: Actor, patch: unknown): Promise<SaveSettingsResult> {
   if (!WRITE_ROLES.includes(actor.role)) return { ok: false, message: "Not allowed" }
+  // Who sees pay figures and how forecasts run are for Super Admins only, whatever form sends them
+  if (actor.role !== "SUPER_ADMIN" && patch && typeof patch === "object" && SUPER_ADMIN_SETTINGS.some((k) => k in patch)) return { ok: false, message: "Not allowed" }
 
   const parsed = settingsPatchSchema.safeParse(patch)
   if (!parsed.success) {

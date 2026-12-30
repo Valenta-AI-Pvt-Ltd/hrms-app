@@ -7,7 +7,7 @@ import { useDisplay } from "@/components/display-provider"
 import { METRICS, type Ahead, type Metric, type Point } from "@/lib/forecast/types"
 import { say } from "@/lib/forecast/words"
 
-const BLUE = "#3a5a8c", PALE = "#dbe5f3", MID = "#b3c8e6", AMBER = "#d97706", GREY = "#99a1af", GREEN = "#0f9f8f"
+const INK = "#0a2735", BLUE = "#3a5a8c", PALE = "#dbe5f3", MID = "#b3c8e6", AMBER = "#d97706", GREY = "#99a1af", GREEN = "#0f9f8f"
 const axis = { fontSize: 12, fill: "#4b5563" } as const
 const plain = { tickLine: false, axisLine: false } as const
 export type Extra = { name: string; color: string; points: Point[] }
@@ -41,7 +41,7 @@ export function ForecastChart({ metric, title, sub, actual, ahead, extra = [], p
   const ticks = metric === "attendance" ? Array.from({ length: Math.floor((100 - range) / (range < 60 ? 10 : 5)) + 1 }, (_, i) => 100 - i * (range < 60 ? 10 : 5)).reverse() : undefined
 
   const Icon = table ? ChartNoAxesColumn : Table2
-  const legend = [actual.length > 0 && { name: "Actual", mark: <Dash color={BLUE} /> }, ahead.length > 0 && { name: "Forecast", mark: <Dash color={BLUE} dashed /> }, ahead.length > 0 && { name: "Likely (8 in 10)", mark: <Box color={MID} /> }, ahead.length > 0 && { name: "Possible (95 in 100)", mark: <Box color={PALE} /> }, ...extra.map((x) => ({ name: x.name, mark: <Dash color={x.color} dashed /> }))].flatMap((l) => l || [])
+  const legend = [actual.length > 0 && { name: "Actual", mark: <Dash color={INK} /> }, ahead.length > 0 && { name: "Forecast", mark: <Dash color={BLUE} dashed /> }, ahead.length > 0 && { name: "Likely (8 in 10)", mark: <Box color={MID} /> }, ahead.length > 0 && { name: "Possible (95 in 100)", mark: <Box color={PALE} /> }, ...extra.map((x) => ({ name: x.name, mark: <Dash color={x.color} dashed /> }))].flatMap((l) => l || [])
   return (
     <section aria-label={title} className="space-y-3 rounded-2xl border border-line bg-white p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
@@ -83,8 +83,8 @@ export function ForecastChart({ metric, title, sub, actual, ahead, extra = [], p
                 <Area dataKey="likely" stroke="none" fill={MID} fillOpacity={1} isAnimationActive={false} activeDot={false} />
                 {last && ahead.length > 0 && <ReferenceLine x={last.day} stroke={GREY} strokeDasharray="3 3" />}
                 <Line dataKey="forecast" stroke={BLUE} strokeWidth={2} strokeDasharray="6 4" dot={false} isAnimationActive={false} />
-                <Line dataKey="actual" stroke={BLUE} strokeWidth={2} dot={false} isAnimationActive={false} />
-                {extra.map((x, i) => <Line key={x.name + i} dataKey={`x${i}`} stroke={x.color} strokeWidth={2} strokeDasharray={x.color === GREEN ? undefined : "6 4"} dot={x.points.length < 3} isAnimationActive={false} />)}
+                <Line dataKey="actual" stroke={INK} strokeWidth={2} dot={false} isAnimationActive={false} />
+                {extra.map((x, i) => <Line key={x.name + i} dataKey={`x${i}`} stroke={x.color} strokeWidth={2} strokeDasharray={dashOf(x.color)} dot={x.points.length < 3} isAnimationActive={false} />)}
               </ComposedChart>
             </ResponsiveContainer>
           </div></div>
@@ -94,7 +94,8 @@ export function ForecastChart({ metric, title, sub, actual, ahead, extra = [], p
   )
 }
 const Num = ({ children }: { children: React.ReactNode }) => <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{children}</td>
-const Dash = ({ color, dashed = false }: { color: string; dashed?: boolean }) => <svg aria-hidden width="18" height="8"><line x1="0" y1="4" x2="18" y2="4" stroke={color} strokeWidth="2" strokeDasharray={dashed && color !== GREEN ? "5 3" : undefined} /></svg>
+const dashOf = (color: string) => (color === GREEN ? undefined : color === AMBER ? "14 6" : "6 4") // a scenario: amber, long dashes
+const Dash = ({ color, dashed = false }: { color: string; dashed?: boolean }) => <svg aria-hidden width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" stroke={color} strokeWidth="2" strokeDasharray={dashed ? (color === AMBER ? "8 3" : dashOf(color)) : undefined} /></svg>
 const Box = ({ color }: { color: string }) => <span aria-hidden className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />
 export { AMBER, GREEN }
 
@@ -106,7 +107,7 @@ export function Spark({ actual, ahead }: { actual: Point[]; ahead: Point[] }) {
   const line = (list: Point[], from: number) => list.map((p, i) => `${(((from + i) / (n - 1)) * 200).toFixed(1)},${(38 - ((p.value - low) / size) * 34).toFixed(1)}`).join(" ")
   return (
     <svg aria-hidden viewBox="0 0 200 40" preserveAspectRatio="none" className="h-10 w-full">
-      <polyline points={line(actual, 0)} fill="none" stroke={BLUE} strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      <polyline points={line(actual, 0)} fill="none" stroke={INK} strokeWidth="2" vectorEffect="non-scaling-stroke" />
       <polyline points={line([...actual.slice(-1), ...ahead], actual.length - 1)} fill="none" stroke={BLUE} strokeWidth="2" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
     </svg>
   )

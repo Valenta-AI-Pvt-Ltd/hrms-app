@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { AlertTriangle, ChevronRight, Clock, Info, Lightbulb, Loader2 } from "lucide-react"
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, ChevronRight, Clock, Info, Lightbulb, Loader2 } from "lucide-react"
 import { ChartCard } from "@/components/analytics/chart-card"
 import { FilterBar } from "@/components/analytics/filter-bar"
 import { Panel } from "@/components/it-assets/panel"
@@ -95,7 +95,7 @@ function FigureCard({ figure: f, onOpen }: { figure: Figure; onOpen?: () => void
       {f.value === null ? <span className="mt-2 block text-[13px] leading-snug text-muted">{f.why ?? "No data"}</span> : (
         <>
           <span className="mt-2 block text-[28px] font-semibold leading-none tabular-nums text-ink">{show(f.value, f.unit)}</span>
-          {c && <span className={cn("mt-1.5 block text-xs font-medium", TONE[c.tone])}>{c.text}</span>}
+          {c && <span className={cn("mt-1.5 flex items-center gap-1 text-xs font-medium", TONE[c.tone])}>{c.tone === "good" ? <CheckCircle2 className="h-3.5 w-3.5 flex-shrink-0" aria-hidden /> : c.tone === "bad" ? (c.text.includes("more") || c.text.includes("higher") ? <ArrowUpRight className="h-3.5 w-3.5 flex-shrink-0" aria-hidden /> : <ArrowDownRight className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />) : null}{c.text}</span>}
           {f.note && <span className={cn("mt-1.5 flex items-center gap-1 text-xs", f.warn ? "font-medium text-amber-800" : "text-muted")}>{f.warn && <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />}{f.note}</span>}
         </>
       )}
