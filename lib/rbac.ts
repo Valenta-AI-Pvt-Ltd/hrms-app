@@ -1,5 +1,8 @@
 export type Role = "SUPER_ADMIN" | "HR_ADMIN" | "HR_MANAGER" | "MANAGER" | "EMPLOYEE"
 
+// The names with dots belong to Analytics and Forecasting, the only modules that check permissions through
+// hasPermission(). They say what kind of data; server/analytics/scope.ts says whose.
+// Nobody but a Super Admin has analytics.payroll.view and forecasting.payroll.view.
 const PERMISSIONS: Record<Role, string[]> = {
   SUPER_ADMIN: ["*"],
   HR_ADMIN: [
@@ -14,6 +17,10 @@ const PERMISSIONS: Record<Role, string[]> = {
     "documents:read", "documents:write",
     "helpdesk:read", "helpdesk:manage",
     "admin:access", "admin:users",
+    "analytics.view", "analytics.workforce.view", "analytics.attendance.view", "analytics.leave.view", "analytics.performance.view", "analytics.export", "analytics.personal.view",
+    "forecasting.view", "forecasting.workforce.view", "forecasting.attendance.view", "forecasting.leave.view", "forecasting.history.view",
+    "analytics.recruitment.view", "analytics.sensitive.view", "forecasting.attrition.view", "forecasting.recruitment.view", "forecasting.model_performance.view", "forecasting.scenario.run",
+    "analytics.configure", "forecasting.run",
   ],
   HR_MANAGER: [
     "employee:read", "employee:write",
@@ -25,6 +32,9 @@ const PERMISSIONS: Record<Role, string[]> = {
     "analytics:read",
     "documents:read",
     "helpdesk:read", "helpdesk:manage",
+    "analytics.view", "analytics.workforce.view", "analytics.attendance.view", "analytics.leave.view", "analytics.performance.view", "analytics.export", "analytics.personal.view",
+    "forecasting.view", "forecasting.workforce.view", "forecasting.attendance.view", "forecasting.leave.view", "forecasting.history.view",
+    "analytics.recruitment.view", "analytics.sensitive.view", "forecasting.attrition.view", "forecasting.recruitment.view", "forecasting.model_performance.view", "forecasting.scenario.run",
   ],
   MANAGER: [
     "employee:read",
@@ -35,6 +45,8 @@ const PERMISSIONS: Record<Role, string[]> = {
     "recruitment:read",
     "helpdesk:read",
     "documents:read",
+    "analytics.view", "analytics.workforce.view", "analytics.attendance.view", "analytics.leave.view", "analytics.performance.view", "analytics.export", "analytics.personal.view",
+    "forecasting.view", "forecasting.workforce.view", "forecasting.attendance.view", "forecasting.leave.view", "forecasting.history.view",
   ],
   EMPLOYEE: [
     "employee:read",
@@ -44,6 +56,7 @@ const PERMISSIONS: Record<Role, string[]> = {
     "performance:read",
     "helpdesk:read",
     "documents:read",
+    "analytics.personal.view",
   ],
 }
 
