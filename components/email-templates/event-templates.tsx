@@ -1,17 +1,17 @@
 "use client"
 
-import { useCallback, useState } from "react"
-import { CirclePlay, Copy, Eye, Loader2, Paintbrush, Plus, RotateCcw, Trash2 } from "lucide-react"
+import { useState } from "react"
+import { CirclePlay, Copy, Loader2, Paintbrush, Plus, RotateCcw, Trash2 } from "lucide-react"
 import { useDisplay } from "@/components/display-provider"
-import { PreviewWindow } from "@/components/email-builder/preview"
+import { DeviceSwitch } from "@/components/email-builder/preview"
 import { fieldCls, mainBtn, Panel, plainBtn } from "@/components/it-assets/panel"
 import { RequiredMark } from "@/components/ui/required-mark"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
 import { EMAIL_EVENTS } from "@/lib/email-templates"
 import { cn } from "@/lib/utils"
-import { createDesignAction, deleteDesignAction, duplicateDesignAction, originalAgainAction, previewAction, publishFromListAction } from "@/server/actions/email-templates"
-import type { DesignRow, EventRow } from "@/server/email-templates"
+import { createDesignAction, deleteDesignAction, duplicateDesignAction, originalAgainAction, publishFromListAction } from "@/server/actions/email-templates"
+import type { DesignRow, EventRow, Picture } from "@/server/email-templates"
 
 const pill = "inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold"
 const small = "inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-ink hover:bg-page hover:text-brand disabled:opacity-50 [&>svg]:h-4 [&>svg]:w-4"
@@ -22,61 +22,104 @@ const STATUS: Record<DesignRow["status"], [string, string]> = {
 /** The builder shows pictures from other sites, which only its own page load allows: so no client-side navigation. */
 const builderUrl = (orgSlug: string, event: string, id: string) => `/${orgSlug}/settings/email-templates/${event}/${id}`
 
-/** The app's own version of an email and the company's templates for it. */
-export function EventTemplates({ orgSlug, row }: { orgSlug: string; row: EventRow }) {
+type Tile = { id: string; name: string; description: string; status: DesignRow["status"] | "original"; inUse: boolean; updated: string }
+
+/** A small picture of the email: the real HTML, scaled down, with nothing to click inside. */
+function Thumb({ html, title }: { html: string; title: string }) {
+  return (
+    <span className="relative block h-[150px] overflow-hidden rounded-lg border border-line bg-[#f8fafb]">
+      {html ? <iframe title={`Picture of ${title}`} aria-hidden tabIndex={-1} sandbox="" srcDoc={html} className="pointer-events-none absolute left-1/2 top-0 h-[900px] w-[640px] origin-top -translate-x-1/2 scale-[0.42] bg-white" />
+        : <span className="flex h-full items-center justify-center px-4 text-center text-xs text-muted">This template cannot be shown. Open it to fix it.</span>}
+    </span>
+  )
+}
+
+/**
+ * The original and the company's templates of one email as pictures. The one picked is shown large,
+ * with what can be done with it. The one in use is picked first.
+ */
+export function TemplateGallery({ orgSlug, row, pictures }: { orgSlug: string; row: EventRow; pictures: Picture[] }) {
   const { pending, message, run } = useRun()
   const display = useDisplay()
-  const [preview, setPreview] = useState(false)
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<DesignRow | null>(null)
-  const close = useCallback(() => setPreview(false), [])
-  const original = !row.designs.some((d) => d.status === "used" || d.status === "changed")
+  const [mobile, setMobile] = useState(false)
+  const originalInUse = !row.designs.some((d) => d.status === "used" || d.status === "changed")
+  const tiles: Tile[] = [
+    ...row.designs.map((d) => ({ id: d.id, name: d.name, description: d.description, status: d.status, inUse: d.status === "used" || d.status === "changed", updated: `Updated ${display.dateTime(d.updatedAt)} by ${d.updatedBy}` })),
+    { id: "original", name: "Original", description: "Comes with the app and cannot be changed. Make your own from it.", status: "original", inUse: originalInUse, updated: "" },
+  ]
+  const [picked, setPicked] = useState(() => tiles.find((t) => t.inUse)?.id ?? "original")
+  const tile = tiles.find((t) => t.id === picked) ?? tiles[tiles.length - 1]
+  const design = row.designs.find((d) => d.id === tile.id)
+  const pic = pictures.find((p) => p.id === tile.id)
+  const badge = (t: Tile) => (t.status === "original" ? (t.inUse ? STATUS.used : null) : STATUS[t.status])
 
   return (
-    <div className="space-y-2">
-      <ul className="divide-y divide-line rounded-xl border border-line">
-        {row.designs.map((d) => (
-          <li key={d.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-            <div className="min-w-52 flex-1">
-              <p className="flex flex-wrap items-center gap-2"><a href={builderUrl(orgSlug, row.key, d.id)} className="break-words text-sm font-semibold text-ink hover:text-brand hover:underline">{d.name}</a><span className={cn(pill, STATUS[d.status][1])}>{STATUS[d.status][0]}</span></p>
-              {d.description && <p className="mt-0.5 break-words text-[13px] text-muted">{d.description}</p>}
-              <p className="mt-0.5 text-xs text-muted">Updated {display.dateTime(d.updatedAt)} by {d.updatedBy}</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-0.5">
-              <a href={builderUrl(orgSlug, row.key, d.id)} className={small}><Paintbrush aria-hidden /> Edit</a>
-              {d.status !== "used" && <button type="button" disabled={pending} onClick={() => run(() => publishFromListAction(orgSlug, d.id))} className={small}><CirclePlay aria-hidden /> {d.status === "changed" ? "Publish changes" : "Publish"}</button>}
-              <button type="button" disabled={pending} title="Duplicate" aria-label={`Duplicate ${d.name}`} onClick={() => run(() => duplicateDesignAction(orgSlug, d.id))} className={small}><Copy aria-hidden /></button>
-              <button type="button" disabled={pending} title="Delete" aria-label={`Delete ${d.name}`} onClick={() => setDeleting(d)} className={cn(small, "hover:text-red-600")}><Trash2 aria-hidden /></button>
-            </div>
-          </li>
-        ))}
-        <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-          <div className="min-w-52 flex-1">
-            <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">Original {original && <span className={cn(pill, STATUS.used[1])}>In use</span>}</p>
-            <p className="mt-0.5 text-xs text-muted">Comes with the app and cannot be changed. Make your own from it.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-0.5">
-            <button type="button" onClick={() => setPreview(true)} className={small}><Eye aria-hidden /> Preview</button>
-            {!original && <button type="button" disabled={pending} onClick={() => run(() => originalAgainAction(orgSlug, row.key))} className={small}><RotateCcw aria-hidden /> Use the original</button>}
-          </div>
-        </li>
-      </ul>
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => setAdding(true)} className={cn(plainBtn, "h-8")}><Plus aria-hidden /> New template</button>
-        <RunMessage message={message} />
+    <section aria-label="Templates" className="space-y-4 rounded-2xl border border-line bg-white p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h3 className="text-base font-bold text-ink">Templates</h3><p className="mt-0.5 text-[13px] text-muted">Pick one to see it large. The one marked In use is the one that is sent.</p></div>
+        <button type="button" onClick={() => setAdding(true)} className={mainBtn}><Plus aria-hidden /> New template</button>
       </div>
-      {preview && <PreviewWindow title="Original" load={() => previewAction(orgSlug, row.key)} onClose={close} />}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
+        <ul aria-label="Templates of this email" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
+          {tiles.map((t) => {
+            const b = badge(t)
+            return (
+              <li key={t.id}>
+                <button type="button" aria-pressed={t.id === tile.id} onClick={() => setPicked(t.id)} className={cn("block w-full rounded-xl border p-2.5 text-left transition-colors", t.id === tile.id ? "border-brand ring-2 ring-brand/25" : "border-line hover:border-brand")}>
+                  <Thumb html={pictures.find((p) => p.id === t.id)?.html ?? ""} title={t.name} />
+                  <span className="mt-2.5 flex flex-wrap items-center gap-1.5 px-0.5"><b className="min-w-0 break-words text-sm font-semibold text-ink">{t.name}</b>{b && <span className={cn(pill, b[1])}>{b[0]}</span>}</span>
+                  {t.updated && <span className="mt-0.5 block px-0.5 text-xs text-muted">{t.updated}</span>}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+
+        <div className="min-w-0 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h4 className="flex flex-wrap items-center gap-2 text-[15px] font-bold text-ink">{tile.name}{badge(tile) && <span className={cn(pill, badge(tile)![1])}>{badge(tile)![0]}</span>}</h4>
+              {tile.description && <p className="mt-0.5 break-words text-[13px] text-muted">{tile.description}</p>}
+            </div>
+            <DeviceSwitch mobile={mobile} onChange={setMobile} />
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            {design ? (
+              <>
+                <a href={builderUrl(orgSlug, row.key, design.id)} className={cn(plainBtn, "h-9")}><Paintbrush aria-hidden /> Edit</a>
+                {design.status !== "used" && <button type="button" disabled={pending} onClick={() => run(() => publishFromListAction(orgSlug, design.id))} className={cn(mainBtn, "h-9")}><CirclePlay aria-hidden /> {design.status === "changed" ? "Publish changes" : "Publish and use"}</button>}
+                <button type="button" disabled={pending} onClick={() => run(() => duplicateDesignAction(orgSlug, design.id))} className={small}><Copy aria-hidden /> Duplicate</button>
+                <button type="button" disabled={pending} onClick={() => setDeleting(design)} className={cn(small, "hover:text-red-600")}><Trash2 aria-hidden /> Delete</button>
+              </>
+            ) : (
+              <>
+                <button type="button" onClick={() => setAdding(true)} className={cn(plainBtn, "h-9")}><Plus aria-hidden /> Make my own from it</button>
+                {!originalInUse && <button type="button" disabled={pending} onClick={() => run(() => originalAgainAction(orgSlug, row.key))} className={cn(mainBtn, "h-9")}><RotateCcw aria-hidden /> Use the original</button>}
+              </>
+            )}
+            <RunMessage message={message} />
+          </div>
+          <div className="overflow-hidden rounded-xl border border-line bg-[#f8fafb]">
+            <p className="break-words border-b border-line bg-white px-4 py-2.5 text-sm"><span className="text-muted">Subject: </span><b className="font-semibold">{pic?.subject || "No subject"}</b><span className="ml-2 text-xs text-muted">with example values</span></p>
+            {pic?.html ? <iframe title={`Preview of ${tile.name}`} sandbox="" srcDoc={pic.html.replace("</head>", "<style>a{pointer-events:none}</style></head>")} className={cn("mx-auto block h-[640px] bg-white", mobile ? "w-[375px] max-w-full border-x border-line" : "w-full")} />
+              : <p className="px-4 py-16 text-center text-sm text-muted">This template cannot be shown. Open it in the editor to fix it.</p>}
+          </div>
+        </div>
+      </div>
+
       {adding && <NewTemplate orgSlug={orgSlug} rows={[row]} event={row.key} onClose={() => setAdding(false)} />}
       {deleting && (
         <Panel title={`Delete ${deleting.name}?`} busy={pending} onClose={() => setDeleting(null)}>
           <p className="text-sm text-muted">{deleting.status === "used" || deleting.status === "changed" ? "It is in use. After deleting it, the original email is sent again. " : ""}This cannot be undone.</p>
           <div className="mt-5 flex gap-2.5">
-            <button type="button" disabled={pending} onClick={() => run(() => deleteDesignAction(orgSlug, deleting.id), () => setDeleting(null))} className={cn(mainBtn, "bg-red-600 hover:bg-red-700")}><Trash2 aria-hidden /> {pending ? "Deleting…" : "Delete"}</button>
+            <button type="button" disabled={pending} onClick={() => run(() => deleteDesignAction(orgSlug, deleting.id), () => { setDeleting(null); setPicked("original") })} className={cn(mainBtn, "bg-red-600 hover:bg-red-700")}><Trash2 aria-hidden /> {pending ? "Deleting…" : "Delete"}</button>
             <button type="button" disabled={pending} onClick={() => setDeleting(null)} className={plainBtn}>Cancel</button>
           </div>
         </Panel>
       )}
-    </div>
+    </section>
   )
 }
 

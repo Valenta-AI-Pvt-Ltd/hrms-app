@@ -168,6 +168,20 @@ describe.skipIf(!enabled)("Email templates and invites", () => {
     expect((await t.listEvents(actor, "leave-approved"))[0]).toMatchObject({ enabled: true, designs: [{ status: "published" }] })
   })
 
+  it("draws the original and each template with example values, for the pictures on the email's page", async () => {
+    const t = await drafted("leave-approved", "Enjoy, {{first_name}}!", design(words(plain("Picture of "), variable("leave_days"))))
+    const pics = await t.templatePictures(actor, "leave-approved")
+    expect(pics[0]).toMatchObject({ id: "original" })
+    expect(pics[0].html).toContain("<html")
+    const mine = pics.find((p) => p.id === t.id)!
+    expect(mine.subject).not.toContain("{{")
+    expect(mine.html).toContain("Picture of ")
+    expect(mine.html).not.toContain("{{leave_days}}")
+    await expect(t.templatePictures({ ...actor, role: "MANAGER" } as Actor, "leave-approved")).rejects.toThrow("Only a Super Admin or HR Admin")
+    await expect(t.templatePictures(actor, "no-such-email")).rejects.toThrow("not found")
+    await t.deleteDesign(actor, t.id)
+  })
+
   it("sends the original again after the template in use is deleted", async () => {
     const t = await drafted("leave-approved", "Gone soon", design(words(plain("Hi"))))
     await t.publishDesign(actor, t.id)

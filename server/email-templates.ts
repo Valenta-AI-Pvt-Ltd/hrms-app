@@ -258,6 +258,26 @@ export async function previewDesign(actor: Actor, key: string, raw?: unknown): P
   return { ...mail, errors, warnings }
 }
 
+export type Picture = { id: string; subject: string; html: string }
+
+/**
+ * The original and every template of one email, made with example values, for the pictures on its page.
+ * A template shows its latest saved version, as the builder does. One that no longer reads is left blank.
+ */
+export async function templatePictures(actor: Actor, key: string): Promise<Picture[]> {
+  mustManage(actor)
+  const event = eventFor(key)
+  const [org, designs] = await Promise.all([
+    unscopedPrisma.organization.findUniqueOrThrow({ where: { id: actor.orgId }, select: { name: true } }),
+    unscopedPrisma.emailDesign.findMany({ where: { orgId: actor.orgId, event: event.key }, select: { id: true, subject: true, design: true } }),
+  ])
+  const vars = sampleVars(event, org.name)
+  const make = (id: string, subject: string, design: () => Design): Picture => {
+    try { return { id, ...buildEmail(event, subject, design(), vars) } } catch { return { id, subject, html: "" } }
+  }
+  return [make("original", event.subject, () => originalDesign(event)), ...designs.map((d) => make(d.id, d.subject, () => readDesign(d.design)))]
+}
+
 /** Sends what is on the screen, with example values, to the admin only. */
 export async function sendTest(actor: Actor, key: string, raw: unknown): Promise<string> {
   mustManage(actor)
