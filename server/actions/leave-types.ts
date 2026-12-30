@@ -11,7 +11,7 @@ import { orgYear } from "@/lib/dates"
 import { UserError } from "@/lib/employee-edit"
 import { ensureBalances } from "@/lib/leave-balances"
 import { available, availableToKeep } from "@/lib/leave-math"
-import { leaveDays as days, leaveTypeSchema, type LeaveTypeInput } from "@/lib/leave-type-schema"
+import { leaveTypeSchema, type LeaveTypeInput } from "@/lib/leave-type-schema"
 import { addLeaveType, changeLeaveType, switchLeaveType } from "@/server/leave-types"
 
 // Leave policy is a settings change; balance adjustments are day-to-day HR work

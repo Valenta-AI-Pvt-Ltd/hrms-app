@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation"
 import type { Role } from "@prisma/client"
-import { requireActor, isServiceError, type Actor } from "@/lib/access"
+import { closedSandbox, requireActor, isServiceError, type Actor } from "@/lib/access"
 
 // One list for the whole settings area. A later package adds one line to the right group.
 // Only add a section here when its page exists: the list never shows sections that are not built.
@@ -53,6 +53,6 @@ export async function getSettingsActor(orgSlug: string): Promise<Actor> {
   } catch (e) {
     if (isServiceError(e)) throw e
     if (e instanceof Error && e.message === "Not found") notFound()
-    redirect("/login")
+    redirect((await closedSandbox()) ? "/sandbox-closed" : "/login")
   }
 }

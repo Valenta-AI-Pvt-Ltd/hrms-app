@@ -141,6 +141,11 @@ export async function actAs(actor: Actor, userId: string): Promise<Move> {
   return { ticket: await makeTicket({ targetUserId: target.id, realUserId: actor.sandbox.realUserId, realSessionVersion: real.sessionVersion }), path: `/${actor.orgSlug}` }
 }
 
+/** Back to the real account from a sandbox that was archived or reset in the meantime. */
+export async function leaveClosed(real: { id: string; sessionVersion: number; slug: string }): Promise<Move> {
+  return { ticket: await makeTicket({ targetUserId: real.id, realUserId: real.id, realSessionVersion: real.sessionVersion, leaving: true }), path: `/${real.slug}/settings/sandbox?closed=1` }
+}
+
 /** Back to the real account. */
 export async function leaveSandbox(actor: Actor, to: "dashboard" | "changes"): Promise<Move> {
   if (!actor.sandbox) throw new UserError("You are not in a sandbox")

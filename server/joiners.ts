@@ -584,9 +584,11 @@ export async function convertJoiner(actor: Actor, id: string, scheduleAt: string
 
 /** Convert every candidate whose scheduled date has arrived. Call from the cron route. */
 export async function runDueConversions(now: Date = new Date()): Promise<{ due: number; converted: number }> {
-  // Sandboxes are left out: nothing in them runs by itself
-  const copies = await unscopedPrisma.organization.findMany({ where: { sandboxOfId: { not: null } }, select: { id: true } })
-  const due = await unscopedPrisma.joiner.findMany({ where: { orgId: { notIn: copies.map((c) => c.id) }, stage: "READY", scheduledConvertAt: { not: null, lte: now } }, include: convertInclude })
+  const planned = { stage: "READY", scheduledConvertAt: { not: null, lte: now } } as const
+  // Sandboxes are left out: nothing in them runs by itself. Only the companies with something due are looked up.
+  const waiting = await unscopedPrisma.joiner.findMany({ where: planned, select: { orgId: true }, distinct: ["orgId"] })
+  const real = await unscopedPrisma.organization.findMany({ where: { id: { in: waiting.map((w) => w.orgId) }, sandboxOfId: null }, select: { id: true } })
+  const due = await unscopedPrisma.joiner.findMany({ where: { ...planned, orgId: { in: real.map((o) => o.id) } }, include: convertInclude })
   let converted = 0
   for (const j of due) {
     try {

@@ -17,7 +17,8 @@ import { ACCESS_ID, type AccessPolicy } from "@/server/sandbox/config"
 
 type Tx = Prisma.TransactionClient
 export type Write = { type: ItemType; kind: ChangeKind; id: string | null; name: string; fields: Fields | null }
-export type WriteOptions = { applyAllowances: boolean; year: number }
+/** kept: told who keeps the old allowance of a leave type, because they already used more than the new one. */
+export type WriteOptions = { applyAllowances: boolean; year: number; kept?: (people: string[]) => void }
 
 const day = (v: Json | undefined) => new Date(`${String(v)}T00:00:00.000Z`)
 const gone = (name: string): never => { throw new UserError(`${name} no longer exists. Compare again.`) }
@@ -82,7 +83,10 @@ export async function writeItem(tx: Tx, actor: Actor, w: Write, opt: WriteOption
         await log(AUDIT_ACTIONS.leaveTypeArchived, "leave_type", now.id, { name: now.name, code: now.code }, { removed: true })
         return now.id
       }
-      if (Object.keys(rules).length) await changeLeaveType(tx, actor, now.id, values({ ...(now as unknown as Fields), ...rules }), opt.applyAllowances, opt.year)
+      if (Object.keys(rules).length) {
+        const { skipped } = await changeLeaveType(tx, actor, now.id, values({ ...(now as unknown as Fields), ...rules }), opt.applyAllowances, opt.year)
+        if (skipped.length) opt.kept?.(skipped)
+      }
       if (typeof isActive === "boolean") await switchLeaveType(tx, actor, now.id, isActive)
       return now.id
     }

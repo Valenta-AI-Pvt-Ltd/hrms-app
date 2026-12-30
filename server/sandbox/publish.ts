@@ -9,7 +9,7 @@ import { differing, hash, mapRefs, sameValue, writeOrder, type Change, type Mapp
 import { countLevel, missingNeeds, validateChanges } from "@/lib/sandbox-validate"
 import { loadConfig, type Db } from "@/server/sandbox/config"
 import { findOpen, lockedChange, logEvent, mustManage, readMappings, type Tx } from "@/server/sandbox/core"
-import { isLeaveTypeUsed, loadComparison, loadFacts, yearOf, type Loaded } from "@/server/sandbox/compare"
+import { isLeaveTypeUsed, loadComparison, loadFacts, overAllowance, yearOf, type Loaded } from "@/server/sandbox/compare"
 import { writeItem } from "@/server/sandbox/writer"
 
 /*
@@ -38,6 +38,13 @@ async function checkChosen(db: Db, orgId: string, l: Loaded, chosen: Change[], a
   if (missing.length) checks.push({ title: "Links between records", level: "error", message: `These must be published together: ${missing.map((k) => l.cmp.changes.find((c) => c.key === k)!.name).join(", ")}.`, fix: "Choose them too.", keys: missing })
   return checks
 }
+
+const balances = (n: number) => `${n} balance${n === 1 ? "" : "s"}`
+/** For the history, so without names. */
+const keptNote = (n: number) => `${balances(n)} kept the earlier allowance, because more days were already used or asked for`
+/** For the admin who did it, with names, as Settings > Leave policy does. */
+const keptMessage = (kept: Map<string, string[]>) =>
+  [...kept].map(([type, people]) => `. ${type}: ${balances(people.length)} kept the earlier allowance, because more days were already used or asked for: ${people.slice(0, 5).join(", ")}${people.length > 5 ? ` and ${people.length - 5} more` : ""}`).join("")
 
 /** The last look before publishing: checks exactly the chosen changes. Writes nothing. */
 export async function reviewPublish(actor: Actor, chosen: Chosen[], applyAllowances: boolean): Promise<Check[]> {
@@ -72,7 +79,9 @@ export async function publish(actor: Actor, input: { chosen: Chosen[]; note: str
   mustManage(actor, true)
   const note = input.note.trim().slice(0, SANDBOX_NOTE_MAX) || null
   try {
+    const kept = new Map<string, string[]>() // by the name of the leave type
     const n = await lockedChange(actor, true, async (tx) => {
+      kept.clear() // the change may be tried twice
       const l = await loadComparison(tx, actor.orgId)
       const chosen = pick(l, input.chosen)
       const checks = await checkChosen(tx, actor.orgId, l, chosen, input.applyAllowances)
@@ -83,7 +92,7 @@ export async function publish(actor: Actor, input: { chosen: Chosen[]; note: str
       const done: { c: Change; id: string; after: Fields | null }[] = []
       for (const c of writeOrder(chosen)) {
         const after = c.after && mapRefs(c.type, c.after, (ref, id) => (id.startsWith(NEW_PREFIX) ? newIds.get(`${ref}:${id}`) ?? id : id))
-        const id = await writeItem(tx, actor, { type: c.type, kind: c.kind, id: c.productionId, name: c.name, fields: after }, { applyAllowances: input.applyAllowances, year })
+        const id = await writeItem(tx, actor, { type: c.type, kind: c.kind, id: c.productionId, name: c.name, fields: after }, { applyAllowances: input.applyAllowances, year, kept: (people) => kept.set(c.name, people) })
         if (c.kind === "CREATED") newIds.set(`${c.type}:${NEW_PREFIX}${c.sandboxItemId}`, id)
         done.push({ c, id, after })
       }
@@ -101,7 +110,7 @@ export async function publish(actor: Actor, input: { chosen: Chosen[]; note: str
         data: {
           orgId: actor.orgId, sandboxId: l.box.id, copyOrgId: l.box.copyOrgId, kind: "PUBLISH", status: "SUCCEEDED", userId: actor.userId, note, applyAllowances: input.applyAllowances, changeCount: done.length,
           changes: { create: done.map(({ c, id }, position) => ({
-            position, type: c.type, kind: c.kind, name: c.name, productionId: id, sandboxItemId: c.sandboxItemId,
+            position, type: c.type, kind: c.kind, name: c.name, productionId: id, sandboxItemId: c.sandboxItemId, note: c.type === "leaveType" && kept.has(c.name) ? keptNote(kept.get(c.name)!.length) : null,
             before: json(c.kind === "MODIFIED" ? some(c.before, c.changed) : c.before),
             after: json(c.kind === "MODIFIED" ? some(at(c.type, id), c.changed) : c.kind === "CREATED" ? at(c.type, id) : null),
           })) },
@@ -112,7 +121,7 @@ export async function publish(actor: Actor, input: { chosen: Chosen[]; note: str
       await audit(tx, actor, { action: AUDIT_ACTIONS.sandboxPublished, entity: "sandbox", entityId: l.box.id, after: { deploymentId: dep.id, changes: done.length } })
       return done.length
     })
-    return `${n} change${n === 1 ? "" : "s"} published to production`
+    return `${n} change${n === 1 ? "" : "s"} published to production${keptMessage(kept)}`
   } catch (e) {
     await recordFailure(actor, "PUBLISH", safeMessage(e), { note, changeCount: input.chosen.length })
     throw forPerson(e)
@@ -134,7 +143,7 @@ async function recordFailure(actor: Actor, kind: "PUBLISH" | "ROLLBACK", message
 
 /* ---------------- Undoing a publish ---------------- */
 
-export type UndoStep = { position: number; type: ItemType; name: string; productionId: string; sandboxItemId: string | null; published: ChangeKind; can: boolean; note: string | null; write: { kind: ChangeKind; fields: Fields | null } | null }
+export type UndoStep = { position: number; type: ItemType; name: string; productionId: string; sandboxItemId: string | null; published: ChangeKind; can: boolean; note: string | null; people: string[]; write: { kind: ChangeKind; fields: Fields | null } | null } // people: whose balance cannot follow
 
 const publishedHere = async (db: Db, orgId: string, id: string) => {
   const d = await db.sandboxDeployment.findFirst({ where: { id, orgId, kind: "PUBLISH", status: "SUCCEEDED" }, include: { changes: { orderBy: { position: "asc" } } } })
@@ -154,7 +163,7 @@ async function planUndo(db: Db, orgId: string, d: Awaited<ReturnType<typeof publ
     const cur = now.get(`${type}:${c.productionId}`) ?? null
     const before = c.before as Fields | null
     const after = c.after as Fields | null
-    const step = (note: string | null, write: UndoStep["write"]) => steps.push({ position: c.position, type, name: c.name, productionId: c.productionId, sandboxItemId: c.sandboxItemId, published: c.kind as ChangeKind, can: !!write, note, write })
+    const step = (note: string | null, write: UndoStep["write"], people: string[] = []) => steps.push({ position: c.position, type, name: c.name, productionId: c.productionId, sandboxItemId: c.sandboxItemId, published: c.kind as ChangeKind, can: !!write, note, people, write })
     const missingRef = Object.entries(REFS[type] ?? {}).some(([f, ref]) => { const v = before?.[f]; return typeof v === "string" && v && !now.has(`${ref}:${v}`) && !comingBack.has(`${ref}:${v}`) })
     const touched = !!cur && !!after && Object.keys(after).some((k) => !sameValue(cur[k], after[k]))
 
@@ -162,7 +171,14 @@ async function planUndo(db: Db, orgId: string, d: Awaited<ReturnType<typeof publ
     if (c.kind !== "DELETED" && touched) { step("It was changed again in production after this publish", null); continue }
     if (missingRef) { step(`The ${typeLabel(Object.values(REFS[type]!)[0]).toLowerCase()} it used no longer exists`, null); continue }
 
-    if (c.kind === "MODIFIED") step(type === "leaveType" && before && "daysAllowed" in before ? "Balances follow the same way they did when this was published" : null, { kind: "MODIFIED", fields: before })
+    if (c.kind === "MODIFIED" && type === "leaveType") {
+      const next = { ...cur!, ...before }
+      const people = await overAllowance(db, orgId, c.productionId, yearOf(production), cur!, next, d.applyAllowances)
+      // Days given in parts are worked out from the rule itself, so nobody can keep the published one
+      if (people.length && next.accrual !== "YEARLY") step(`${balances(people.length)} already used or asked for more days than the earlier rule gives. Change their leave or give them extra days first`, null, people)
+      else if (people.length) step(`${balances(people.length)} will keep the published allowance, because more days than the earlier one were already used or asked for`, { kind: "MODIFIED", fields: before }, people)
+      else step(before && "daysAllowed" in before ? "Balances follow the same way they did when this was published" : null, { kind: "MODIFIED", fields: before })
+    } else if (c.kind === "MODIFIED") step(null, { kind: "MODIFIED", fields: before })
     else if (c.kind === "DELETED") {
       const same = (f: string) => production.some((i) => i.type === type && String(i.fields[f] ?? "").toLowerCase() === String(before?.[f] ?? "").toLowerCase())
       const taken = type === "holiday" ? production.some((i) => i.type === type && i.fields.date === before?.date && i.fields.locationId === before?.locationId) : type === "helpdeskFaq" ? false : same("name") || (type === "department" && same("code"))
@@ -186,13 +202,13 @@ async function planUndo(db: Db, orgId: string, d: Awaited<ReturnType<typeof publ
   }
   return steps
 }
-const planRev = (steps: UndoStep[]) => hash(steps.map((s) => [s.position, s.can, s.write]))
+const planRev = (steps: UndoStep[]) => hash(steps.map((s) => [s.position, s.can, s.write, s.people]))
 
 export async function previewUndo(actor: Actor, deploymentId: string) {
   mustManage(actor, true)
   const d = await publishedHere(unscopedPrisma, actor.orgId, deploymentId)
   const steps = await planUndo(unscopedPrisma, actor.orgId, d, await loadConfig(unscopedPrisma, actor.orgId))
-  return { rev: planRev(steps), steps: steps.map((s) => ({ position: s.position, name: s.name, typeLabel: typeLabel(s.type), can: s.can, note: s.note })) }
+  return { rev: planRev(steps), steps: steps.map((s) => ({ position: s.position, name: s.name, typeLabel: typeLabel(s.type), can: s.can, note: s.note, people: s.people })) }
 }
 
 /** Puts back what a publish changed, as a new entry in the history. Changes that cannot be undone are recorded as skipped. */
@@ -201,7 +217,9 @@ export async function undoPublish(actor: Actor, deploymentId: string, rev: strin
   const known = await unscopedPrisma.sandboxDeployment.findFirst({ where: { id: deploymentId, orgId: actor.orgId }, select: { sandboxId: true } })
   if (!known) throw new UserError("This publish was not found")
   try {
+    const kept = new Map<string, string[]>()
     const r = await lockedChange(actor, true, async (tx) => {
+      kept.clear()
       const d = await publishedHere(tx, actor.orgId, deploymentId)
       const production = await loadConfig(tx, actor.orgId)
       const steps = await planUndo(tx, actor.orgId, d, production)
@@ -213,7 +231,7 @@ export async function undoPublish(actor: Actor, deploymentId: string, rev: strin
       const ids = new Map<number, string>()
       for (const s of writeOrder(doing.map((x) => ({ ...x, kind: x.write!.kind })))) {
         const fields = s.write!.fields && mapRefs(s.type, s.write!.fields, (ref, id) => back.get(`${ref}:${id}`) ?? id)
-        const id = await writeItem(tx, actor, { type: s.type, kind: s.write!.kind, id: s.write!.kind === "CREATED" ? null : s.productionId, name: s.name, fields }, { applyAllowances: d.applyAllowances, year: yearOf(production) })
+        const id = await writeItem(tx, actor, { type: s.type, kind: s.write!.kind, id: s.write!.kind === "CREATED" ? null : s.productionId, name: s.name, fields }, { applyAllowances: d.applyAllowances, year: yearOf(production), kept: (people) => kept.set(s.name, people) })
         if (s.write!.kind === "CREATED") back.set(`${s.type}:${s.productionId}`, id)
         ids.set(s.position, id)
       }
@@ -238,7 +256,7 @@ export async function undoPublish(actor: Actor, deploymentId: string, rev: strin
             const id = ids.get(s.position) ?? s.productionId
             const kind = s.write?.kind ?? "MODIFIED"
             return {
-              position: s.position, type: s.type, kind, name: s.name, productionId: id, sandboxItemId: s.sandboxItemId, result: s.write ? "APPLIED" : "SKIPPED", note: s.note,
+              position: s.position, type: s.type, kind, name: s.name, productionId: id, sandboxItemId: s.sandboxItemId, result: s.write ? "APPLIED" : "SKIPPED", note: s.write && s.type === "leaveType" && kept.has(s.name) ? keptNote(kept.get(s.name)!.length) : s.note,
               before: s.write && kind !== "CREATED" ? json(cut(was.get(`${s.type}:${s.productionId}`), s.write.fields)) : undefined,
               after: s.write && kind !== "DELETED" ? json(cut(at(s.type, id), s.write.fields)) : undefined,
             }
@@ -251,7 +269,7 @@ export async function undoPublish(actor: Actor, deploymentId: string, rev: strin
       await audit(tx, actor, { action: AUDIT_ACTIONS.sandboxRolledBack, entity: "sandbox", entityId: d.sandboxId, after: { deploymentId: dep.id, undone: d.id, changes: doing.length } })
       return message
     })
-    return `Publish undone: ${r}`
+    return `Publish undone: ${r}${keptMessage(kept)}`
   } catch (e) {
     await recordFailure(actor, "ROLLBACK", safeMessage(e), { rollbackOfId: deploymentId, sandboxId: known.sandboxId })
     throw forPerson(e)

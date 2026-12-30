@@ -484,6 +484,65 @@ describe.skipIf(!enabled)("Sandbox", () => {
     })
   })
 
+  describe("undoing a leave allowance people already used", () => {
+    const year = new Date().getUTCFullYear()
+    /** A type in both companies, published with a higher allowance, of which the employee then used `used` days. */
+    async function published(name: string, code: string, accrual: "YEARLY" | "MONTHLY", from: number, to: number, used: number) {
+      const t = await db.leaveType.create({ data: { orgId, name, code, daysAllowed: from, accrual } })
+      const b = await db.leaveBalance.create({ data: { orgId, employeeId: ids.emp, leaveTypeId: t.id, year, allocated: from } })
+      await signedInAs("owner")
+      expect(await (await actions()).updateFromProductionAction(slug)).toMatchObject({ ok: true })
+      await db.leaveType.update({ where: { id: await inCopy("leaveType", t.id) }, data: { daysAllowed: to } })
+      expect(await publish(pick((await page()).changes, name), true)).toMatchObject({ ok: true, message: "1 change published to production" })
+      await db.leaveBalance.update({ where: { id: b.id }, data: { used } })
+      const d = await db.sandboxDeployment.findFirstOrThrow({ where: { orgId, kind: "PUBLISH", status: "SUCCEEDED" }, orderBy: { createdAt: "desc" } })
+      return { t, b, d }
+    }
+
+    it("says who keeps the published days, before and after, and keeps no name in the history", async () => {
+      const { t, b, d } = await published("Annual Leave", "ANN", "YEARLY", 12, 18, 15)
+      const a = await actions()
+      const p = (await a.previewUndoAction(slug, d.id)).data!
+      expect(p.steps).toEqual([expect.objectContaining({ can: true, people: ["Realname emp"], note: expect.stringContaining("1 balance will keep") })])
+      const r = await a.undoPublishAction(slug, d.id, p.rev)
+      expect(r).toMatchObject({ ok: true, message: expect.stringMatching(/1 undone.*Annual Leave: 1 balance kept.*Realname emp/) })
+      expect((await db.leaveType.findUniqueOrThrow({ where: { id: t.id } })).daysAllowed).toBe(12)
+      expect((await db.leaveBalance.findUniqueOrThrow({ where: { id: b.id } })).allocated).toBe(18)
+      const undo = await db.sandboxDeployment.findFirstOrThrow({ where: { rollbackOfId: d.id, status: "SUCCEEDED" }, include: { changes: true } })
+      expect(undo.changes[0].note).toContain("1 balance kept the earlier allowance")
+      expect(JSON.stringify([undo, await db.sandboxEvent.findMany({ where: { orgId } })])).not.toContain("Realname")
+    })
+
+    it("asks again when somebody used the days after the review", async () => {
+      const { b, d } = await published("Sports Leave", "SPO", "YEARLY", 2, 6, 0)
+      const a = await actions()
+      const p = (await a.previewUndoAction(slug, d.id)).data!
+      expect(p.steps[0].people).toEqual([])
+      await db.leaveBalance.update({ where: { id: b.id }, data: { used: 5 } })
+      expect(await a.undoPublishAction(slug, d.id, p.rev)).toMatchObject({ ok: false, message: expect.stringContaining("after you reviewed") })
+    })
+
+    it("does not offer the undo when days are given in parts", async () => {
+      const { t, d } = await published("Monthly Leave", "MON", "MONTHLY", 12, 24, 2 * (new Date().getUTCMonth() + 1))
+      const p = (await (await actions()).previewUndoAction(slug, d.id)).data!
+      expect(p.steps).toEqual([expect.objectContaining({ can: false, people: ["Realname emp"], note: expect.stringContaining("already used or asked for more") })])
+      expect((await db.leaveType.findUniqueOrThrow({ where: { id: t.id } })).daysAllowed).toBe(24)
+    })
+  })
+
+  it("counts AI calls of every copy for the real company", async () => {
+    const { checkAIQuota, incrementAIUsage } = await import("@/lib/tenant")
+    await db.organization.update({ where: { id: orgId }, data: { aiCallsQuota: 2, aiCallsUsed: 0 } })
+    const c = await copy()
+    expect(await checkAIQuota(c.id)).toEqual({ allowed: true, used: 0, quota: 2 })
+    await incrementAIUsage(c.id)
+    await incrementAIUsage(orgId)
+    expect(await checkAIQuota(c.id)).toEqual({ allowed: false, used: 2, quota: 2 })
+    expect((await copy()).aiCallsUsed).toBe(0)
+    await db.usageRecord.deleteMany({ where: { orgId } })
+    await db.organization.update({ where: { id: orgId }, data: { aiCallsQuota: 10000, aiCallsUsed: 0 } })
+  })
+
   describe("history, reset and archive", () => {
     it("records the real person for every step", async () => {
       await signedInAs("hr")
@@ -500,10 +559,13 @@ describe.skipIf(!enabled)("Sandbox", () => {
       expect((await deploymentHistory(actor, 1)).rows.some((r) => r.kind === "ROLLBACK" && r.ok)).toBe(true)
     })
 
-    it("resets to a fresh copy and ends sessions in the old one", async () => {
-      const inside = await enter()
+    it("resets to a fresh copy, and lets the people inside go back without signing in", async () => {
+      const inside = await enter("hr")
       const token = browser.token
       const old = await box()
+      const { closedSandbox } = await access()
+      expect(await closedSandbox()).toBeNull() // still open
+      const planned = await db.joiner.create({ data: { orgId: old.copyOrgId!, firstName: "Cand", lastName: "Two", personalEmail: "cand2@example.test", stage: "READY", scheduledConvertAt: new Date(0), createdById: users.hr } as never })
       await signedInAs("owner")
       const before = (await everythingInProduction()).length
       expect(await (await actions()).resetSandboxAction(slug, old.id)).toMatchObject({ ok: true })
@@ -512,8 +574,20 @@ describe.skipIf(!enabled)("Sandbox", () => {
       expect(now.copyOrgId).not.toBe(old.copyOrgId)
       expect((await page()).changes).toEqual([])
       expect((await everythingInProduction()).length).toBeGreaterThanOrEqual(before) // only the audit entry was added
+      expect((await db.joiner.findUniqueOrThrow({ where: { id: planned.id } })).scheduledConvertAt).toBeNull()
+
       browser.token = token
       await expect((await access()).requireActor(inside)).rejects.toThrow("Not signed in")
+      // Not for somebody who lost the role in the meantime
+      await db.user.update({ where: { id: users.hr }, data: { role: "HR_MANAGER" } })
+      expect(await closedSandbox()).toBeNull()
+      expect((await (await actions()).leaveSandboxAction(inside)).ok).toBe(false)
+      await db.user.update({ where: { id: users.hr }, data: { role: "HR_ADMIN" } })
+      expect(await (await actions()).leaveSandboxAction(inside)).toMatchObject({ ok: true, data: `/${slug}/settings/sandbox?closed=1` })
+      const me = await (await access()).requireActor(slug)
+      expect(me).toMatchObject({ userId: users.hr, orgId })
+      expect(me.sandbox).toBeUndefined()
+      expect(await closedSandbox()).toBeNull()
     })
 
     it("archives, keeps the history, and allows a new one", async () => {

@@ -22,8 +22,8 @@ const TRY = [
   { href: "/helpdesk/manage", title: "Help desk", text: "Ask Us categories and FAQs" },
 ]
 
-export default async function SandboxPage({ params }: { params: Promise<{ orgSlug: string }> }) {
-  const { orgSlug } = await params
+export default async function SandboxPage({ params, searchParams }: { params: Promise<{ orgSlug: string }>; searchParams: Promise<{ closed?: string }> }) {
+  const [{ orgSlug }, { closed }] = await Promise.all([params, searchParams])
   const actor = await getSettingsActor(orgSlug)
 
   if (actor.sandbox) {
@@ -61,6 +61,7 @@ export default async function SandboxPage({ params }: { params: Promise<{ orgSlu
   return (
     <>
       <SettingsHeader icon={FlaskConical} title="Sandbox" description="Try new settings on made-up people first, compare them with your real company, and publish only what you want." />
+      {closed && <p role="status" className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200">The sandbox you were in was archived or reset, so you are back in your real company.</p>}
       <SandboxTabs orgSlug={orgSlug} page="" />
       <SandboxDashboard orgSlug={orgSlug} data={data} />
     </>
