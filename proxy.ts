@@ -11,6 +11,7 @@ const PUBLIC_ROUTES = [
   "/api/auth", "/api/billing/webhook", "/api/signup",
   "/api/onboard", // candidate document upload during pre-onboarding (uses the joiner cookie)
   "/api/places", // country, state and city lists for address dropdowns (public data; the onboarding form has no account)
+  "/api/email-images", "/email-assets", // pictures in emails: email apps load them without an account
   "/api/cron", // checks CRON_SECRET itself
 ]
 

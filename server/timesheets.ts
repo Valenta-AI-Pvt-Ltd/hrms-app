@@ -11,6 +11,8 @@ import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
 import { BREAK, clockMinutes, clockOf, DAY_MINUTES, duration, momentAt, overlaps, WEEKS_BACK } from "@/lib/time-log"
 import { approvalsFor, approverFor, canAct, loadRouting, needsNoApproval, approvedOnSend } from "@/server/approvals"
+import { pageUrl } from "@/lib/app-url"
+import { queueEmail } from "@/server/emails"
 import { me } from "@/server/run"
 import { canAddProjects, projectChoices, projectNotes, type ProjectNote } from "@/server/projects"
 import { withJob } from "@/server/time-logs"
@@ -305,6 +307,10 @@ async function tellApprover(actor: Actor, employeeId: string, day: Date, minutes
     const approver = approverFor(routing, "timesheet", employeeId)
     if (approver) await notifyEmployee({ ...notice, employeeId: approver })
     else await notifyHr({ ...notice, exceptUserId: actor.userId })
+    await queueEmail(actor.orgId, "timesheet-submitted", {
+      to: approver ? { employeeId: approver } : { hrExcept: actor.userId }, about: employeeId,
+      vars: { hours: duration(minutes), day: show.day(day, SHORT_DATE), link: pageUrl(notice.link) },
+    })
   } catch (e) {
     console.error("[timesheet] the approver was not told", e)
   }
@@ -332,15 +338,18 @@ export async function decideTimesheet(actor: Actor, id: string, approve: boolean
     return found
   })
   const date = (d: Date) => d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" })
-  const what = `Your timesheet for ${sheet.day ? date(sheet.day) : `the week of ${date(sheet.weekStart)}`}`
+  const period = sheet.day ? date(sheet.day) : `the week of ${date(sheet.weekStart)}`
+  const what = `Your timesheet for ${period}`
+  const link = `/${orgSlug}/timesheets?${sheet.day ? `day=${isoDay(sheet.day)}` : `week=${isoDay(sheet.weekStart)}`}`
   await notifyEmployee({
     orgId,
     employeeId: sheet.employeeId,
     type: SENT_BACK.timesheet.type,
     title: approve ? "Timesheet approved" : SENT_BACK.timesheet.title,
     body: approve ? `${what} was approved.${comment ? ` Comment: ${comment}` : ""}` : `${what} needs changes. Reason: ${comment}`,
-    link: `/${orgSlug}/timesheets?${sheet.day ? `day=${isoDay(sheet.day)}` : `week=${isoDay(sheet.weekStart)}`}`,
+    link,
   })
+  await queueEmail(orgId, approve ? "timesheet-approved" : "timesheet-sent-back", { to: { employeeId: sheet.employeeId }, about: sheet.employeeId, vars: { period, comment, approval_status: approve ? "Approved" : "Sent back", link: pageUrl(link) } })
 }
 
 export type Waiting = { id: string; name: string; image: string | null; when: string; minutes: number }

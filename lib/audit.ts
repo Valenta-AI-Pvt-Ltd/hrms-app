@@ -101,6 +101,7 @@ export const AUDIT_ACTIONS = {
 
   helpdeskCategoryChanged: "helpdesk_category.changed",
   helpdeskFaqChanged: "helpdesk_faq.changed",
+  emailTemplateChanged: "email_template.changed",
   onboardingAccessChanged: "onboarding_access.changed",
   sandboxCreated: "sandbox.created",
   sandboxPublished: "sandbox.published",

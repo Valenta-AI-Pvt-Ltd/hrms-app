@@ -4,6 +4,8 @@ import { mkdir, writeFile } from "fs/promises"
 import path from "path"
 import nodemailer, { type Transporter } from "nodemailer"
 
+export { esc } from "@/lib/html"
+
 /*
  * Sends email. MAIL_PROVIDER in the env file picks how:
  * - "gmail": SMTP through nodemailer, Gmail by default. Needs SMTP_USER (the Gmail or Google Workspace
@@ -19,7 +21,9 @@ import nodemailer, { type Transporter } from "nodemailer"
  * and with no MAIL_DIR either nothing is sent and "off" is returned.
  */
 
-export type Mail = { to: string; subject: string; html: string }
+export type Mail = { to: string | string[]; cc?: string[]; subject: string; html: string }
+/** Everyone in To. The first is the person the email is for. */
+export const toList = (m: Mail) => [m.to].flat()
 export type MailResult = "sent" | "saved" | "off"
 export const MAIL_PROVIDERS = ["gmail", "microsoft365"] as const
 export type MailProvider = (typeof MAIL_PROVIDERS)[number]
@@ -100,12 +104,17 @@ async function graphToken(g: NonNullable<ReturnType<typeof graph>>): Promise<str
   return token.value
 }
 
+const graphPerson = (address: string) => ({ emailAddress: { address } })
+
 /** Sends one email. Throws when the mail service refuses it, so the caller can try again later. */
 export async function sendMail(m: Mail): Promise<MailResult> {
   const provider = mailProvider()
   if (provider === "gmail") {
     const s = smtp()!
-    await transportFor(s).sendMail({ from: s.from, to: m.to, subject: m.subject, html: m.html })
+    const info = await transportFor(s).sendMail({ from: s.from, to: m.to, ...(m.cc?.length ? { cc: m.cc } : {}), subject: m.subject, html: m.html })
+    // With several people it only fails by itself when all are refused. The person it is for must get it.
+    if (info?.rejected?.some((r: string | { address: string }) => (typeof r === "string" ? r : r.address).toLowerCase() === toList(m)[0].toLowerCase()))
+      throw new Error("The mail server refused the address of the person the email is for")
     return "sent"
   }
   if (provider === "microsoft365") {
@@ -114,7 +123,7 @@ export async function sendMail(m: Mail): Promise<MailResult> {
       method: "POST",
       headers: { Authorization: `Bearer ${await graphToken(g)}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        message: { subject: m.subject, body: { contentType: "HTML", content: m.html }, toRecipients: [{ emailAddress: { address: m.to } }] },
+        message: { subject: m.subject, body: { contentType: "HTML", content: m.html }, toRecipients: toList(m).map(graphPerson), ccRecipients: (m.cc ?? []).map(graphPerson) },
         saveToSentItems: false,
       }),
       signal: AbortSignal.timeout(15_000),
@@ -126,11 +135,7 @@ export async function sendMail(m: Mail): Promise<MailResult> {
   if (!dir) return "off"
   await mkdir(dir, { recursive: true })
   // The random part keeps emails saved in the same millisecond apart
-  const name = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}-${m.to.replace(/[^a-z0-9@._-]/gi, "_")}.html`
-  await writeFile(path.join(dir, name), `<!-- To: ${m.to.replace(/--/g, "")} | Subject: ${m.subject.replace(/--/g, "")} -->\n${m.html}`)
+  const name = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}-${toList(m)[0].replace(/[^a-z0-9@._-]/gi, "_")}.html`
+  await writeFile(path.join(dir, name), `<!-- To: ${toList(m).join(", ").replace(/--/g, "")} |${m.cc?.length ? ` CC: ${m.cc.join(", ").replace(/--/g, "")} |` : ""} Subject: ${m.subject.replace(/--/g, "")} -->\n${m.html}`)
   return "saved"
 }
-
-const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }
-/** Text made safe to put inside an email's HTML. */
-export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ESC[c])

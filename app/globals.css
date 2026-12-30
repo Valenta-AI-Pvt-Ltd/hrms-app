@@ -191,3 +191,15 @@
   height: 1.75rem;
   border-left: 2px solid #9db8e0;
 }
+
+/* Email builder: text on the canvas looks as it does in the email (lib/email-builder/html.ts) */
+.eb-text p { margin: 0 0 12px; }
+.eb-text > p:last-child, .eb-text li > p { margin-bottom: 0; }
+.eb-text ul, .eb-text ol { margin: 0 0 12px; padding: 0 0 0 24px; }
+.eb-text > :is(ul, ol):last-child { margin-bottom: 0; }
+.eb-text ul { list-style: disc; }
+.eb-text ol { list-style: decimal; }
+.eb-text li { margin: 0 0 4px; }
+.eb-text a { color: var(--eb-link); text-decoration: underline; cursor: text; }
+.eb-variable { border-radius: 4px; background: rgb(58 90 140 / 0.14); box-shadow: 0 0 0 1px rgb(58 90 140 / 0.35); padding: 0 3px; white-space: nowrap; }
+.eb-variable.ProseMirror-selectednode { box-shadow: 0 0 0 2px #3a5a8c; }

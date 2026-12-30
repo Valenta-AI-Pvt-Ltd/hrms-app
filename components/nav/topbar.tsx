@@ -63,6 +63,7 @@ const SUB_LABELS: Record<string, string> = {
   changes: "Compare and publish",
   history: "History",
   emails: "Held emails",
+  "email-templates": "Email templates",
 }
 
 type Props = {

@@ -5,8 +5,12 @@ import { z } from "zod"
 import { hash } from "bcryptjs"
 import { unscopedPrisma } from "@/lib/prisma"
 import { requireActor } from "@/lib/access"
+import { UserError } from "@/lib/employee-edit"
+import { mailIsOn } from "@/lib/mail"
 import { allowCall, clientIp } from "@/lib/rate-limit"
-import { revalidatePath } from "next/cache"
+import { appUrl } from "@/lib/app-url"
+import { sendEmail } from "@/server/emails"
+import { findLink, ticketWhere } from "@/server/link-code"
 import type { Role } from "@prisma/client"
 
 const HR_ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
@@ -23,9 +27,6 @@ const INVALID_LINK = "This invite link is invalid or has expired"
 const MAX_FAILED_ACCEPTS = 30
 const FAILED_WINDOW_MS = 15 * 60 * 1000
 
-// An error whose message is safe and useful to show to the user
-class UserError extends Error {}
-
 function failure(e: unknown): { ok: false; message: string } {
   if (e instanceof UserError) return { ok: false, message: e.message }
   if (e instanceof Error && ["Not signed in", "Not allowed", "Not found"].includes(e.message))
@@ -34,7 +35,7 @@ function failure(e: unknown): { ok: false; message: string } {
   return { ok: false, message: "Something went wrong. Please try again." }
 }
 
-// HR creates a one-time link for a person who has no password yet.
+// HR invites a person who has no password yet: emails them a one-time link, and shows it to HR as a backup.
 export async function createInvite(
   orgSlug: string,
   employeeId: string
@@ -78,61 +79,60 @@ export async function createInvite(
       })
     })
 
-    const base = process.env.NEXT_PUBLIC_APP_URL ?? ""
-    return { ok: true, link: `${base}/invite/${raw}` }
+    const link = `${appUrl()}/invite/${raw}`
+    return { ok: true, link, message: await emailInvite(actor.orgId, emp, link) }
   } catch (e) {
     return failure(e)
   }
 }
 
-// The person opens the link and sets their password.
-export async function acceptInvite(
-  rawToken: string,
-  password: string
-): Promise<{ ok: boolean; message?: string }> {
+/** Emails the invite and says what HR should do next. A failed email never loses the invite: HR still has the link. */
+async function emailInvite(orgId: string, emp: { id: string; firstName: string; user: { email: string } }, link: string): Promise<string> {
+  if (!mailIsOn()) return "The invite link is ready. Email is not set up, so please send it to them yourself."
+  if (!appUrl()) return "The invite link is ready, but it was not emailed because NEXT_PUBLIC_APP_URL is not set."
+  try {
+    const sent = await sendEmail(orgId, "invite-link", { to: { email: emp.user.email, firstName: emp.firstName }, vars: { link, days: String(INVITE_DAYS) }, about: emp.id })
+    if (sent !== "off") return `Invite emailed to ${emp.user.email}`
+  } catch (e) {
+    console.error("[invites] the invite email was not sent", e)
+  }
+  return "The invite link is ready, but the email could not be sent. Please send the link yourself, or try again later."
+}
+
+// The person opens the link, types the code we emailed and sets their password.
+export async function acceptInvite(rawToken: string, password: string, ticket?: string): Promise<{ ok: boolean; message?: string }> {
   const failKey = `invite-accept-fail:${await clientIp()}`
   // Counts one failed attempt, and refuses once an address has had too many
-  const failed = (message: string): never => {
-    allowCall(failKey, MAX_FAILED_ACCEPTS, FAILED_WINDOW_MS)
-    throw new UserError(message)
+  const failed = (): never => {
+    if (!allowCall(failKey, MAX_FAILED_ACCEPTS, FAILED_WINDOW_MS)) throw new UserError("Too many attempts. Try again in a few minutes.")
+    throw new UserError(INVALID_LINK)
   }
 
   try {
-    const token = z.string().min(20).max(200).safeParse(rawToken)
-    if (!token.success) return failed(INVALID_LINK)
-
     const pw = z.string().safeParse(password)
     if (!pw.success || pw.data.length < MIN_PASSWORD)
       throw new UserError(`Password must be at least ${MIN_PASSWORD} characters`)
     if (Buffer.byteLength(pw.data, "utf8") > MAX_PASSWORD)
       throw new UserError(`Password is too long (${MAX_PASSWORD} characters at most)`)
 
-    const invite = await unscopedPrisma.organizationInvite.findUnique({
-      where: { token: sha(token.data) },
-    })
-    if (!invite || invite.usedAt || invite.expiresAt < new Date()) return failed(INVALID_LINK)
-
-    const user = await unscopedPrisma.user.findFirst({
-      where: { orgId: invite.orgId, email: invite.email, org: { is: { sandboxOfId: null } } },
-    })
-    if (!user || !user.isActive || user.passwordHash) return failed(INVALID_LINK)
+    const found = await findLink("invite", rawToken)
+    if (!found) return failed()
 
     const passwordHash = await hash(pw.data, 12)
 
     await unscopedPrisma.$transaction(async (tx) => {
-      // Mark the link used first; if someone else used it at the same moment, stop
+      // Mark the link used first; if someone else used it at the same moment, or the code was skipped, stop
       const used = await tx.organizationInvite.updateMany({
-        where: { id: invite.id, usedAt: null },
-        data: { usedAt: new Date() },
+        where: { id: found.row.id, usedAt: null, expiresAt: { gt: new Date() }, ...ticketWhere("invite", ticket) },
+        data: { usedAt: new Date(), ticketHash: null },
       })
-      if (used.count === 0) throw new UserError(INVALID_LINK)
+      if (used.count === 0) throw new UserError("Please enter the code from your email first. Reload the page to start again.")
       await tx.user.update({
-        where: { id: user.id },
+        where: { id: found.user.id },
         data: { passwordHash, emailVerified: new Date() },
       })
     })
 
-    revalidatePath("/login")
     return { ok: true }
   } catch (e) {
     return failure(e)

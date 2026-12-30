@@ -10,6 +10,8 @@ import { daysFor } from "@/lib/load-credits"
 import { dayCount, lopFor } from "@/lib/loss-of-pay"
 import { withRetry } from "@/lib/retry"
 import { lockPerson, notAtHome, rebalanceLop, settleBalance } from "@/server/leave-settle"
+import { pageUrl } from "@/lib/app-url"
+import { queueEmail } from "@/server/emails"
 import { tellApprover } from "@/server/tell-approver"
 import { ensureBalances, syncCredits } from "@/lib/leave-balances"
 import { employeeContext } from "@/lib/holidays"
@@ -192,15 +194,21 @@ export async function applyLeave(data: LeaveAsk): Promise<LeaveResult & { id?: s
   }
 }
 
+type Decided = { employeeId?: string; days?: number; from?: Date; to?: Date; type?: string }
+const longDate = (d?: Date) => d?.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) ?? ""
+/** What the emails about a decision can say. */
+const leaveVars = (o: Decided) => ({ leave_type: o.type ?? "", leave_days: `${o.days} day${o.days === 1 ? "" : "s"}`, leave_start_date: longDate(o.from), leave_end_date: longDate(o.to) })
+
 export async function approveLeave(data: { requestId: string; orgId?: string; orgSlug: string }): Promise<LeaveResult> {
   try {
     const actor = await requireActor(data.orgSlug)
-    const out: { employeeId?: string; days?: number; from?: Date } = {}
+    const out: Decided = {}
 
     await withRetry(() => unscopedPrisma.$transaction(async (tx) => {
       const req = await tx.leaveRequest.findFirst({
         where: { id: data.requestId, orgId: actor.orgId, status: "PENDING" },
-              })
+        include: { leaveType: { select: { name: true } } },
+      })
       if (!req) throw new UserError("Request not found or already handled")
       if (actor.employeeId && req.employeeId === actor.employeeId)
         throw new UserError("You cannot approve your own request")
@@ -221,6 +229,8 @@ export async function approveLeave(data: { requestId: string; orgId?: string; or
       out.employeeId = req.employeeId
       out.days = req.days
       out.from = req.fromDate
+      out.to = req.toDate
+      out.type = req.leaveType.name
     }))
 
     if (out.employeeId && out.days !== undefined && out.from) {
@@ -231,6 +241,10 @@ export async function approveLeave(data: { requestId: string; orgId?: string; or
         body: `Your leave of ${out.days} day${out.days === 1 ? "" : "s"} from ${shortDate(out.from)} was approved.`,
         type: "leave",
         link: `/${actor.orgSlug}/leave`,
+      })
+      await queueEmail(actor.orgId, "leave-approved", {
+        to: { employeeId: out.employeeId }, about: out.employeeId,
+        vars: { ...leaveVars(out), approval_status: "Approved", link: pageUrl(`/${actor.orgSlug}/leave`) },
       })
     }
 
@@ -244,13 +258,14 @@ export async function approveLeave(data: { requestId: string; orgId?: string; or
 export async function rejectLeave(data: { requestId: string; reason: string; orgId?: string; orgSlug: string }): Promise<LeaveResult> {
   try {
     const actor = await requireActor(data.orgSlug)
-    const out: { employeeId?: string; days?: number; from?: Date } = {}
+    const out: Decided = {}
     const reason = (data.reason ?? "").slice(0, 500)
 
     await withRetry(() => unscopedPrisma.$transaction(async (tx) => {
       const req = await tx.leaveRequest.findFirst({
         where: { id: data.requestId, orgId: actor.orgId, status: "PENDING" },
-              })
+        include: { leaveType: { select: { name: true } } },
+      })
       if (!req) throw new UserError("Request not found or already handled")
       if (actor.employeeId && req.employeeId === actor.employeeId)
         throw new UserError("You cannot reject your own request")
@@ -273,6 +288,8 @@ export async function rejectLeave(data: { requestId: string; reason: string; org
       out.employeeId = req.employeeId
       out.days = req.days
       out.from = req.fromDate
+      out.to = req.toDate
+      out.type = req.leaveType.name
     }))
 
     if (out.employeeId && out.days !== undefined && out.from) {
@@ -283,6 +300,10 @@ export async function rejectLeave(data: { requestId: string; reason: string; org
         body: `Your leave of ${out.days} day${out.days === 1 ? "" : "s"} from ${shortDate(out.from)} was rejected.${reason ? " Reason: " + reason : ""}`,
         type: "leave",
         link: `/${actor.orgSlug}/leave`,
+      })
+      await queueEmail(actor.orgId, "leave-rejected", {
+        to: { employeeId: out.employeeId }, about: out.employeeId,
+        vars: { ...leaveVars(out), approval_status: "Rejected", reason: reason.trim() || "No reason was given", link: pageUrl(`/${actor.orgSlug}/leave`) },
       })
     }
 

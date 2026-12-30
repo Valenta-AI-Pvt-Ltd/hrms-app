@@ -110,6 +110,7 @@ To go back, deploy the earlier code and leave the tables in place. The earlier c
 ## Limits
 
 - Scheduled jobs do not run in a sandbox.
+- Email templates cannot be tried or published in a sandbox. Its held emails use the real company’s published templates, but never its extra To and CC people.
 - Old copies stay in the database after a reset or archive. There is no clean-up job yet.
 - An admin can still type a real person's details into a sandbox. The page asks them not to.
 - Uploaded files of a sandbox go to the same file storage as everything else, under the copy's own id.

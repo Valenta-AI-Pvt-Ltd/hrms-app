@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { CalendarHeart, CalendarRange, ChevronRight, FlaskConical, Settings2, ShieldCheck, SlidersHorizontal, UsersRound } from "lucide-react"
+import { CalendarHeart, CalendarRange, ChevronRight, FlaskConical, Mail, Settings2, ShieldCheck, SlidersHorizontal, UsersRound } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 type Group = { title: string; items: { label: string; href: string }[] }
@@ -13,6 +13,7 @@ const META: Record<string, { icon: typeof Settings2; hint: string }> = {
   "/preferences": { icon: SlidersHorizontal, hint: "Notifications, dates, language" },
   "/users": { icon: UsersRound, hint: "Access, roles and invites" },
   "/leave": { icon: CalendarRange, hint: "Leave types and allowances" },
+  "/email-templates": { icon: Mail, hint: "Design, To and CC of emails" },
   "/sandbox": { icon: FlaskConical, hint: "Try changes safely first" },
   "/holidays": { icon: CalendarHeart, hint: "Weekends and holidays" },
 }

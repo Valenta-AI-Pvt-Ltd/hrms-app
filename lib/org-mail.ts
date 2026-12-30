@@ -17,7 +17,7 @@ async function isSandbox(orgId: string): Promise<boolean> {
 export async function sendOrgMail(orgId: string | null, m: Mail): Promise<MailResult> {
   if (!orgId) throw new Error("An email needs the company it is sent for")
   if (await isSandbox(orgId)) {
-    await unscopedPrisma.heldEmail.create({ data: { orgId, to: m.to.slice(0, 320), subject: m.subject.slice(0, 300), html: m.html.slice(0, 100_000) } })
+    await unscopedPrisma.heldEmail.create({ data: { orgId, to: `${[m.to].flat().join(", ")}${m.cc?.length ? ` · CC ${m.cc.join(", ")}` : ""}`.slice(0, 2000), subject: m.subject.slice(0, 300), html: m.html.slice(0, 400_000) } })
     return "saved"
   }
   return sendMail(m)
