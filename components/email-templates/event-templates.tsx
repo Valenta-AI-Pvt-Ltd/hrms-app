@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { CirclePlay, Copy, Loader2, Paintbrush, Plus, RotateCcw, Trash2 } from "lucide-react"
 import { useDisplay } from "@/components/display-provider"
 import { DeviceSwitch } from "@/components/email-builder/preview"
@@ -24,13 +24,65 @@ const builderUrl = (orgSlug: string, event: string, id: string) => `/${orgSlug}/
 
 type Tile = { id: string; name: string; description: string; status: DesignRow["status"] | "original"; inUse: boolean; updated: string }
 
-/** A small picture of the email: the real HTML, scaled down, with nothing to click inside. */
+/** How wide an element is, kept up to date. */
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const watch = new ResizeObserver(([e]) => setWidth(e.contentRect.width))
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
+  return [ref, width] as const
+}
+
+/** A small picture of the email: the real HTML at a computer's width, scaled to the card, with nothing to click inside. */
 function Thumb({ html, title }: { html: string; title: string }) {
+  const [ref, width] = useWidth<HTMLSpanElement>()
+  const scale = width ? width / 640 : 0.42
   return (
-    <span className="relative block h-[150px] overflow-hidden rounded-lg border border-line bg-[#f8fafb]">
-      {html ? <iframe title={`Picture of ${title}`} aria-hidden tabIndex={-1} sandbox="" srcDoc={html} className="pointer-events-none absolute left-1/2 top-0 h-[900px] w-[640px] origin-top -translate-x-1/2 scale-[0.42] bg-white" />
+    <span ref={ref} className="relative block h-[150px] overflow-hidden rounded-lg border border-line bg-[#f8fafb]">
+      {html ? <iframe title={`Picture of ${title}`} aria-hidden tabIndex={-1} sandbox="" srcDoc={html} style={{ transform: `scale(${scale})` }} className="pointer-events-none absolute left-0 top-0 h-[900px] w-[640px] origin-top-left bg-white" />
         : <span className="flex h-full items-center justify-center px-4 text-center text-xs text-muted">This template cannot be shown. Open it to fix it.</span>}
     </span>
+  )
+}
+
+const DESK = 720, PHONE = 375, TALL = 720
+
+/**
+ * The email as it looks on a computer or a phone. Each is drawn at its real width, then scaled down to fit:
+ * otherwise, in a narrow column, the two would look the same.
+ */
+function DevicePreview({ html, title, mobile }: { html: string; title: string; mobile: boolean }) {
+  const [box, room] = useWidth<HTMLDivElement>()
+  const frame = mobile ? PHONE + 20 : DESK // the phone's frame adds 10px a side
+  const scale = room ? Math.min(1, room / frame) : 1
+  // As tall as the email itself, so there is no empty space under it; a phone is never shorter than a phone.
+  // It starts at the least height and grows: a page is never measured shorter than its frame.
+  const least = mobile ? 640 : 360
+  const [tall, setTall] = useState(least)
+  const frameRef = useRef<HTMLIFrameElement>(null)
+  const fit = () => {
+    const doc = frameRef.current?.contentDocument
+    if (!doc || doc.readyState !== "complete") return
+    const h = doc.documentElement.scrollHeight
+    setTall(h ? Math.max(least, Math.min(h, 2400)) : TALL)
+  }
+  // The frame can finish loading before React listens for it, so look once it is on the page too.
+  useEffect(fit)
+  // allow-same-origin only lets this page read the email's height; scripts in the email still never run.
+  const page = <iframe title={title} ref={frameRef} sandbox="allow-same-origin" onLoad={fit} srcDoc={html.replace("</head>", "<style>a{pointer-events:none}</style></head>")} style={{ width: mobile ? PHONE : DESK, height: tall }} className="block bg-white" />
+  return (
+    <div ref={box} className="flex justify-center px-4 py-5">
+      <div style={{ width: frame * scale, height: (tall + (mobile ? 20 : 0)) * scale }}>
+        <div style={{ width: frame, transform: `scale(${scale})`, transformOrigin: "top left" }}>
+          {mobile ? <div className="overflow-hidden rounded-[2rem] border-[10px] border-ink bg-ink shadow-lg">{page}</div> : <div className="overflow-hidden rounded-lg border border-line shadow-sm">{page}</div>}
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -61,8 +113,8 @@ export function TemplateGallery({ orgSlug, row, pictures }: { orgSlug: string; r
         <div><h3 className="text-base font-bold text-ink">Templates</h3><p className="mt-0.5 text-[13px] text-muted">Pick one to see it large. The one marked In use is the one that is sent.</p></div>
         <button type="button" onClick={() => setAdding(true)} className={mainBtn}><Plus aria-hidden /> New template</button>
       </div>
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
-        <ul aria-label="Templates of this email" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
+      <div className="grid grid-cols-1 gap-5 2xl:grid-cols-[17rem_minmax(0,1fr)]">
+        <ul aria-label="Templates of this email" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-1 2xl:content-start">
           {tiles.map((t) => {
             const b = badge(t)
             return (
@@ -102,8 +154,8 @@ export function TemplateGallery({ orgSlug, row, pictures }: { orgSlug: string; r
             <RunMessage message={message} />
           </div>
           <div className="overflow-hidden rounded-xl border border-line bg-[#f8fafb]">
-            <p className="break-words border-b border-line bg-white px-4 py-2.5 text-sm"><span className="text-muted">Subject: </span><b className="font-semibold">{pic?.subject || "No subject"}</b><span className="ml-2 text-xs text-muted">with example values</span></p>
-            {pic?.html ? <iframe title={`Preview of ${tile.name}`} sandbox="" srcDoc={pic.html.replace("</head>", "<style>a{pointer-events:none}</style></head>")} className={cn("mx-auto block h-[640px] bg-white", mobile ? "w-[375px] max-w-full border-x border-line" : "w-full")} />
+            <p className="break-words border-b border-line bg-white px-4 py-2.5 text-sm"><span className="text-muted">Subject: </span><b className="font-semibold">{pic?.subject || "No subject"}</b><span className="ml-2 text-xs text-muted">with example values, {mobile ? `on a phone (${PHONE}px)` : `on a computer (${DESK}px)`}</span></p>
+            {pic?.html ? <DevicePreview key={`${tile.id}-${mobile}`} html={pic.html} title={`Preview of ${tile.name}, ${mobile ? "phone" : "computer"}`} mobile={mobile} />
               : <p className="px-4 py-16 text-center text-sm text-muted">This template cannot be shown. Open it in the editor to fix it.</p>}
           </div>
         </div>
