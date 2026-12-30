@@ -1,0 +1,53 @@
+import "server-only"
+import type { Actor } from "@/lib/access"
+import { unscopedPrisma } from "@/lib/prisma"
+import { getOrgSettings } from "@/lib/settings"
+import { orgYear } from "@/lib/dates"
+import { asAccrual } from "@/lib/leave-accrual"
+import type { LeaveTypeRow } from "@/components/settings/leave-policy"
+
+/**
+ * The leave types Settings > Leave policy shows, with how many requests wait and balances exist this year.
+ * The app's own types (comp off) are left out. The caller has checked the role.
+ */
+export async function leavePolicyRows(actor: Actor): Promise<{ year: number; rows: LeaveTypeRow[] }> {
+  const { timezone } = await getOrgSettings(actor.orgId)
+  const year = orgYear(timezone)
+
+  const [types, pending, balances] = await Promise.all([
+    unscopedPrisma.leaveType.findMany({ where: { orgId: actor.orgId, madeByApp: false }, orderBy: { name: "asc" } }),
+    unscopedPrisma.leaveRequest.groupBy({
+      by: ["leaveTypeId"],
+      where: { orgId: actor.orgId, status: "PENDING" },
+      _count: { _all: true },
+    }),
+    unscopedPrisma.leaveBalance.groupBy({
+      by: ["leaveTypeId"],
+      where: { orgId: actor.orgId, year },
+      _count: { _all: true },
+    }),
+  ])
+  const pendingBy = new Map(pending.map((p) => [p.leaveTypeId, p._count._all]))
+  const balancesBy = new Map(balances.map((b) => [b.leaveTypeId, b._count._all]))
+
+  const rows: LeaveTypeRow[] = types
+    .map((t) => ({
+      id: t.id,
+      name: t.name,
+      code: t.code,
+      description: t.description,
+      daysAllowed: t.daysAllowed,
+      isPaid: t.isPaid,
+      lopWhenShort: t.lopWhenShort,
+      carryForward: t.carryForward,
+      maxCarry: t.maxCarry,
+      accrual: asAccrual(t.accrual),
+      lapseEachPeriod: t.lapseEachPeriod,
+      color: t.color,
+      isActive: t.isActive,
+      pendingRequests: pendingBy.get(t.id) ?? 0,
+      balancesThisYear: balancesBy.get(t.id) ?? 0,
+    }))
+    .sort((a, b) => Number(b.isActive) - Number(a.isActive) || a.name.localeCompare(b.name))
+  return { year, rows }
+}

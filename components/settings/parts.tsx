@@ -1,7 +1,7 @@
 "use client"
 
 import type { ReactNode } from "react"
-import { Minus, Plus, type LucideIcon } from "lucide-react"
+import { Check, Minus, Plus, type LucideIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 /** A settings card's heading: an icon, a title and what it is for. */
@@ -55,6 +55,22 @@ export function Switch({ id, checked, onChange, label }: { id: string; checked: 
       <span className="sr-only">{label}</span>
       <span aria-hidden className="h-6 w-11 rounded-full bg-gray-300 transition-colors peer-checked:bg-brand peer-focus-visible:ring-2 peer-focus-visible:ring-brand/40 peer-focus-visible:ring-offset-2" />
       <span aria-hidden className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform peer-checked:translate-x-5" />
+    </label>
+  )
+}
+
+/** One choice of several, as a card: an icon, a title and what it means. A real radio underneath. */
+export function OptionCard({ name, checked, onPick, icon: Icon, title, text }: { name: string; checked: boolean; onPick: () => void; icon: LucideIcon; title: string; text: ReactNode }) {
+  return (
+    <label className={cn("relative flex cursor-pointer flex-col gap-2 rounded-xl border p-4 transition-colors", checked ? "border-brand bg-brand/[0.04] ring-1 ring-brand" : "border-line hover:border-gray-300 hover:bg-page")}>
+      <input type="radio" name={name} checked={checked} onChange={onPick} className="peer sr-only" />
+      <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-lg", checked ? "bg-brand text-white" : "bg-page text-muted")}><Icon className="h-[18px] w-[18px]" aria-hidden /></span>
+      <span className="min-w-0">
+        <span className="block pr-6 text-sm font-semibold text-ink">{title}</span>
+        <span className="mt-0.5 block text-xs leading-relaxed text-muted">{text}</span>
+      </span>
+      <span aria-hidden className={cn("absolute right-3 top-3 grid h-5 w-5 place-items-center rounded-full border", checked ? "border-brand bg-brand text-white" : "border-gray-300 bg-white")}>{checked && <Check className="h-3 w-3" strokeWidth={3} />}</span>
+      <span aria-hidden className="pointer-events-none absolute inset-0 rounded-xl peer-focus-visible:ring-2 peer-focus-visible:ring-brand/40 peer-focus-visible:ring-offset-2" />
     </label>
   )
 }
