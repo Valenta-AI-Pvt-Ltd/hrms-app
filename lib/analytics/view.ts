@@ -55,12 +55,12 @@ export function show(n: number | null | undefined, unit: Unit): string {
 }
 export const withUnit = (n: number | null | undefined, unit: Unit) => (unit === "percent" || unit === "hours" || n === null || n === undefined ? show(n, unit) : `${show(n, unit)} ${WORDS[unit][n === 1 ? 0 : 1]}`)
 
-/** The change from the period before: "4 more", "2 points lower", or null when there is nothing to compare with. */
+/** The change from the period before: "4 more", "2 pts lower", or null when there is nothing to compare with. Short, so it fits a card on one line. */
 export function change(f: Figure): { text: string; tone: "good" | "bad" | "none" } | null {
   if (f.value === null || f.previous === null || f.previous === undefined) return null
   const d = round(f.value - f.previous)!
   if (d === 0) return { text: "Same as before", tone: "none" }
-  const amount = f.unit === "percent" ? `${Math.abs(d)} ${Math.abs(d) === 1 ? "point" : "points"} ${d > 0 ? "higher" : "lower"}` : `${show(Math.abs(d), f.unit)} ${d > 0 ? "more" : "fewer"}`
+  const amount = f.unit === "percent" ? `${Math.abs(d)} ${Math.abs(d) === 1 ? "pt" : "pts"} ${d > 0 ? "higher" : "lower"}` : `${show(Math.abs(d), f.unit)} ${d > 0 ? "more" : "fewer"}`
   return { text: `${amount} than before`, tone: f.better ? ((d > 0) === (f.better === "up") ? "good" : "bad") : "none" }
 }
 

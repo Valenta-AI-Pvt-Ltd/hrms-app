@@ -97,13 +97,13 @@ function FigureCard({ figure: f, onOpen }: { figure: Figure; onOpen?: () => void
       {f.value === null ? <span className="mt-2 block text-[13px] leading-snug text-muted">{f.why ?? "No data"}</span> : (
         <>
           <span className="mt-1.5 block text-[30px] font-bold leading-tight tracking-tight tabular-nums text-ink">{show(f.value, f.unit)}</span>
-          {c && <span className={cn("mt-1 flex items-center gap-1.5 text-[13px]", TONE[c.tone])}>{c.tone === "good" ? <CheckCircle2 className="h-3.5 w-3.5 flex-shrink-0" aria-hidden /> : c.tone === "bad" ? (c.text.includes("more") || c.text.includes("higher") ? <ArrowUpRight className="h-3.5 w-3.5 flex-shrink-0" aria-hidden /> : <ArrowDownRight className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />) : null}{c.text}</span>}
+          {c && <span title={c.text.replace(/\bpts?\b/, (p) => (p === "pt" ? "point" : "points"))} className={cn("mt-1 flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[13px]", TONE[c.tone])}>{c.tone === "good" ? <CheckCircle2 className="h-3.5 w-3.5 flex-shrink-0" aria-hidden /> : c.tone === "bad" ? (c.text.includes("more") || c.text.includes("higher") ? <ArrowUpRight className="h-3.5 w-3.5 flex-shrink-0" aria-hidden /> : <ArrowDownRight className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />) : null}<span className="truncate">{c.text}</span></span>}
           {f.note && <span className={cn("mt-1 flex items-center gap-1.5 text-[13px]", f.warn ? "text-[#92400e]" : "text-muted")}>{f.warn && <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />}{f.note}</span>}
         </>
       )}
     </>
   )
-  const cls = cn("block h-full min-h-[118px] w-full rounded-2xl border bg-white px-4 py-4 text-left sm:px-5 sm:py-[18px]", f.warn ? "border-amber-200" : "border-line")
+  const cls = cn("flex h-full min-h-[118px] w-full flex-col items-stretch justify-start rounded-2xl border bg-white px-4 py-4 text-left sm:px-5 sm:py-[18px]", f.warn ? "border-amber-200" : "border-line")
   return onOpen ? <button type="button" onClick={onOpen} title="See the people" className={cn(cls, "hover:border-brand-light")}>{inner}</button> : <div className={cls}>{inner}</div>
 }
 

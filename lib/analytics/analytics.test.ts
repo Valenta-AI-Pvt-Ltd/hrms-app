@@ -61,7 +61,7 @@ describe("headcount and leaving", () => {
 describe("words", () => {
   it("says a change, and whether it is good only when that is clear", () => {
     const f = { id: "x", label: "x", unit: "percent" as const, value: 88, previous: 92 }
-    expect(change({ ...f, better: "up" })).toEqual({ text: "4 points lower than before", tone: "bad" })
+    expect(change({ ...f, better: "up" })).toEqual({ text: "4 pts lower than before", tone: "bad" })
     expect(change(f)?.tone).toBe("none")
     expect(change({ ...f, previous: null })).toBeNull()
   })
