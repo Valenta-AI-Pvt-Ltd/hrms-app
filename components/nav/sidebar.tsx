@@ -6,18 +6,19 @@ import {
   LayoutDashboard, Bot, Users, UserPlus, ClipboardList, DoorOpen,
   CalendarOff, Timer, Clock, TrendingUp, DollarSign, GraduationCap,
   Heart, Headphones, BarChart2, FileText, Settings,
-  Laptop, MessagesSquare, Building2, Plane, ChevronRight, X,
+  Laptop, MessagesSquare, Building2, Plane, ChartSpline, ChevronRight, X,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   LayoutDashboard, Bot, Users, UserPlus, ClipboardList, DoorOpen,
   CalendarOff, Timer, Clock, TrendingUp, DollarSign, GraduationCap,
-  Heart, Headphones, BarChart2, FileText, Settings, Laptop, MessagesSquare, Building2, Plane,
+  Heart, Headphones, BarChart2, FileText, Settings, Laptop, MessagesSquare, Building2, Plane, ChartSpline,
 }
 
 const ALL = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"]
 const HR = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"]
+const LEADS = [...HR, "MANAGER"]
 
 type Item = {
   label: string
@@ -79,7 +80,9 @@ const NAV: { section: string; items: Item[] }[] = [
   {
     section: "Intelligence",
     items: [
-      { label: "Analytics", href: "/analytics", icon: "BarChart2", roles: HR },
+      { label: "Analytics", href: "/analytics", icon: "BarChart2", roles: LEADS },
+      { label: "Forecasting", href: "/forecasting", icon: "ChartSpline", roles: LEADS },
+      { label: "My analytics", href: "/analytics/me", icon: "BarChart2", roles: ["EMPLOYEE"] },
       { label: "Documents", href: "/documents", icon: "FileText", roles: ALL },
     ],
   },
