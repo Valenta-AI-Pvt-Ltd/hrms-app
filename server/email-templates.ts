@@ -66,7 +66,7 @@ export async function listEvents(actor: Actor, only?: string): Promise<EventRow[
   return EMAIL_EVENTS.filter((e) => !only || e.key === only).map((e) => {
     const s = saved.find((x) => x.event === e.key)
     return {
-      key: e.key, enabled: !!e.always || (s?.enabled ?? !!e.startsOn), to: (s?.toPeople ?? []).map(shown), cc: (s?.ccPeople ?? []).map(shown),
+      key: e.key, enabled: !!e.always || (s?.enabled ?? !!e.startsOn), to: (e.private ? [] : s?.toPeople ?? []).map(shown), cc: (e.private ? [] : s?.ccPeople ?? []).map(shown),
       designs: designs.filter((d) => d.event === e.key).map((d) => ({ id: d.id, name: d.name, description: d.description, subject: d.subject, status: statusOf(d, s?.designId), updatedAt: d.updatedAt.toISOString(), updatedBy: names.get(d.updatedById) ?? "Someone who left" })),
     }
   })
@@ -84,7 +84,8 @@ export async function eventPage(actor: Actor, key: string) {
     peopleOf(actor.orgId, { isActive: true }),
   ])
   // Someone whose account was switched off cannot get the email, so they are not shown or saved again
-  const usable = (list: string[] = []) => list.filter((p) => !p.startsWith("user:") || people.some((u) => `user:${u.id}` === p))
+  // And nobody can be added to a private email, whatever was saved before
+  const usable = (list: string[] = []) => (event.private ? [] : list.filter((p) => !p.startsWith("user:") || people.some((u) => `user:${u.id}` === p)))
   const view: RecipientsView = { enabled: row.enabled, to: usable(saved?.toPeople), cc: usable(saved?.ccPeople), seen: saved?.updatedAt.toISOString() ?? "" }
   return { row, people, view }
 }

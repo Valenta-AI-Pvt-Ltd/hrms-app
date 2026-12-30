@@ -58,7 +58,8 @@ const open = (button: string, path: string): EmailVar => ({ key: "link", label: 
 
 export const EMAIL_EVENTS: EmailEvent[] = [
   {
-    key: "invite-link", group: "Signing in", title: "Invite to sign in", always: true, manager: true,
+    key: "invite-link", group: "Signing in", title: "Invite to sign in", always: true,
+    private: "It is a personal link to someone’s account, so only that person gets it.",
     when: "HR clicks “Invite to sign in” on an employee’s profile, or “Send a new link”",
     to: "The invited employee",
     vars: [NAME, COMPANY, { ...open("Set your password", "/invite/…"), required: true }, { key: "days", label: "Days the link works", sample: "7" }, ...EMPLOYEE],
@@ -84,7 +85,8 @@ export const EMAIL_EVENTS: EmailEvent[] = [
     body: "Hi {{first_name}},\n\nYour one-time code is {{code}}\n\nIt works for {{minutes}} minutes. Never share it: nobody from {{company_name}} will ask for it.",
   },
   {
-    key: "candidate-link", group: "Candidates and new joiners", title: "Pre-onboarding link", always: true, manager: true,
+    key: "candidate-link", group: "Candidates and new joiners", title: "Pre-onboarding link", always: true,
+    private: "It is a personal link to the candidate’s form, so only the candidate gets it.",
     when: "HR sends, resends or reminds a candidate about the pre-onboarding form, or sends it back for changes",
     to: "The candidate",
     vars: [NAME, COMPANY, { ...open("Open the form", "/onboard/…"), required: true }, { key: "days", label: "Days the link works", sample: "7" }],

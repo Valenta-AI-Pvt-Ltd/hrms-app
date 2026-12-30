@@ -2,6 +2,7 @@ import "server-only"
 import { after } from "next/server"
 import type { Role } from "@prisma/client"
 import { designSchema, type Design } from "@/lib/email-builder/design"
+import { checkDesign } from "@/lib/email-builder/check"
 import { originalDesign } from "@/lib/email-builder/original"
 import { eventOf, type EmailEvent } from "@/lib/email-templates"
 import type { MailResult } from "@/lib/mail"
@@ -70,12 +71,16 @@ const employeeVars = (e: About) => ({
   manager_name: e.manager ? nameOf(e.manager) : "", joining_date: e.joinDate?.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) ?? "",
 })
 
-/** The published design, or the original. A saved design that cannot be read never stops an email. */
+/**
+ * The published design, or the original. A saved design that cannot be read, or no longer follows the rules
+ * (such as a code inside a link), never stops an email and is never sent.
+ */
 function inUse(event: EmailEvent, saved?: { publishedSubject: string | null; publishedDesign: unknown } | null): { subject: string; design: Design } {
   if (saved?.publishedDesign && saved.publishedSubject) {
     const r = designSchema.safeParse(saved.publishedDesign)
-    if (r.success) return { subject: saved.publishedSubject, design: r.data }
-    console.error(`[emails] the design of ${event.key} could not be read, so the original is sent`)
+    const problem = r.success ? checkDesign(event, saved.publishedSubject, r.data).errors[0]?.text : "it could not be read"
+    if (r.success && !problem) return { subject: saved.publishedSubject, design: r.data }
+    console.error(`[emails] the original of ${event.key} is sent instead of the published design: ${problem}`)
   }
   return { subject: event.subject, design: originalDesign(event) }
 }

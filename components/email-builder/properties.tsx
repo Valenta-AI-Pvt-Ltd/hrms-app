@@ -98,7 +98,7 @@ function Own({ b, set, vars }: { b: Block; set: Set; vars: EmailVar[] }) {
     case "html": return (
       <Group title="HTML">
         <textarea aria-label="HTML" className={cn(input, "h-56 resize-y py-2 font-mono text-xs leading-relaxed")} value={b.html} maxLength={20_000} spellCheck={false} onChange={(e) => set({ html: e.target.value })} />
-        <p className="text-xs text-muted">Scripts, forms and styles that emails do not support are removed when it is sent. Check it in the preview.</p>
+        <p className="text-xs text-muted">Scripts, forms and styles that emails do not support are removed. A link, code or password variable can be text, or a link as a whole, but not a part of an address.</p>
       </Group>
     )
   }

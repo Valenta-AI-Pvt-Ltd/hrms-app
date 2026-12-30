@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { EditorContent, useEditor } from "@tiptap/react"
 import { ArrowDown, ArrowUp, Copy, GripVertical, ImageIcon, Layers, PlaySquare, Trash2 } from "lucide-react"
 import { FONTS, NETWORKS, type Block, type Picture, type Row, type Words } from "@/lib/email-builder/design"
+import { cleanHtml } from "@/lib/email-builder/clean"
 import type { Target } from "@/lib/email-builder/edit"
 import { wordsLook } from "@/lib/email-builder/html"
 import { cn } from "@/lib/utils"
@@ -202,12 +203,13 @@ function Inside({ b, on }: { b: Block; on: boolean }) {
   }
 }
 
-/** Pasted HTML in its own frame: no scripts, and its styles cannot reach the builder. */
+/** Pasted HTML, cleaned as when it is sent, in its own frame: its styles cannot reach the builder. */
 function HtmlView({ html }: { html: string }) {
   const st = useBuilder((s) => s.design.settings)
   const [height, setHeight] = useState(40)
+  const clean = useMemo(() => cleanHtml(html), [html])
   if (!html.trim()) return <p className="py-4 text-center text-sm text-gray-500">Empty HTML block. Write the HTML on the right.</p>
-  return <iframe title="HTML block" sandbox="allow-same-origin" srcDoc={`<!DOCTYPE html><body style="margin:0;display:flow-root;overflow:hidden;color:${st.color};font:${st.size}px ${FONTS[st.font].replaceAll('"', "'")}">${html}</body>`} className="pointer-events-none w-full" style={{ height }} onLoad={(e) => setHeight(Math.min(2000, Math.max(24, e.currentTarget.contentDocument?.body.offsetHeight ?? 40)))} />
+  return <iframe title="HTML block" sandbox="allow-same-origin" srcDoc={`<!DOCTYPE html><body style="margin:0;display:flow-root;overflow:hidden;color:${st.color};font:${st.size}px ${FONTS[st.font].replaceAll('"', "'")}">${clean}</body>`} className="pointer-events-none w-full" style={{ height }} onLoad={(e) => setHeight(Math.min(2000, Math.max(24, e.currentTarget.contentDocument?.body.offsetHeight ?? 40)))} />
 }
 
 function PictureView({ b, on }: { b: Picture; on: boolean }) {

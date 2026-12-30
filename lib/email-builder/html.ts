@@ -1,5 +1,6 @@
 import { esc } from "@/lib/html"
 import type { EmailVar } from "@/lib/email-templates"
+import { htmlSlots, mayStand, secretInUrl } from "./slots"
 import { FONTS, isImage, isLink, NETWORKS, slotOf, type Block, type Box, type Design, type DocNode, type Font, type Picture, type Row, type Settings, type Words } from "./design"
 
 /*
@@ -33,6 +34,7 @@ export function renderDesign(d: Design, o: RenderOptions): string {
   const s = d.settings
   const spec = new Map(o.specs.map((v) => [v.key, v]))
   const url = (href: string) => {
+    if (secretInUrl(href, spec)) return "" // publishing refuses it already; this also holds for what is published
     const only = slotOf(href)
     if (only) return isLink(o.vars[only] ?? "") && !slotOf(o.vars[only]) ? o.vars[only] : ""
     const full = href.trim().replace(SLOT, (_, k: string) => encodeURIComponent(o.vars[k] ?? ""))
@@ -59,14 +61,20 @@ export function renderDesign(d: Design, o: RenderOptions): string {
     return out + esc(text.slice(at))
   }
 
-  /** Placeholders in an HTML block. Inside a tag, such as in a link's address, only the bare value fits. */
-  const fillHtml = (html: string) =>
-    html.replace(SLOT, (m, k: string, at: number) => {
-      if (!spec.has(k)) return esc(m)
-      if (!/<[^>]*$/.test(html.slice(0, at))) return value(k)
-      const v = o.vars[k] ?? ""
-      return spec.get(k)!.kind === "link" ? esc(v) : esc(encodeURIComponent(v))
-    })
+  /** Placeholders in cleaned HTML. Inside a tag, such as in a link's address, only the bare value fits, and never a secret. */
+  const fillHtml = (html: string) => {
+    let out = "", at = 0
+    for (const s of htmlSlots(html)) {
+      const v = o.vars[s.key] ?? ""
+      const kind = spec.get(s.key)?.kind
+      out += html.slice(at, s.at)
+      if (!spec.has(s.key)) out += esc(s.text)
+      else if (s.place === "text") out += value(s.key)
+      else if (mayStand(kind, s.place)) out += kind === "link" ? (isLink(v) ? esc(v) : "") : esc(encodeURIComponent(v))
+      at = s.at + s.text.length
+    }
+    return out + html.slice(at)
+  }
 
   const inline = (n: DocNode): string => {
     if (n.type === "hardBreak") return "<br>"

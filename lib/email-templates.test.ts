@@ -4,7 +4,9 @@ import { EMAIL_EVENTS, eventOf, fillSubject, isAddress, peopleProblem, subjectPr
 const leave = eventOf("leave-approved")!
 
 describe("the emails", () => {
-  it("lets nobody else get an email with a code or a password", () => {
+  it("lets nobody else get an email with a code, a password or a personal link", () => {
+    expect(EMAIL_EVENTS.filter((e) => e.private).map((e) => e.key)).toEqual(["invite-link", "reset-link", "password-code", "candidate-link", "candidate-code", "welcome"])
+    for (const e of EMAIL_EVENTS.filter((x) => x.private)) expect(e.manager, e.key).toBeUndefined()
     for (const e of EMAIL_EVENTS) if (e.vars.some((v) => v.kind === "code")) expect(e.private, e.key).toBeTruthy()
     expect(new Set(EMAIL_EVENTS.map((e) => e.key)).size).toBe(EMAIL_EVENTS.length)
   })
