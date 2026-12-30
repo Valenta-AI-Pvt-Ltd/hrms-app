@@ -10,11 +10,15 @@ import {
   ACCESS_MATRIX, actionAllowed, DOC_SLOTS, NEXT_ACTION, ONBOARDING_STAGES, progressOf, requiredSlots, ROLE_TO_ACCESS, STAGE, STEP_KEYS, stepComplete, validateAdd,
   type AddJoinerInput, type OnboardingStage,
 } from "@/lib/joiners"
-import { sendMail, esc, mailIsOn, devLogOn } from "@/lib/mail"
+import { audit, AUDIT_ACTIONS } from "@/lib/audit"
+import { devLogOn } from "@/lib/mail"
+import { orgMailIsOn } from "@/lib/org-mail"
 import { notifyUser } from "@/lib/notify"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getDisplay } from "@/lib/preferences"
 import { rolesOf, rolesSummary } from "@/lib/work-roles"
+import { pageUrl } from "@/lib/app-url"
+import { queueEmail, sendEmail } from "@/server/emails"
 
 /*
  * Pre-onboarding, HR side: the candidate pipeline, adding a candidate, sending the private link,
@@ -211,23 +215,19 @@ export async function issueLink(actor: Actor, id: string, resend: boolean): Prom
     data: { token, tokenExpiry: new Date(Date.now() + LINK_DAYS_MS), linkSentAt: new Date(), stage: joiner.stage === "INVITE_NOT_SENT" ? "INVITED" : joiner.stage },
   })
   const link = `${appUrl()}/onboard/${token}`
-  const sent = await emailLink(joiner.personalEmail, nameOf(joiner), link)
+  const sent = await emailLink(actor.orgId, joiner.personalEmail, nameOf(joiner), link, joiner.reportingManagerId)
   return linkResult(sent, link, resend ? "Link resent" : "Pre-onboarding link sent")
 }
 
 /** Sends the link email. Returns true only when it actually went out, so callers can tell HR otherwise. */
-async function emailLink(to: string, name: string, link: string): Promise<boolean> {
-  if (!mailIsOn()) {
+async function emailLink(orgId: string, to: string, name: string, link: string, managerId: string | null): Promise<boolean> {
+  if (!(await orgMailIsOn(orgId))) {
     // No mailer here: a developer who opted in (ONBOARDING_DEV_LOG=1) gets the link in the server console.
     if (devLogOn()) console.log(`[onboarding] pre-onboarding link for ${name}: ${link}`)
     return false
   }
   try {
-    await sendMail({
-      to, subject: "Your Valenta pre-onboarding",
-      html: `<p>Hi ${esc(name.split(" ")[0] || name)},</p><p>Welcome aboard! Please complete your pre-onboarding here:</p><p><a href="${esc(link)}">${esc(link)}</a></p><p>Opening it asks for a one-time code sent to this email. The link is valid for 7 days.</p>`,
-    })
-    return true
+    return (await sendEmail(orgId, "candidate-link", { to: { email: to, firstName: name.split(" ")[0] || name }, vars: { link, days: "7" }, managerId })) !== "off"
   } catch (e) {
     console.error("[joiners] link email failed", e)
     return false
@@ -242,7 +242,7 @@ export async function remind(actor: Actor, id: string): Promise<string> {
   // Push the expiry out again so the reminder's link is not already dead.
   await unscopedPrisma.joiner.update({ where: { id }, data: { tokenExpiry: new Date(Date.now() + LINK_DAYS_MS), linkSentAt: new Date() } })
   const link = `${appUrl()}/onboard/${joiner.token}`
-  const sent = await emailLink(joiner.personalEmail, nameOf(joiner), link)
+  const sent = await emailLink(actor.orgId, joiner.personalEmail, nameOf(joiner), link, joiner.reportingManagerId)
   return linkResult(sent, link, "Reminder sent")
 }
 
@@ -400,7 +400,7 @@ export async function decideDoc(actor: Actor, id: string, slot: string, decision
     if (decision === "reject") {
       // Rejecting opens the form again so the candidate can re-upload, and the link needs to work.
       await tx.joiner.update({ where: { id }, data: { stage: "CHANGES_REQUESTED", tokenExpiry: j.token ? new Date(Date.now() + LINK_DAYS_MS) : j.tokenExpiry } })
-      return j.token ? { email: j.personalEmail, name: nameOf(j), token: j.token } : null
+      return j.token ? { email: j.personalEmail, name: nameOf(j), token: j.token, managerId: j.reportingManagerId } : null
     }
     const ready = requiredSlots(j).every((d) => j.documents.find((x) => x.slot === d.slot)?.status === "VERIFIED")
     await tx.joiner.update({ where: { id }, data: { stage: ready ? "READY" : "SUBMITTED" } })
@@ -409,7 +409,7 @@ export async function decideDoc(actor: Actor, id: string, slot: string, decision
   if (decision === "verify") return "Document verified"
   if (!sendTo) return "Change requested. Send the candidate the pre-onboarding link so they can re-upload this document."
   const link = `${appUrl()}/onboard/${sendTo.token}`
-  const sent = await emailLink(sendTo.email, sendTo.name, link)
+  const sent = await emailLink(actor.orgId, sendTo.email, sendTo.name, link, sendTo.managerId)
   return linkResult(sent, link, "Change requested — the candidate can re-upload this document")
 }
 
@@ -421,7 +421,7 @@ export async function requestChanges(actor: Actor, id: string, note: string): Pr
   // Extend the link so the candidate can actually get back in to make the changes.
   await unscopedPrisma.joiner.update({ where: { id }, data: { stage: "CHANGES_REQUESTED", changesNote: note.trim().slice(0, 1000) || null, tokenExpiry: j.token ? new Date(Date.now() + LINK_DAYS_MS) : j.tokenExpiry } })
   if (!j.token) return "Changes requested. Send the candidate the pre-onboarding link so they can edit the form."
-  const sent = await emailLink(j.personalEmail, nameOf(j), `${appUrl()}/onboard/${j.token}`)
+  const sent = await emailLink(actor.orgId, j.personalEmail, nameOf(j), `${appUrl()}/onboard/${j.token}`, j.reportingManagerId)
   return linkResult(sent, `${appUrl()}/onboard/${j.token}`, "Changes requested. The candidate can edit the form again.")
 }
 
@@ -541,10 +541,9 @@ async function performConversion(j: JoinerToConvert, actingUserId: string, orgSl
 
   // Best effort: temp sign-in email + notify the manager
   let mailed = false
-  if (mailIsOn()) {
+  if (await orgMailIsOn(j.orgId)) {
     try {
-      await sendMail({ to: j.personalEmail, subject: "Your Valenta account is ready", html: `<p>Hi ${esc(j.firstName)}, welcome aboard!</p><p>Sign in at <a href="${esc(appUrl())}/login">${esc(appUrl())}/login</a></p><p>User ID: <b>${esc(j.personalEmail)}</b><br>Temporary password: <b>${esc(tempPassword)}</b></p><p>Please set your own password after you sign in.</p>` })
-      mailed = true
+      mailed = (await sendEmail(j.orgId, "welcome", { to: { email: j.personalEmail, firstName: j.firstName }, vars: { link: `${appUrl()}/login`, user_id: j.personalEmail, password: tempPassword }, about: out.employeeId })) !== "off"
     } catch (e) {
       console.error("[joiners] welcome email failed", e)
     }
@@ -554,6 +553,7 @@ async function performConversion(j: JoinerToConvert, actingUserId: string, orgSl
   if (j.reportingManagerId) {
     const mgr = await unscopedPrisma.employee.findFirst({ where: { id: j.reportingManagerId, orgId: j.orgId }, select: { userId: true } })
     if (mgr) await notifyUser({ orgId: j.orgId, userId: mgr.userId, title: "New joiner starting", body: `${nameOf(j)} joins as ${j.designation ?? "a new team member"}. Plan their first week.`, type: "onboarding", link: `/${orgSlug}/onboarding` }).catch(() => {})
+    await queueEmail(j.orgId, "joiner-starting", { to: { employeeId: j.reportingManagerId }, about: out.employeeId, vars: { ...(j.designation ? {} : { employee_designation: "a new team member" }), link: pageUrl(`/${orgSlug}/onboarding`) } })
   }
   return { code: out.code, mailed, tempPassword }
 }
@@ -582,7 +582,11 @@ export async function convertJoiner(actor: Actor, id: string, scheduleAt: string
 
 /** Convert every candidate whose scheduled date has arrived. Call from the cron route. */
 export async function runDueConversions(now: Date = new Date()): Promise<{ due: number; converted: number }> {
-  const due = await unscopedPrisma.joiner.findMany({ where: { stage: "READY", scheduledConvertAt: { not: null, lte: now } }, include: convertInclude })
+  const planned = { stage: "READY", scheduledConvertAt: { not: null, lte: now } } as const
+  // Sandboxes are left out: nothing in them runs by itself. Only the companies with something due are looked up.
+  const waiting = await unscopedPrisma.joiner.findMany({ where: planned, select: { orgId: true }, distinct: ["orgId"] })
+  const real = await unscopedPrisma.organization.findMany({ where: { id: { in: waiting.map((w) => w.orgId) }, sandboxOfId: null }, select: { id: true } })
+  const due = await unscopedPrisma.joiner.findMany({ where: { ...planned, orgId: { in: real.map((o) => o.id) } }, include: convertInclude })
   let converted = 0
   for (const j of due) {
     try {
@@ -648,10 +652,13 @@ export async function getAccess(actor: Actor) {
 
 export async function saveAccess(actor: Actor, policy: Record<string, Record<string, boolean>>): Promise<string> {
   if (actor.role !== "SUPER_ADMIN") throw new UserError("Only the super admin can change this table")
-  await unscopedPrisma.onboardingAccess.upsert({
-    where: { orgId: actor.orgId },
-    create: { orgId: actor.orgId, policy, updatedBy: actor.userId },
-    update: { policy, updatedBy: actor.userId },
+  await unscopedPrisma.$transaction(async (tx) => {
+    await tx.onboardingAccess.upsert({
+      where: { orgId: actor.orgId },
+      create: { orgId: actor.orgId, policy, updatedBy: actor.userId },
+      update: { policy, updatedBy: actor.userId },
+    })
+    await audit(tx, actor, { action: AUDIT_ACTIONS.onboardingAccessChanged, entity: "onboarding_access", entityId: "policy" })
   })
   return "Access saved"
 }

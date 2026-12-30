@@ -1,6 +1,7 @@
 import NextAuth from "next-auth"
 import { authConfig } from "@/lib/auth.config"
-import { NextResponse } from "next/server"
+import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server"
+import { keepNewestSession } from "@/lib/session-cookie"
 
 const { auth } = NextAuth(authConfig)
 
@@ -10,10 +11,11 @@ const PUBLIC_ROUTES = [
   "/api/auth", "/api/billing/webhook", "/api/signup",
   "/api/onboard", // candidate document upload during pre-onboarding (uses the joiner cookie)
   "/api/places", // country, state and city lists for address dropdowns (public data; the onboarding form has no account)
+  "/api/email-images", "/email-assets", // pictures in emails: email apps load them without an account
   "/api/cron", // checks CRON_SECRET itself
 ]
 
-export default auth((req) => {
+const guard = auth((req) => {
   const { pathname } = req.nextUrl
   const session = req.auth
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin
@@ -44,6 +46,11 @@ export default auth((req) => {
   if (session.user.orgId) response.headers.set("x-org-id", session.user.orgId)
   return response
 })
+
+export default async function proxy(req: NextRequest, event: NextFetchEvent) {
+  const response = await (guard as unknown as (r: NextRequest, e: NextFetchEvent) => Promise<Response>)(req, event)
+  return keepNewestSession(req, response)
+}
 
 export const config = {
   matcher: ["/((?!_next/static|_next/image|favicon.ico|public/).*)" ],

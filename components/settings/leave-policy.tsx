@@ -1,5 +1,6 @@
 "use client"
 
+import type { LeaveTypeInput } from "@/lib/leave-type-schema"
 import { RequiredMark } from "@/components/ui/required-mark"
 import { useEffect, useState, useTransition } from "react"
 import { createPortal } from "react-dom"
@@ -10,7 +11,6 @@ import {
   createLeaveType,
   updateLeaveType,
   setLeaveTypeActive,
-  type LeaveTypeInput,
   type LeaveTypeResult,
 } from "@/server/actions/leave-types"
 import { ACCRUAL_TEXT, ACCRUALS, accrualSummary, perPart, type Accrual } from "@/lib/leave-accrual"

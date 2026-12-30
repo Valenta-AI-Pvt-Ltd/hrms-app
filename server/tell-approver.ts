@@ -2,6 +2,8 @@ import "server-only"
 import type { Actor } from "@/lib/access"
 import { notifyEmployee, notifyHr } from "@/lib/notify"
 import { unscopedPrisma } from "@/lib/prisma"
+import { pageUrl } from "@/lib/app-url"
+import { queueEmail } from "@/server/emails"
 import { approverFor, loadRouting, needsNoApproval } from "@/server/approvals"
 
 /**
@@ -21,6 +23,10 @@ export async function tellApprover(actor: Actor, title: string, asked: string, p
     const approver = approverFor(routing, "leave", employeeId)
     if (approver) await notifyEmployee({ ...notice, employeeId: approver })
     else await notifyHr({ ...notice, exceptUserId: actor.userId })
+    await queueEmail(actor.orgId, "leave-request", {
+      to: approver ? { employeeId: approver } : { hrExcept: actor.userId }, about: employeeId,
+      vars: { request: asked, link: pageUrl(notice.link) },
+    })
   } catch (e) {
     console.error("[leave] the approver was not told", e)
   }

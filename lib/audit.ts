@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client"
 import type { Actor } from "@/lib/access"
 import { clientIp } from "@/lib/rate-limit"
 import { cleanAuditValue, type AuditFields } from "@/lib/audit-values"
+import { logSandboxEdit } from "@/lib/sandbox-log"
 
 export { changedFields, pickFields, type AuditFields } from "@/lib/audit-values"
 
@@ -97,6 +98,16 @@ export const AUDIT_ACTIONS = {
   announcementDeleted: "announcement.deleted",
 
   exportCreated: "export.created",
+
+  helpdeskCategoryChanged: "helpdesk_category.changed",
+  helpdeskFaqChanged: "helpdesk_faq.changed",
+  emailTemplateChanged: "email_template.changed",
+  onboardingAccessChanged: "onboarding_access.changed",
+  sandboxCreated: "sandbox.created",
+  sandboxPublished: "sandbox.published",
+  sandboxRolledBack: "sandbox.rolled_back",
+  sandboxReset: "sandbox.reset",
+  sandboxArchived: "sandbox.archived",
 } as const
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS]
@@ -142,4 +153,6 @@ export async function audit(tx: Prisma.TransactionClient, actor: Actor, entry: A
       ipAddress: await requestIp(),
     },
   })
+  // Inside a sandbox the change also goes in the sandbox's history, under the real person's name
+  await logSandboxEdit(tx, actor, entry)
 }

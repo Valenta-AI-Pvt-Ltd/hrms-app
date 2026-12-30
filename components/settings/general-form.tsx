@@ -12,12 +12,11 @@ export function GeneralForm({
   initial,
 }: {
   orgSlug: string
-  initial: { weeklyHours: number; timesheetMaxRows: number; categories: string; aiEnabled: boolean }
+  initial: { weeklyHours: number; timesheetMaxRows: number; aiEnabled: boolean }
 }) {
   const router = useRouter()
   const [weeklyHours, setWeeklyHours] = useState(String(initial.weeklyHours))
   const [rows, setRows] = useState(String(initial.timesheetMaxRows))
-  const [categories, setCategories] = useState(initial.categories)
   const [aiEnabled, setAiEnabled] = useState(initial.aiEnabled)
   const [message, setMessage] = useState("")
   const [done, setDone] = useState("")
@@ -35,7 +34,6 @@ export function GeneralForm({
       const res = await updateGeneralSettings(orgSlug, {
         weeklyHours: hours,
         timesheetMaxRows: maxRows,
-        helpdeskCategories: categories.split("\n"),
         aiEnabled,
       })
       if (!res.ok) {
@@ -60,16 +58,6 @@ export function GeneralForm({
           <label className="block text-sm">
             <span className="text-muted">Most entries on a day (1 to 50)<RequiredMark /></span>
             <input className={inputCls} inputMode="numeric" value={rows} onChange={(e) => setRows(e.target.value)} />
-          </label>
-        </div>
-      </section>
-
-      <section className="rounded-2xl border border-line bg-white">
-        <h2 className="border-b border-line px-5 py-4 text-base font-semibold text-ink">Help desk categories</h2>
-        <div className="px-5 py-5">
-          <label className="block text-sm">
-            <span className="text-muted">One category per line (1 to 30, each up to 40 characters, no repeats)<RequiredMark /></span>
-            <textarea className={inputCls} rows={7} value={categories} onChange={(e) => setCategories(e.target.value)} />
           </label>
         </div>
       </section>

@@ -4,11 +4,13 @@ import { alertFor, alertText, type AlertKind } from "@/lib/attendance-alerts"
 import { contextFor, dayOff, loadCalendar } from "@/lib/holidays"
 import { DAY_MS, formatTime, orgToday, zonedParts } from "@/lib/dates"
 import { leaveOnDay } from "@/lib/loss-of-pay"
-import { esc, sendMail } from "@/lib/mail"
+import { esc } from "@/lib/html"
 import { notifyEmployee } from "@/lib/notify"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
 import { parseShift } from "@/lib/shift"
+import { pageUrl } from "@/lib/app-url"
+import { sendEmail } from "@/server/emails"
 
 /*
  * Tells the reporting manager, in the app and by email, when someone did not check in or did not
@@ -26,7 +28,6 @@ const USES_ATTENDANCE_DAYS = 30
 type Found = { employeeId: string; date: Date; kind: AlertKind; text: string; name: string; code: string; managerId: string | null }
 
 const dayLabel = (d: Date) => d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })
-const appUrl = () => (process.env.NEXT_PUBLIC_APP_URL || process.env.AUTH_URL || "").replace(/\/+$/, "")
 
 /** Checks one workspace now. Returns how many alerts were new and how many emails went out. */
 export async function runAttendanceAlerts(orgId: string, now: Date = new Date()): Promise<{ alerts: number; emails: number }> {
@@ -176,9 +177,12 @@ async function emailDue(orgId: string, slug: string, tz: string, today: Date): P
     })
     if (!list.length) continue
     try {
-      const sent = await sendMail({ to: m.user.email, subject: subjectFor(list), html: emailFor(m.firstName, list, today, slug) })
+      const sent = await sendEmail(orgId, "attendance-missed", {
+        to: { email: m.user.email, firstName: m.firstName },
+        vars: { summary: summaryFor(list), list: listFor(list, today, slug), link: pageUrl(`/${slug}`) },
+      })
       if (sent === "off") {
-        await free(ids) // email is not set up: nothing was sent
+        await free(ids) // email is not set up, or this email is switched off
         continue
       }
       emails++
@@ -194,34 +198,29 @@ function peopleIn(list: Found[]) {
   return new Set(list.map((f) => f.employeeId)).size
 }
 
-function subjectFor(list: Found[]) {
+function summaryFor(list: Found[]) {
   const kinds = new Set(list.map((f) => f.kind))
   const what = kinds.size > 1 ? "did not check in or out" : kinds.has("no_check_in") ? "did not check in" : "did not check out"
   const people = peopleIn(list)
-  return people === 1 ? `Attendance: ${list[0].name} ${what}` : `Attendance: ${people} people on your team ${what}`
+  return people === 1 ? `${list[0].name} ${what}` : `${people} people on your team ${what}`
 }
 
-function emailFor(firstName: string, list: Found[], today: Date, slug: string) {
-  const base = appUrl()
-  const people = peopleIn(list)
+/** The list in the email. Made here, so every value in it is escaped here. */
+function listFor(list: Found[], today: Date, slug: string) {
   const items = list
     .map((f) => {
       const when = f.date.getTime() === today.getTime() ? "Today" : dayLabel(f.date)
-      const profile = base ? ` <a href="${esc(`${base}/${slug}/people/${f.employeeId}`)}">Open profile</a>` : ""
+      const url = pageUrl(`/${slug}/people/${f.employeeId}`)
+      const profile = url ? ` <a href="${esc(url)}">Open profile</a>` : ""
       return `<li style="margin:0 0 8px"><b>${esc(f.name)}</b> (#${esc(f.code)}) ${esc(f.text)}. <span style="color:#6b7280">${esc(when)}</span>.${profile}</li>`
     })
     .join("")
-  return `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#111827;line-height:1.5">
-<p>Hello ${esc(firstName)},</p>
-<p>${people === 1 ? "Someone" : `${people} people`} on your team ${people === 1 ? "needs" : "need"} a look:</p>
-<ul style="padding-left:20px">${items}</ul>
-<p style="color:#6b7280;font-size:12px">You get this email once for each person and day. A check-in is missed one hour after the shift starts, a check-out two hours after it ends.${base ? ` <a href="${esc(`${base}/${slug}`)}">Open HRMS</a>` : ""}</p>
-</div>`
+  return `<ul style="padding-left:20px">${items}</ul>`
 }
 
-/** Every workspace, one after another. For the scheduled call. */
+/** Every real workspace, one after another. For the scheduled call. Sandboxes are left out. */
 export async function runAllAttendanceAlerts(now: Date = new Date()) {
-  const orgs = await unscopedPrisma.organization.findMany({ select: { id: true } })
+  const orgs = await unscopedPrisma.organization.findMany({ where: { sandboxOfId: null }, select: { id: true } })
   let alerts = 0
   let emails = 0
   for (const o of orgs) {

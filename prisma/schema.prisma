@@ -51,7 +51,18 @@ model Organization {
   subscriptions    Subscription[]
   usageRecords     UsageRecord[]
   users            User[]
+  // A sandbox copy: the real company it was made from. Empty for every real company.
+  // Whoever lists companies (sign-in, scheduled jobs, host names) must leave copies out.
+  sandboxOfId      String?
+  sandboxOf        Organization?        @relation("SandboxCopies", fields: [sandboxOfId], references: [id], onDelete: Restrict) // never emptied: a copy must not turn into a real company
+  sandboxCopies    Organization[]       @relation("SandboxCopies")
+  sandboxes        Sandbox[]            @relation("SandboxHome")
+  sandboxCopy      Sandbox?             @relation("SandboxCopy") // set only on the copy in use now
+  emailTemplates EmailTemplate[]
+  emailDesigns EmailDesign[]
+  emailImages EmailImage[]
 
+  @@index([sandboxOfId])
   @@map("organizations")
 }
 
@@ -83,6 +94,11 @@ model OrganizationInvite {
   expiresAt   DateTime
   usedAt      DateTime?
   invitedById String
+  codeHash    String? // the one-time code, see server/link-code.ts
+  codeExpiry  DateTime?
+  codeTries   Int          @default(0)
+  codesSent   Int          @default(0)
+  ticketHash  String? // given for the right code, needed to set the password
   createdAt   DateTime     @default(now())
   org         Organization @relation(fields: [orgId], references: [id])
 
@@ -142,6 +158,11 @@ model PasswordReset {
   tokenHash String    @unique
   expiresAt DateTime
   usedAt    DateTime?
+  codeHash   String? // the one-time code, see server/link-code.ts
+  codeExpiry DateTime?
+  codeTries  Int       @default(0)
+  codesSent  Int       @default(0)
+  ticketHash String? // given for the right code, needed to set the password
   createdAt DateTime  @default(now())
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -2421,3 +2442,204 @@ model FileAck {
 }
 
 // Who can add, approve and pay reimbursements. One row per workspace; the super admin edits it.
+
+// ---------------- Sandbox (see docs/sandbox.md) ----------------
+
+/// A safe place to try configuration changes. The changes are made in a hidden copy of the company
+/// (copyOrgId) that holds settings and made-up people only. A company has one open sandbox at a time.
+model Sandbox {
+  id               String              @id @default(cuid())
+  orgId            String // the real company
+  activeKey        String?             @unique // the same as orgId while open, empty once archived: allows one open sandbox
+  copyOrgId        String?             @unique // the copy in use now; a reset replaces it, archiving empties it
+  name             String
+  description      String?
+  copyNumber       Int                 @default(1) // goes up on every reset
+  publishCount     Int                 @default(0)
+  createdById      String
+  createdAt        DateTime            @default(now())
+  copiedAt         DateTime            @default(now())
+  lastModifiedAt   DateTime?
+  lastPublishedAt  DateTime?
+  testingSince     DateTime?
+  archivedAt       DateTime?
+  lastValidatedAt  DateTime?
+  lastValidatedRev String? // the changes that were checked: a later change makes the result out of date
+  lastErrors       Int                 @default(0)
+  lastWarnings     Int                 @default(0)
+  org              Organization        @relation("SandboxHome", fields: [orgId], references: [id])
+  copyOrg          Organization?       @relation("SandboxCopy", fields: [copyOrgId], references: [id])
+  items            SandboxItem[]
+  deployments      SandboxDeployment[]
+  events           SandboxEvent[]
+
+  @@index([orgId, createdAt])
+  @@map("sandboxes")
+}
+
+/// Which sandbox record stands for which production record, and the production values when it was copied.
+model SandboxItem {
+  id            String  @id @default(cuid())
+  sandboxId     String
+  type          String // see ITEM_TYPES in lib/sandbox.ts
+  productionId  String
+  sandboxItemId String
+  base          Json
+  sandbox       Sandbox @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+
+  @@unique([sandboxId, type, productionId])
+  @@unique([sandboxId, type, sandboxItemId])
+  @@map("sandbox_items")
+}
+
+/// One publish to production, or one undo of a publish. Failed attempts are kept too.
+model SandboxDeployment {
+  id              String                    @id @default(cuid())
+  orgId           String
+  sandboxId       String
+  copyOrgId       String?
+  kind            String // PUBLISH or ROLLBACK
+  status          String // SUCCEEDED or FAILED
+  userId          String
+  note            String?
+  message         String?
+  applyAllowances Boolean                   @default(false)
+  rollbackOfId    String?
+  changeCount     Int                       @default(0)
+  createdAt       DateTime                  @default(now())
+  sandbox         Sandbox                   @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+  changes         SandboxDeploymentChange[]
+
+  @@index([orgId, createdAt])
+  @@index([rollbackOfId])
+  @@map("sandbox_deployments")
+}
+
+model SandboxDeploymentChange {
+  id           String            @id @default(cuid())
+  deploymentId String
+  position     Int
+  type         String
+  kind         String // CREATED, MODIFIED or DELETED
+  name         String
+  productionId String
+  sandboxItemId String?
+  before       Json? // the values in production before
+  after        Json? // the values in production after
+  result       String            @default("APPLIED") // APPLIED or SKIPPED (an undo that was not possible)
+  note         String?
+  deployment   SandboxDeployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+
+  @@index([deploymentId, position])
+  @@map("sandbox_deployment_changes")
+}
+
+/// Everything that happened to a sandbox. userId is the real person, never the test person they acted as.
+model SandboxEvent {
+  id        String   @id @default(cuid())
+  orgId     String
+  sandboxId String
+  userId    String
+  action    String
+  itemType  String?
+  itemId    String?
+  before    Json?
+  after     Json?
+  status    String   @default("OK") // OK or FAILED
+  message   String?
+  createdAt DateTime @default(now())
+  sandbox   Sandbox  @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+
+  @@index([sandboxId, createdAt])
+  @@index([sandboxId, itemType, itemId, createdAt])
+  @@map("sandbox_events")
+}
+
+/// An email a sandbox would have sent. Kept here instead; nothing in a sandbox reaches a real inbox.
+model HeldEmail {
+  id        String   @id @default(cuid())
+  orgId     String // the copy
+  to        String
+  subject   String
+  html      String
+  createdAt DateTime @default(now())
+
+  @@index([orgId, createdAt])
+  @@map("held_emails")
+}
+
+/// Used once, within a minute, to move a signed-in admin into or out of a sandbox. Only a hash is stored
+/// and it never reaches the browser.
+model SandboxTicket {
+  id                 String    @id @default(cuid())
+  tokenHash          String    @unique
+  targetUserId       String // who the session becomes
+  realUserId         String // the admin
+  realSessionVersion Int
+  leaving            Boolean   @default(false)
+  expiresAt          DateTime
+  usedAt             DateTime?
+  createdAt          DateTime  @default(now())
+
+  @@index([expiresAt])
+  @@map("sandbox_tickets")
+}
+
+/// Who else gets one email of lib/email-templates.ts, whether it is on, and the design in use. No row: the original.
+model EmailTemplate {
+  id          String       @id @default(cuid())
+  orgId       String
+  event       String
+  enabled     Boolean? // empty: the email's own default
+  designId    String? // the design in use; empty: the original
+  toPeople    String[] // "user:<id>", "email:<address>", "manager" or "hr"
+  ccPeople    String[]
+  updatedById String
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  design      EmailDesign? @relation(fields: [designId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, event])
+  @@map("email_templates")
+}
+
+/// An email designed in the email builder. The draft (design) and what is sent (publishedDesign) are kept apart.
+model EmailDesign {
+  id               String          @id @default(cuid())
+  orgId            String
+  event            String // the email it is for: this decides which placeholders it has
+  name             String
+  description      String          @default("")
+  subject          String
+  design           Json
+  rev              Int             @default(1) // goes up with every save, so two editors cannot overwrite each other
+  publishedRev     Int? // the rev that was published last; empty: never
+  publishedSubject String?
+  publishedDesign  Json?
+  publishedAt      DateTime?
+  createdById      String
+  updatedById      String
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  org              Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  usedBy           EmailTemplate[]
+
+  @@index([orgId, event])
+  @@map("email_designs")
+}
+
+/// A picture in an email. Anybody with the link can see it, because email apps load it without signing in.
+model EmailImage {
+  id          String       @id // 32 random hex characters: the link cannot be guessed
+  orgId       String
+  fileUrl     String // where lib/storage keeps it
+  contentType String
+  fileSize    Int
+  createdById String
+  createdAt   DateTime     @default(now())
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@map("email_images")
+}

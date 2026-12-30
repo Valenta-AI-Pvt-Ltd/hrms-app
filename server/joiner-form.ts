@@ -8,10 +8,13 @@ import {
 import { contentTypeOf, WRONG_FILE } from "@/lib/document-types"
 import { checkAnswer, groupBySection } from "@/lib/form-templates"
 import { canSubmit, DOC_SLOTS, requiredSlots, STEP_KEYS, stepComplete, type OnboardingStage, type StepKey } from "@/lib/joiners"
-import { sendMail, esc, mailIsOn, devLogOn } from "@/lib/mail"
+import { devLogOn } from "@/lib/mail"
+import { orgMailIsOn } from "@/lib/org-mail"
 import { notifyUser } from "@/lib/notify"
 import { unscopedPrisma } from "@/lib/prisma"
 import { saveFile } from "@/lib/storage"
+import { pageUrl } from "@/lib/app-url"
+import { queueEmail, sendEmail } from "@/server/emails"
 
 /*
  * The candidate's own side of pre-onboarding: no account, reached by a private link and a one-time
@@ -42,13 +45,13 @@ export async function joinerByToken(token: string) {
 }
 
 export async function startOtp(token: string): Promise<string> {
-  const j = await unscopedPrisma.joiner.findUnique({ where: { token }, select: { id: true, firstName: true, personalEmail: true, stage: true, tokenExpiry: true } })
+  const j = await unscopedPrisma.joiner.findUnique({ where: { token }, select: { id: true, orgId: true, firstName: true, personalEmail: true, stage: true, tokenExpiry: true } })
   if (!j || j.stage === "CONVERTED" || !linkLive(j)) throw new UserError("This link is no longer valid. Ask HR for a new one.")
   const code = newOtp()
   await unscopedPrisma.joiner.update({ where: { id: j.id }, data: { otpHash: hashOtp(code), otpExpiry: otpExpiry(), otpAttempts: 0 } })
-  if (mailIsOn()) {
+  if (await orgMailIsOn(j.orgId)) {
     try {
-      await sendMail({ to: j.personalEmail, subject: "Your pre-onboarding code", html: `<p>Hi ${esc(firstNameOf(j))},</p><p>Your one-time code is <b style="font-size:20px">${esc(code)}</b></p><p>It is valid for 15 minutes.</p>` })
+      await sendEmail(j.orgId, "candidate-code", { to: { email: j.personalEmail, firstName: firstNameOf(j) }, vars: { code, minutes: "15" } })
     } catch (e) {
       console.error("[joiner-form] otp email failed", e)
     }
@@ -353,6 +356,7 @@ export async function submitForm(): Promise<string> {
     const org = await unscopedPrisma.organization.findUnique({ where: { id: j.orgId }, select: { slug: true } })
     const link = org ? `/${org.slug}/onboarding` : "/onboarding"
     await notifyUser({ orgId: j.orgId, userId: j.createdById, title: "Pre-onboarding submitted", body: `${j.firstName} ${j.lastName} has submitted their pre-onboarding. Review and verify their documents.`, type: "onboarding", link }).catch(() => {})
+    await queueEmail(j.orgId, "form-submitted", { to: { userId: j.createdById }, vars: { candidate_name: `${j.firstName} ${j.lastName}`, link: org ? pageUrl(link) : "" }, managerId: j.reportingManagerId })
   }
   return "Submitted. HR will review your details."
 }
