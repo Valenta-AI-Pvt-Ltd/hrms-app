@@ -16,7 +16,7 @@ const SHADES = ["#e8eef7", "#c9d8ee", "#9db8e0", "#6b86b3", "#3a5a8c", "#2e4a75"
 const FIXED: Record<string, string> = { present: "#3a6fb5", Office: "#3a6fb5", Home: "#0f9f8f", leave: "#8b5cf6", "On leave": "#8b5cf6", absent: "#d97706", over: "#e0527a", Absent: "#d97706", Other: GREY, "Not recorded": GREY, "Other leave": GREY, joined: "#3a6fb5", left: "#d97706", used: "#3a6fb5", waiting: "#d97706", done: "#0f9f8f", open: "#3a6fb5", late: "#d97706", Approved: "#0f9f8f", Waiting: "#d97706", Rejected: "#e0527a" }
 const colorOf = (key: string, i: number) => FIXED[key] ?? COLORS[i % COLORS.length]
 /** Used and left: what is left is the pale rest of the bar. */
-const barColor = (c: Chart, key: string, i: number) => (c.series.length === 1 ? ONE : c.id === "LV-C7" && key === "left" ? "#c9d8ee" : colorOf(key, i))
+export const barColor = (c: Chart, key: string, i: number) => (c.series.length === 1 ? ONE : c.id === "LV-C7" && key === "left" ? "#c9d8ee" : colorOf(key, i))
 
 const axis = { fontSize: 12, fill: "#4b5563" } as const
 /** 30,000 becomes 30K: long numbers do not fit beside the chart. */

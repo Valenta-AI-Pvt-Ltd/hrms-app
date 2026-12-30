@@ -2,7 +2,7 @@
 
 import { Component, useState } from "react"
 import { AlertTriangle, ChartNoAxesColumn, EyeOff, Table2 } from "lucide-react"
-import { Legend, Plot } from "@/components/analytics/charts"
+import { Legend, Plot, barColor } from "@/components/analytics/charts"
 import { show, withUnit, type Chart, type Row } from "@/lib/analytics/view"
 import { cn } from "@/lib/utils"
 
@@ -12,14 +12,14 @@ export function ChartCard({ chart, onPick, onClear, className }: { chart: Chart;
   const empty = !chart.hidden && !chart.rows.some((r) => chart.series.some((s) => Number(r[s.key] ?? 0) !== 0))
   const Icon = table ? ChartNoAxesColumn : Table2
   return (
-    <section aria-label={chart.title} className={cn("flex h-[340px] flex-col gap-3 rounded-2xl border border-line bg-white p-4 sm:p-5", className)}>
+    <section aria-label={chart.title} className={cn("flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 sm:p-5", table ? "min-h-[340px]" : "h-[340px]", className)}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0"><h2 className="text-base font-bold text-ink">{chart.title}</h2><p className="mt-0.5 text-xs text-muted">{chart.sub}</p></div>
         {!chart.hidden && !empty && <button type="button" onClick={() => setTable(!table)} title={table ? "Show the chart" : "View as table"} aria-label={`${table ? "Show the chart" : "View as table"}: ${chart.title}`} className="-mr-1 -mt-1 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-muted hover:bg-page hover:text-ink"><Icon className="h-4 w-4" aria-hidden /></button>}
       </div>
       {!table && !empty && !chart.hidden && <Legend chart={chart} />}
       {/* Only the table scrolls. A scrollbar around the plot changes its size, the plot redraws to fit, and the two chase each other. */}
-      <div className={cn("min-h-0 flex-1", table ? "overflow-y-auto [scrollbar-width:thin]" : "overflow-hidden")}>
+      <div className={cn("min-h-0 flex-1", table ? "" : "overflow-hidden")}>
         {chart.hidden ? <Quiet icon={EyeOff} title="Hidden">{chart.hidden}</Quiet> : empty ? <Quiet icon={ChartNoAxesColumn} title="Nothing in this period" action={onClear && { label: "Clear filters", run: onClear }}>{onClear ? "Try a longer period or fewer filters." : "Try a longer period."}</Quiet> : table ? <ChartTable chart={chart} /> : (
           <Safe key={chart.id}><div className="h-full" role="group" aria-label={describe(chart)}><Plot chart={chart} onPick={onPick} /></div></Safe>
         )}
@@ -39,15 +39,38 @@ function describe(c: Chart): string {
   return `${c.title}: ${top.label} has the most, ${withUnit(top[key] as number, c.unit)}. The table view has all values.`
 }
 
+/** Counts over time or groups add up; levels (a headcount at month end), shares and averages do not. */
+const adds = (c: Chart) => !["line", "area", "heat"].includes(c.kind) && !["percent", "hours", "years"].includes(c.unit)
+
+/** The chart as a table that fits its card: a bar beside each value, zeros quiet, the largest in bold, and a total when it means something. */
 function ChartTable({ chart }: { chart: Chart }) {
+  const { rows, series, unit } = chart
+  const num = (r: Row, k: string) => (typeof r[k] === "number" ? (r[k] as number) : null)
+  const one = series.length === 1
+  const top = Math.max(0, ...rows.flatMap((r) => series.map((s) => num(r, s.key) ?? 0)))
+  const total = adds(chart) ? series.map((s) => rows.reduce((t, r) => t + (num(r, s.key) ?? 0), 0)) : null
+  const cell = (v: number | null) => <span className={cn("tabular-nums", v === null || v === 0 ? "text-[#9aa5b1]" : v === top && top > 0 ? "font-bold text-ink" : "text-ink")}>{show(v, unit)}</span>
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-[13px] text-ink">
-        <caption className="sr-only">{chart.title}</caption>
-        <thead><tr className="border-b border-line text-xs text-muted"><th scope="col" className="py-1.5 pr-3 text-left font-semibold"><span className="sr-only">Group</span></th>{chart.series.map((s) => <th key={s.key} scope="col" className="whitespace-nowrap px-2 py-1.5 text-right font-semibold">{s.name}</th>)}</tr></thead>
-        <tbody>{chart.rows.map((r) => <tr key={r.label} className="border-b border-line last:border-0"><th scope="row" className="py-1.5 pr-3 text-left font-medium">{r.label}</th>{chart.series.map((s) => <td key={s.key} className="px-2 py-1.5 text-right tabular-nums">{show(r[s.key] as number | null, chart.unit)}</td>)}</tr>)}</tbody>
-      </table>
-    </div>
+    <table className="w-full text-[13px] text-ink">
+      <caption className="sr-only">{chart.title}</caption>
+      <thead><tr className="border-b border-line text-xs text-muted">
+        <th scope="col" className="py-2 pr-3 text-left font-semibold"><span className="sr-only">Group</span></th>
+        {one ? <th scope="col" className="py-2 pl-2 text-right font-semibold">{series[0].name}</th>
+          : series.map((s, i) => <th key={s.key} scope="col" className="px-2 py-2 text-right font-semibold last:pr-0"><span className="inline-flex items-center gap-1.5 whitespace-nowrap">{chart.kind !== "heat" && <span aria-hidden className="h-2 w-2 rounded-sm" style={{ background: barColor(chart, s.key, i) }} />}{s.name}</span></th>)}
+      </tr></thead>
+      <tbody>{rows.map((r) => (
+        <tr key={r.label} className="border-b border-[#f1f3f5] last:border-0">
+          <th scope="row" className="w-[38%] py-2 pr-3 text-left font-medium">{r.label}</th>
+          {one ? (() => { const v = num(r, series[0].key); return (
+            <td className="py-2 pl-2"><span className="flex items-center gap-3"><span aria-hidden className="h-2 flex-1 overflow-hidden rounded-full bg-[#f1f3f5]">{v !== null && v > 0 && top > 0 && <span className="block h-full rounded-full" style={{ width: `${Math.max(3, (v / top) * 100)}%`, background: barColor(chart, series[0].key, 0) }} />}</span><span className="w-12 text-right">{cell(v)}</span></span></td>
+          ) })() : series.map((s) => <td key={s.key} className="px-2 py-2 text-right last:pr-0">{cell(num(r, s.key))}</td>)}
+        </tr>
+      ))}</tbody>
+      {total && rows.length > 1 && <tfoot><tr className="border-t border-line">
+        <th scope="row" className="pt-2.5 pr-3 text-left text-xs font-semibold uppercase tracking-wide text-muted">Total</th>
+        {one ? <td className="pt-2.5 pl-2 text-right font-bold tabular-nums">{show(total[0], unit)}</td> : total.map((t, i) => <td key={series[i].key} className="px-2 pt-2.5 text-right font-bold tabular-nums last:pr-0">{show(t, unit)}</td>)}
+      </tr></tfoot>}
+    </table>
   )
 }
 
