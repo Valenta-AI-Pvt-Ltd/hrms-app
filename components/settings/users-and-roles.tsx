@@ -7,6 +7,7 @@ import { changeRole, setUserActive, cancelInvite } from "@/server/actions/users"
 import { createInvite } from "@/server/actions/invites"
 import { cn } from "@/lib/utils"
 import { Avatar } from "@/components/ui/avatar"
+import { Check, Minus, Search } from "lucide-react"
 
 export type UserRow = {
   id: string
@@ -38,14 +39,31 @@ const ROLES = [
 
 const ROLE_LABEL = Object.fromEntries(ROLES.map((r) => [r.value, r.label]))
 
-// What each role can do today. Keep in step with the role lists on the pages.
-const ROLE_SUMMARY: { role: string; can: string }[] = [
-  { role: "Super Admin", can: "Everything an HR Admin can do, and manage other Super Admins." },
-  { role: "HR Admin", can: "All employees and their personal details, add and import employees, approve any leave or timesheet, workspace settings, users and roles, plan and billing." },
-  { role: "HR Manager", can: "All employees and their personal details, add and import employees, approve any leave or timesheet, analytics. No workspace settings." },
-  { role: "Manager", can: "Approve leave and timesheets for their direct reports, see their team's report and leave balances." },
-  { role: "Employee", can: "Their own profile, leave, attendance, timesheets and help desk tickets, and the employee directory." },
+// What each role can do today, in the order SUPER_ADMIN, HR_ADMIN, HR_MANAGER, MANAGER, EMPLOYEE.
+// true is yes, false is no, and a word is "yes, but only this much". Keep in step with the role lists on the pages.
+type Can = boolean | string
+const ABILITIES: { what: string; by: [Can, Can, Can, Can, Can] }[] = [
+  { what: "Own profile, leave, attendance and timesheets", by: [true, true, true, true, true] },
+  { what: "Employee directory and help desk requests", by: [true, true, true, true, true] },
+  { what: "Approve leave and timesheets", by: ["Anyone", "Anyone", "Anyone", "Their team", false] },
+  { what: "Analytics and forecasting", by: [true, true, true, "Their team", false] },
+  { what: "All employees and their personal details", by: [true, true, true, false, false] },
+  { what: "Add and import employees", by: [true, true, true, false, false] },
+  { what: "Compensation", by: [true, true, true, false, false] },
+  { what: "Workspace settings, users and roles", by: [true, true, false, false, false] },
+  { what: "Plan and billing", by: [true, true, false, false, false] },
+  { what: "API keys", by: [true, false, false, false, false] },
+  { what: "Manage other Super Admins", by: [true, false, false, false, false] },
 ]
+
+// One quiet colour per role, for its dot and chip
+const ROLE_DOT: Record<string, string> = {
+  SUPER_ADMIN: "bg-violet-500",
+  HR_ADMIN: "bg-brand",
+  HR_MANAGER: "bg-sky-500",
+  MANAGER: "bg-amber-500",
+  EMPLOYEE: "bg-gray-400",
+}
 
 const SIGN_IN_LABEL: Record<UserRow["signIn"], string> = {
   ready: "Password set",
@@ -66,6 +84,7 @@ export function UsersAndRoles({ orgSlug, actorRole, users, invites, seatsUsed, m
   const display = useDisplay()
   const [query, setQuery] = useState("")
   const [show, setShow] = useState<"all" | "active" | "off">("all")
+  const [roleOf, setRoleOf] = useState<string>("all")
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null)
   const [link, setLink] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()
@@ -76,9 +95,10 @@ export function UsersAndRoles({ orgSlug, actorRole, users, invites, seatsUsed, m
     return users.filter(
       (u) =>
         (show === "all" || (show === "active" ? u.isActive : !u.isActive)) &&
+        (roleOf === "all" || u.role === roleOf) &&
         (!q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
     )
-  }, [users, query, show])
+  }, [users, query, show, roleOf])
 
   function run(fn: () => Promise<{ ok: boolean; message?: string; link?: string }>) {
     setMessage(null)
@@ -110,12 +130,13 @@ export function UsersAndRoles({ orgSlug, actorRole, users, invites, seatsUsed, m
     ready: users.filter((u) => u.signIn === "ready").length,
     admins: users.filter((u) => u.role === "SUPER_ADMIN" || u.role === "HR_ADMIN").length,
   }
+  const perRole = Object.fromEntries(ROLES.map((r) => [r.value, users.filter((u) => u.role === r.value).length]))
   const field = "h-9 rounded-lg border border-gray-300 bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
 
   return (
     <div className="space-y-5">
       {/* Figures */}
-      <section aria-label="Users summary" className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line lg:grid-cols-4">
+      <section aria-label="Users summary" className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line lg:grid-cols-4">
         <div className="bg-white px-5 py-4">
           <span className="block text-[26px] font-semibold leading-none text-ink tabular-nums">{seatsUsed}<span className="text-base font-medium text-muted"> / {maxSeats}</span></span>
           <span className="mt-2 block text-sm text-muted">Seats in use</span>
@@ -147,13 +168,17 @@ export function UsersAndRoles({ orgSlug, actorRole, users, invites, seatsUsed, m
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-5 2xl:grid-cols-[minmax(0,1fr)_22rem] 2xl:items-start">
-        {/* People */}
-        <section aria-labelledby="people-heading" className="overflow-hidden rounded-xl border border-line bg-white">
-          <div className="flex flex-col gap-3 border-b border-line px-4 py-3 sm:flex-row sm:items-center sm:px-5">
+      {/* People: fits its card, no inner scrolling. Sign-in moves under the name on narrower screens. */}
+      <section aria-labelledby="people-heading" className="@container overflow-hidden rounded-2xl border border-line bg-white">
+        <div className="flex flex-col gap-3 border-b border-line px-4 py-4 sm:px-5">
+          <div className="flex flex-col gap-3 @2xl:flex-row @2xl:items-center">
             <h2 id="people-heading" className="text-[15px] font-semibold text-ink">People</h2>
-            <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:justify-end">
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or email" aria-label="Search people" className={cn(field, "w-full sm:w-64")} />
+            <div className="flex flex-1 flex-col gap-2 @md:flex-row @2xl:justify-end">
+              <label className="relative block w-full @md:flex-1 @2xl:max-w-64">
+                <span className="sr-only">Search people</span>
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden />
+                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or email" className={cn(field, "w-full pl-9")} />
+              </label>
               <select value={show} onChange={(e) => setShow(e.target.value as typeof show)} aria-label="Show" className={field}>
                 <option value="all">Everyone</option>
                 <option value="active">Switched on</option>
@@ -161,131 +186,178 @@ export function UsersAndRoles({ orgSlug, actorRole, users, invites, seatsUsed, m
               </select>
             </div>
           </div>
-          <div className="max-h-[60vh] overflow-auto">
-            <table className="w-full min-w-[640px] text-sm">
-              <thead className="sticky top-0 z-10 bg-page text-left text-xs text-muted">
-                <tr>
-                  <th scope="col" className="px-5 py-2.5 font-medium">Person</th>
-                  <th scope="col" className="px-3 py-2.5 font-medium">Role</th>
-                  <th scope="col" className="px-3 py-2.5 font-medium">Sign-in</th>
-                  <th scope="col" className="px-5 py-2.5 text-right font-medium">Account</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {visible.map((u) => {
-                  const locked = u.isSelf || (!isSuper && u.role === "SUPER_ADMIN")
-                  const why = u.isSelf ? "You cannot change your own account" : "Only a Super Admin can change a Super Admin"
-                  return (
-                    <tr key={u.id} className={cn("hover:bg-page/50", !u.isActive && "bg-page/60")}>
-                      <td className="px-5 py-3">
-                        <span className="flex items-center gap-3">
-                          <Avatar name={u.name} image={u.image} className={cn("h-9 w-9 text-xs", !u.isActive && "bg-page text-gray-400")} />
-                          <span className="min-w-0">
-                            <span className={cn("block truncate font-medium", u.isActive ? "text-ink" : "text-gray-400")}>
-                              {u.name}
-                              {u.isSelf && <span className="ml-1.5 rounded bg-brand-tint px-1.5 py-0.5 text-[10px] font-semibold text-brand">You</span>}
-                            </span>
-                            <span className="block truncate text-xs text-muted">{u.email}{u.designation ? ` · ${u.designation}` : ""}</span>
-                          </span>
-                        </span>
-                      </td>
-                      <td className="px-3 py-3">
-                        <select
-                          value={u.role}
-                          disabled={locked || pending}
-                          title={locked ? why : undefined}
-                          onChange={(e) => onRole(u, e.target.value)}
-                          aria-label={`Role for ${u.name}`}
-                          className={cn(field, "h-8 disabled:cursor-not-allowed disabled:border-line disabled:bg-page disabled:text-muted")}
-                        >
-                          {ROLES.filter((r) => isSuper || r.value !== "SUPER_ADMIN" || u.role === "SUPER_ADMIN").map((r) => (
-                            <option key={r.value} value={r.value}>{r.label}</option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="px-3 py-3">
-                        <span className="inline-flex items-center gap-1.5 text-xs text-muted">
-                          <span className={cn("h-1.5 w-1.5 rounded-full", u.signIn === "ready" ? "bg-emerald-500" : u.signIn === "invited" ? "bg-amber-500" : "bg-gray-300")} aria-hidden />
-                          {SIGN_IN_LABEL[u.signIn]}
-                        </span>
-                      </td>
-                      <td className="px-5 py-3 text-right">
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={u.isActive}
-                          aria-label={`${u.isActive ? "Switch off" : "Switch on"} ${u.name}`}
-                          disabled={locked || pending}
-                          title={locked ? why : undefined}
-                          onClick={() => onActive(u)}
-                          className={cn(
-                            "relative inline-flex h-6 w-11 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-                            u.isActive ? "bg-emerald-500" : "bg-gray-300"
-                          )}
-                        >
-                          <span className={cn("inline-block h-5 w-5 rounded-full bg-white shadow transition-transform", u.isActive ? "translate-x-[22px]" : "translate-x-0.5")} />
-                        </button>
-                      </td>
-                    </tr>
-                  )
-                })}
-                {visible.length === 0 && (
-                  <tr><td colSpan={4} className="px-5 py-10 text-center text-sm text-muted">No one matches.</td></tr>
-                )}
-              </tbody>
-            </table>
+          <div role="group" aria-label="Filter by role" className="flex flex-wrap gap-2">
+            {[{ value: "all", label: "All roles" }, ...ROLES].map((r) => {
+              const on = roleOf === r.value
+              const n = r.value === "all" ? users.length : perRole[r.value]
+              return (
+                <button key={r.value} type="button" aria-pressed={on} onClick={() => setRoleOf(r.value)} className={cn("inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors", on ? "border-ink bg-ink text-white" : "border-line bg-white text-ink hover:border-gray-300")}>
+                  {r.value !== "all" && <span aria-hidden className={cn("h-2 w-2 rounded-full", ROLE_DOT[r.value])} />}
+                  {r.label}
+                  <span className={cn("tabular-nums", on ? "text-white/70" : "text-muted")}>{n}</span>
+                </button>
+              )
+            })}
           </div>
-          <p className="border-t border-line bg-page/60 px-5 py-2.5 text-xs text-muted">{visible.length} of {users.length} people shown</p>
+        </div>
+        <table className="w-full table-fixed text-sm">
+          <thead className="bg-page text-left text-xs text-muted">
+            <tr>
+              <th scope="col" className="px-4 py-2.5 font-medium sm:px-5">Person</th>
+              <th scope="col" className="w-[9.5rem] px-2 py-2.5 font-medium sm:w-44 sm:px-3">Role</th>
+              <th scope="col" className="hidden w-36 px-3 py-2.5 font-medium xl:table-cell">Sign-in</th>
+              <th scope="col" className="w-[4.5rem] px-4 py-2.5 text-right font-medium sm:w-24 sm:px-5"><span className="hidden sm:inline">Account</span><span className="sm:hidden">On</span></th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {visible.map((u) => {
+              const locked = u.isSelf || (!isSuper && u.role === "SUPER_ADMIN")
+              const why = u.isSelf ? "You cannot change your own account" : "Only a Super Admin can change a Super Admin"
+              const signIn = (
+                <span className="inline-flex items-center gap-1.5 text-xs text-muted">
+                  <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", u.signIn === "ready" ? "bg-emerald-500" : u.signIn === "invited" ? "bg-amber-500" : "bg-gray-300")} aria-hidden />
+                  {SIGN_IN_LABEL[u.signIn]}
+                </span>
+              )
+              return (
+                <tr key={u.id} className={cn("hover:bg-page/50", !u.isActive && "bg-page/60")}>
+                  <td className="px-4 py-3 sm:px-5">
+                    <span className="flex min-w-0 items-center gap-3">
+                      <Avatar name={u.name} image={u.image} className={cn("hidden h-9 w-9 shrink-0 text-xs sm:flex", !u.isActive && "bg-page text-gray-400")} />
+                      <span className="min-w-0">
+                        <span className={cn("flex min-w-0 items-center gap-1.5 font-medium", u.isActive ? "text-ink" : "text-gray-400")}>
+                          <span className="truncate">{u.name}</span>
+                          {u.isSelf && <span className="shrink-0 rounded bg-brand-tint px-1.5 py-0.5 text-[10px] font-semibold text-brand">You</span>}
+                        </span>
+                        <span className="block truncate text-xs text-muted" title={u.email}>{u.email}{u.designation ? ` · ${u.designation}` : ""}</span>
+                        <span className="mt-1 block xl:hidden">{signIn}</span>
+                      </span>
+                    </span>
+                  </td>
+                  <td className="px-2 py-3 sm:px-3">
+                    <span className="relative block">
+                      <span aria-hidden className={cn("pointer-events-none absolute left-2.5 top-1/2 hidden h-2 w-2 -translate-y-1/2 rounded-full sm:block", ROLE_DOT[u.role])} />
+                      <select
+                        value={u.role}
+                        disabled={locked || pending}
+                        title={locked ? why : undefined}
+                        onChange={(e) => onRole(u, e.target.value)}
+                        aria-label={`Role for ${u.name}`}
+                        className={cn(field, "h-8 w-full pl-2 pr-6 text-[13px] sm:pl-6 disabled:cursor-not-allowed disabled:border-line disabled:bg-page disabled:text-muted")}
+                      >
+                        {ROLES.filter((r) => isSuper || r.value !== "SUPER_ADMIN" || u.role === "SUPER_ADMIN").map((r) => (
+                          <option key={r.value} value={r.value}>{r.label}</option>
+                        ))}
+                      </select>
+                    </span>
+                  </td>
+                  <td className="hidden px-3 py-3 xl:table-cell">{signIn}</td>
+                  <td className="px-4 py-3 text-right sm:px-5">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={u.isActive}
+                      aria-label={`${u.isActive ? "Switch off" : "Switch on"} ${u.name}`}
+                      disabled={locked || pending}
+                      title={locked ? why : undefined}
+                      onClick={() => onActive(u)}
+                      className={cn("relative inline-flex h-6 w-11 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50", u.isActive ? "bg-emerald-500" : "bg-gray-300")}
+                    >
+                      <span className={cn("inline-block h-5 w-5 rounded-full bg-white shadow transition-transform", u.isActive ? "translate-x-[22px]" : "translate-x-0.5")} />
+                    </button>
+                  </td>
+                </tr>
+              )
+            })}
+            {visible.length === 0 && (
+              <tr><td colSpan={4} className="px-5 py-10 text-center text-sm text-muted">No one matches.</td></tr>
+            )}
+          </tbody>
+        </table>
+        <p className="border-t border-line bg-page/60 px-5 py-2.5 text-xs text-muted">{visible.length} of {users.length} people shown</p>
+      </section>
+
+      <div className="grid grid-cols-1 gap-5 2xl:grid-cols-[minmax(0,1fr)_20rem] 2xl:items-start">
+        {/* What each role can do */}
+        <section aria-labelledby="roles-heading" className="@container overflow-hidden rounded-2xl border border-line bg-white">
+          <div className="border-b border-line px-5 py-4">
+            <h2 id="roles-heading" className="text-[15px] font-semibold text-ink">What each role can do</h2>
+            <p className="mt-0.5 text-xs text-muted">Higher roles can do everything the roles to their right can.</p>
+          </div>
+          {/* When there is room: a grid of roles and what they can do */}
+          <table className="hidden w-full table-fixed text-sm @2xl:table">
+            <thead className="bg-page text-xs text-muted">
+              <tr>
+                <th scope="col" className="px-5 py-2.5 text-left font-medium">Can</th>
+                {ROLES.map((r) => (
+                  <th key={r.value} scope="col" className="w-[13%] px-1 py-3 text-center align-bottom font-medium">
+                    <span className="flex flex-col items-center gap-1 leading-tight">
+                      <span aria-hidden className={cn("h-2 w-2 rounded-full", ROLE_DOT[r.value])} />
+                      <span className="font-semibold text-ink">{r.label}</span>
+                      <span className="tabular-nums">{perRole[r.value]}</span>
+                    </span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {ABILITIES.map((a) => (
+                <tr key={a.what}>
+                  <th scope="row" className="px-5 py-2.5 text-left text-[13px] font-normal text-ink">{a.what}</th>
+                  {a.by.map((c, i) => (
+                    <td key={i} className="px-1 py-2.5 text-center">
+                      {c === true ? <span className="inline-grid h-6 w-6 place-items-center rounded-full bg-emerald-50 text-emerald-700"><Check className="h-3.5 w-3.5" strokeWidth={3} aria-label="Yes" /></span>
+                        : c === false ? <Minus className="mx-auto h-4 w-4 text-gray-300" aria-label="No" />
+                        : <span className="inline-block whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">{c}</span>}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {/* Narrow: each role and what it can do */}
+          <dl className="divide-y divide-line @2xl:hidden">
+            {ROLES.map((r, i) => (
+              <div key={r.value} className="px-5 py-3">
+                <dt className="flex items-center gap-1.5 text-sm font-semibold text-ink"><span aria-hidden className={cn("h-2 w-2 rounded-full", ROLE_DOT[r.value])} />{r.label}<span className="font-normal text-muted">· {perRole[r.value]}</span></dt>
+                <dd className="mt-1.5 flex flex-wrap gap-1.5">
+                  {ABILITIES.filter((a) => a.by[i] !== false).map((a) => (
+                    <span key={a.what} className="rounded-full bg-page px-2.5 py-1 text-[11px] text-ink">{a.what}{typeof a.by[i] === "string" ? ` (${String(a.by[i]).toLowerCase()})` : ""}</span>
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
         </section>
 
-        <div className="space-y-5">
-          {/* Invites */}
-          <section aria-labelledby="invites-heading" className="overflow-hidden rounded-xl border border-line bg-white">
-            <h2 id="invites-heading" className="flex items-center justify-between border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">
-              Pending invites <span className="rounded-full bg-page px-2 py-0.5 text-xs font-semibold text-muted">{invites.length}</span>
-            </h2>
-            {invites.length === 0 ? (
-              <p className="px-5 py-6 text-sm text-muted">No invites waiting to be accepted.</p>
-            ) : (
-              <ul className="max-h-80 divide-y divide-line overflow-y-auto">
-                {invites.map((i) => (
-                  <li key={i.id} className="px-5 py-3 text-sm">
-                    <p className="truncate font-medium text-ink">{i.name}</p>
-                    <p className="truncate text-xs text-muted">{i.email} · expires {display.on(i.expiresAt, SHORT_DATE)}</p>
-                    <div className="mt-2 flex gap-2">
-                      {i.employeeId && (
-                        <button type="button" disabled={pending} onClick={() => run(() => createInvite(orgSlug, i.employeeId!))} className="h-8 rounded-lg border border-gray-300 px-3 text-xs font-semibold text-ink hover:border-brand hover:text-brand disabled:opacity-50">
-                          Send a new link
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={pending}
-                        onClick={() => confirm(`Cancel the invite for ${i.email}?`) && run(() => cancelInvite(orgSlug, i.id))}
-                        className="h-8 rounded-lg px-3 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
-                      >
-                        Cancel invite
+        {/* Invites */}
+        <section aria-labelledby="invites-heading" className="overflow-hidden rounded-2xl border border-line bg-white">
+          <h2 id="invites-heading" className="flex items-center justify-between border-b border-line px-5 py-4 text-[15px] font-semibold text-ink">
+            Pending invites <span className="rounded-full bg-page px-2 py-0.5 text-xs font-semibold text-muted">{invites.length}</span>
+          </h2>
+          {invites.length === 0 ? (
+            <p className="px-5 py-6 text-sm text-muted">No invites waiting to be accepted.</p>
+          ) : (
+            <ul className="divide-y divide-line">
+              {invites.map((i) => (
+                <li key={i.id} className="px-5 py-3 text-sm">
+                  <p className="truncate font-medium text-ink">{i.name}</p>
+                  <p className="truncate text-xs text-muted">{i.email} · expires {display.on(i.expiresAt, SHORT_DATE)}</p>
+                  <div className="mt-2 flex gap-2">
+                    {i.employeeId && (
+                      <button type="button" disabled={pending} onClick={() => run(() => createInvite(orgSlug, i.employeeId!))} className="h-8 rounded-full border border-gray-300 px-3 text-xs font-semibold text-ink hover:border-brand hover:text-brand disabled:opacity-50">
+                        Send a new link
                       </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          {/* Roles */}
-          <section aria-labelledby="roles-heading" className="overflow-hidden rounded-xl border border-line bg-white">
-            <h2 id="roles-heading" className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">What each role can do</h2>
-            <dl className="divide-y divide-line">
-              {ROLE_SUMMARY.map((r) => (
-                <div key={r.role} className="px-5 py-3">
-                  <dt className="text-sm font-semibold text-ink">{r.role}</dt>
-                  <dd className="mt-0.5 text-xs leading-relaxed text-muted">{r.can}</dd>
-                </div>
+                    )}
+                    <button type="button" disabled={pending} onClick={() => confirm(`Cancel the invite for ${i.email}?`) && run(() => cancelInvite(orgSlug, i.id))} className="h-8 rounded-full px-3 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50">
+                      Cancel invite
+                    </button>
+                  </div>
+                </li>
               ))}
-            </dl>
-          </section>
-        </div>
+            </ul>
+          )}
+        </section>
       </div>
     </div>
   )

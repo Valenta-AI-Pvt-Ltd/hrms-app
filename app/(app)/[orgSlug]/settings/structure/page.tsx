@@ -1,4 +1,5 @@
-import Link from "next/link"
+import { Network } from "lucide-react"
+import { SettingsHeader } from "@/components/settings/settings-header"
 import { requirePageRole } from "@/lib/access"
 import { unscopedPrisma } from "@/lib/prisma"
 import { Structure } from "@/components/settings/structure"
@@ -25,12 +26,8 @@ export default async function StructurePage({ params }: { params: Promise<{ orgS
   ])
 
   return (
-    <div className="max-w-3xl space-y-4">
-      <div className="flex items-center gap-3">
-        <Link href={`/${orgSlug}/settings`} className="text-sm text-gray-500 hover:text-ink">← Settings</Link>
-        <span className="text-gray-300">/</span>
-        <span className="text-sm font-medium">Departments and locations</span>
-      </div>
+    <div className="space-y-5">
+      <SettingsHeader icon={Network} title="Departments and locations" description="The departments people belong to, and the places they work from." />
       <Structure
         orgSlug={orgSlug}
         departments={departments.map((d) => ({

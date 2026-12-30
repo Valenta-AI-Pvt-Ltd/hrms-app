@@ -1,11 +1,12 @@
 "use client"
 
 import { useState, useTransition } from "react"
-import { Bell, CalendarDays, Check, ChevronRight, Clock, Minus, Plus, ShieldCheck, UserCheck, type LucideIcon } from "lucide-react"
+import { Bell, CalendarDays, Check, ChevronRight, Clock, ShieldCheck, UserCheck, type LucideIcon } from "lucide-react"
 import { mainBtn } from "@/components/it-assets/panel"
 import { RunMessage } from "@/components/ui/run-message"
 import { cn } from "@/lib/utils"
 import { saveApprovalSettings } from "@/server/actions/approval-settings"
+import { SettingHead as Head, Stepper } from "./parts"
 
 type Mode = "manager" | "hr"
 
@@ -61,11 +62,6 @@ export function ApprovalSettings({
     })
   }
 
-  const step = (by: number) => {
-    const from = Number.isInteger(n) ? n : saved.approvalReminderDays
-    setDays(String(Math.min(MAX_DAYS, Math.max(MIN_DAYS, from + by))))
-  }
-
   return (
     <form onSubmit={save} className="max-w-4xl space-y-5">
       <Choice icon={CalendarDays} title="Who approves leave" text="Leave requests sent in by employees." name="leaveApprover" value={leave} onPick={setLeave} />
@@ -74,12 +70,7 @@ export function ApprovalSettings({
       <section className="rounded-2xl border border-line bg-white p-5">
         <Head icon={Bell} title="Reminder" text="A request waiting longer than this is flagged on Home and the Approvals page, and its approver gets one notification." />
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <div className="inline-flex h-10 items-center rounded-full border border-gray-300 bg-white">
-            <button type="button" onClick={() => step(-1)} disabled={valid && n <= MIN_DAYS} aria-label="One day fewer" className="grid h-10 w-10 place-items-center rounded-l-full text-muted hover:bg-page hover:text-ink disabled:opacity-40"><Minus className="h-4 w-4" aria-hidden /></button>
-            <label htmlFor="reminder-days" className="sr-only">Reminder, in days</label>
-            <input id="reminder-days" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value.replace(/\D/g, "").slice(0, 2))} aria-invalid={!valid} className={cn("h-10 w-12 border-x border-gray-300 text-center text-sm font-semibold tabular-nums text-ink focus:outline-none", !valid && "text-red-600")} />
-            <button type="button" onClick={() => step(1)} disabled={valid && n >= MAX_DAYS} aria-label="One day more" className="grid h-10 w-10 place-items-center rounded-r-full text-muted hover:bg-page hover:text-ink disabled:opacity-40"><Plus className="h-4 w-4" aria-hidden /></button>
-          </div>
+          <Stepper id="reminder-days" label="Reminder, in days" value={days} onChange={setDays} min={MIN_DAYS} max={MAX_DAYS} />
           <p className="text-sm text-muted">
             {valid ? <>Flag a request after <span className="font-semibold text-ink">{n} {n === 1 ? "day" : "days"}</span> of waiting.</> : <span className="text-red-600">Pick from {MIN_DAYS} to {MAX_DAYS} days.</span>}
           </p>
@@ -95,18 +86,6 @@ export function ApprovalSettings({
         <RunMessage message={message} />
       </div>
     </form>
-  )
-}
-
-function Head({ icon: Icon, title, text }: { icon: LucideIcon; title: string; text: string }) {
-  return (
-    <div className="flex items-start gap-3">
-      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand"><Icon className="h-5 w-5" aria-hidden /></span>
-      <div className="min-w-0">
-        <h2 className="text-base font-semibold text-ink">{title}</h2>
-        <p className="mt-0.5 text-sm text-muted">{text}</p>
-      </div>
-    </div>
   )
 }
 

@@ -1,4 +1,5 @@
-import Link from "next/link"
+import { Settings2 } from "lucide-react"
+import { SettingsHeader } from "@/components/settings/settings-header"
 import { requirePageRole } from "@/lib/access"
 import { getOrgSettings } from "@/lib/settings"
 import { GeneralForm } from "@/components/settings/general-form"
@@ -13,14 +14,8 @@ export default async function GeneralPage({ params }: { params: Promise<{ orgSlu
   const [s, { categories }] = await Promise.all([getOrgSettings(actor.orgId), manageData(actor)])
 
   return (
-    <div className="max-w-3xl space-y-4">
-      <div className="flex items-center gap-3">
-        <Link href={`/${orgSlug}/settings`} className="text-sm text-gray-500 hover:text-ink">
-          ← Settings
-        </Link>
-        <span className="text-gray-300">/</span>
-        <span className="text-sm font-medium">General</span>
-      </div>
+    <div className="space-y-5">
+      <SettingsHeader icon={Settings2} title="General" description="Timesheets, the HR assistant and the help desk categories." />
       <GeneralForm
         orgSlug={orgSlug}
         initial={{

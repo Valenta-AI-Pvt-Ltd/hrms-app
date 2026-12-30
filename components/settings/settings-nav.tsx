@@ -2,20 +2,25 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { CalendarHeart, CalendarRange, ChevronRight, FlaskConical, Mail, Settings2, ShieldCheck, SlidersHorizontal, UsersRound } from "lucide-react"
+import { Building2, CalendarHeart, CalendarRange, CheckCheck, FlaskConical, KeyRound, Mail, Network, Settings2, ShieldCheck, SlidersHorizontal, UsersRound } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 type Group = { title: string; items: { label: string; href: string }[] }
 
-// Icon and one-line hint for each section, by its link
-const META: Record<string, { icon: typeof Settings2; hint: string }> = {
-  "/security": { icon: ShieldCheck, hint: "Password and privacy" },
-  "/preferences": { icon: SlidersHorizontal, hint: "Notifications, dates, language" },
-  "/users": { icon: UsersRound, hint: "Access, roles and invites" },
-  "/leave": { icon: CalendarRange, hint: "Leave types and allowances" },
-  "/email-templates": { icon: Mail, hint: "Design, To and CC of emails" },
-  "/sandbox": { icon: FlaskConical, hint: "Try changes safely first" },
-  "/holidays": { icon: CalendarHeart, hint: "Weekends and holidays" },
+// An icon for each section, by its link. What each one is for is on the Settings home page.
+const META: Record<string, { icon: typeof Settings2 }> = {
+  "/security": { icon: ShieldCheck },
+  "/preferences": { icon: SlidersHorizontal },
+  "/company": { icon: Building2 },
+  "/users": { icon: UsersRound },
+  "/structure": { icon: Network },
+  "/leave": { icon: CalendarRange },
+  "/holidays": { icon: CalendarHeart },
+  "/approvals": { icon: CheckCheck },
+  "/general": { icon: Settings2 },
+  "/email-templates": { icon: Mail },
+  "/sandbox": { icon: FlaskConical },
+  "/api-keys": { icon: KeyRound },
 }
 
 export function SettingsNav({ orgSlug, groups }: { orgSlug: string; groups: Group[] }) {
@@ -50,35 +55,30 @@ export function SettingsNav({ orgSlug, groups }: { orgSlug: string; groups: Grou
       {/* Desktop: grouped list in a card */}
       <div className="hidden overflow-hidden rounded-2xl border border-line bg-white lg:block">
         {groups.map((g, gi) => (
-          <div key={g.title} className={cn("p-2", gi > 0 && "border-t border-line")}>
-            <p className="px-3 pb-1.5 pt-2 text-[11px] font-semibold uppercase tracking-wider text-muted">{g.title}</p>
+          <div key={g.title} className={cn("p-1.5", gi > 0 && "border-t border-line")}>
+            <p className="px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-muted">{g.title}</p>
             <ul className="space-y-0.5">
               {g.items.map((i) => {
                 const href = `/${orgSlug}/settings${i.href}`
                 const on = isActive(href)
-                const meta = META[i.href]
-                const Icon = meta?.icon ?? Settings2
+                const Icon = META[i.href]?.icon ?? Settings2
                 return (
                   <li key={i.href}>
                     <Link
                       href={href}
                       aria-current={on ? "page" : undefined}
-                      className={cn("group flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors", on ? "bg-brand-tint" : "hover:bg-page")}
+                      className={cn("group flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 transition-colors", on ? "bg-brand-tint" : "hover:bg-page")}
                     >
                       <span
                         className={cn(
-                          "flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl",
+                          "flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg",
                           on ? "bg-ink text-white" : "bg-page text-muted group-hover:text-ink"
                         )}
                         aria-hidden
                       >
-                        <Icon className="h-4 w-4" />
+                        <Icon className="h-3.5 w-3.5" />
                       </span>
-                      <span className="min-w-0 flex-1">
-                        <span className={cn("block truncate text-sm", on ? "font-semibold text-brand-dark" : "font-medium text-ink")}>{i.label}</span>
-                        {meta && <span className="block truncate text-xs text-muted">{meta.hint}</span>}
-                      </span>
-                      {on && <ChevronRight className="h-4 w-4 flex-shrink-0 text-brand" aria-hidden />}
+                      <span className={cn("min-w-0 flex-1 text-[13px] leading-snug", on ? "font-semibold text-brand-dark" : "font-medium text-ink")}>{i.label}</span>
                     </Link>
                   </li>
                 )

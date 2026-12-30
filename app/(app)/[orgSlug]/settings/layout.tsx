@@ -23,7 +23,7 @@ export default async function SettingsLayout({
           <p className="mt-0.5 text-[13px] text-muted">Your account, and how the workspace runs.</p>
         </div>
       </div>
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[18rem_minmax(0,1fr)] lg:items-start">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[14.5rem_minmax(0,1fr)] lg:items-start">
         <aside className="lg:sticky lg:top-20">
           <SettingsNav orgSlug={orgSlug} groups={groups} />
         </aside>

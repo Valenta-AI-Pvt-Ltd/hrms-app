@@ -1,4 +1,5 @@
-import Link from "next/link"
+import { Building2 } from "lucide-react"
+import { SettingsHeader } from "@/components/settings/settings-header"
 import { notFound } from "next/navigation"
 import { requirePageRole } from "@/lib/access"
 import { unscopedPrisma } from "@/lib/prisma"
@@ -23,14 +24,8 @@ export default async function CompanyPage({ params }: { params: Promise<{ orgSlu
   const timeZones = supported ? supported("timeZone") : []
 
   return (
-    <div className="max-w-3xl space-y-4">
-      <div className="flex items-center gap-3">
-        <Link href={`/${orgSlug}/settings`} className="text-sm text-gray-500 hover:text-ink">
-          ← Settings
-        </Link>
-        <span className="text-gray-300">/</span>
-        <span className="text-sm font-medium">Company</span>
-      </div>
+    <div className="space-y-5">
+      <SettingsHeader icon={Building2} title="Company" description="Company name, country, currency and time zone." />
       <CompanyForm
         orgSlug={orgSlug}
         slug={org.slug}

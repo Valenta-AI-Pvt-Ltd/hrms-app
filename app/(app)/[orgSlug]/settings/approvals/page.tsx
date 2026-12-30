@@ -1,5 +1,5 @@
-import Link from "next/link"
-import { ArrowLeft } from "lucide-react"
+import { CheckCheck } from "lucide-react"
+import { SettingsHeader } from "@/components/settings/settings-header"
 import { requirePageRole } from "@/lib/access"
 import { getOrgSettings } from "@/lib/settings"
 import { ApprovalSettings } from "@/components/settings/approval-settings"
@@ -13,15 +13,13 @@ export default async function ApprovalSettingsPage({ params }: { params: Promise
 
   return (
     <div className="space-y-5">
-      <Link href={`/${orgSlug}/settings`} className="inline-flex items-center gap-1.5 text-sm font-medium text-muted hover:text-ink"><ArrowLeft className="h-4 w-4" aria-hidden /> All settings</Link>
-      <div>
-        <h1 className="text-2xl font-bold text-ink">Approvals</h1>
-        <p className="mt-1 text-sm text-muted">Who approves leave and timesheets, and when to remind them.</p>
-        <ul className="mt-3 flex flex-wrap gap-2 text-xs font-medium text-muted">
-          <li className="rounded-full border border-line bg-white px-3 py-1">One approval is enough</li>
-          <li className="rounded-full border border-line bg-white px-3 py-1">Nobody approves their own request</li>
-        </ul>
-      </div>
+      <SettingsHeader icon={CheckCheck} title="Approvals" description={<>
+        Who approves leave and timesheets, and when to remind them.
+        <span className="mt-2 flex flex-wrap gap-2 text-xs font-medium">
+          <span className="rounded-full border border-line bg-white px-3 py-1">One approval is enough</span>
+          <span className="rounded-full border border-line bg-white px-3 py-1">Nobody approves their own request</span>
+        </span>
+      </>} />
       <ApprovalSettings
         orgSlug={orgSlug}
         initial={{ leaveApprover: s.leaveApprover, timesheetApprover: s.timesheetApprover, approvalReminderDays: s.approvalReminderDays }}

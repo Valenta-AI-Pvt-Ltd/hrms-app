@@ -77,6 +77,10 @@ const SUB_LABELS: Record<string, string> = {
   history: "History",
   emails: "Held emails",
   "email-templates": "Email templates",
+  company: "Company",
+  structure: "Departments and locations",
+  general: "General",
+  "api-keys": "API keys",
 }
 
 type Props = {
@@ -99,7 +103,7 @@ export function Topbar({ orgSlug, orgName, userName, userImage, role = "EMPLOYEE
   parts.forEach((p, i) => {
     const label = i === 0
       ? ROUTE_LABELS[p] ?? p
-      : SUB_LABELS[p] ?? (/^[a-z0-9]{12,}$/i.test(p) ? "Details" : p.replace(/-/g, " "))
+      : SUB_LABELS[p] ?? (/^[a-z0-9]{12,}$/i.test(p) ? "Details" : p.charAt(0).toUpperCase() + p.slice(1).replace(/-/g, " "))
     crumbs.push({ label, href: `/${orgSlug}/${parts.slice(0, i + 1).join("/")}` })
   })
 
