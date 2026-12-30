@@ -18,7 +18,8 @@ export function ChartCard({ chart, onPick, onClear, className }: { chart: Chart;
         {!chart.hidden && !empty && <button type="button" onClick={() => setTable(!table)} title={table ? "Show the chart" : "View as table"} aria-label={`${table ? "Show the chart" : "View as table"}: ${chart.title}`} className="-mr-1 -mt-1 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-muted hover:bg-page hover:text-ink"><Icon className="h-4 w-4" aria-hidden /></button>}
       </div>
       {!table && !empty && !chart.hidden && <Legend chart={chart} />}
-      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
+      {/* Only the table scrolls. A scrollbar around the plot changes its size, the plot redraws to fit, and the two chase each other. */}
+      <div className={cn("min-h-0 flex-1", table ? "overflow-y-auto [scrollbar-width:thin]" : "overflow-hidden")}>
         {chart.hidden ? <Quiet icon={EyeOff} title="Hidden">{chart.hidden}</Quiet> : empty ? <Quiet icon={ChartNoAxesColumn} title="Nothing in this period" action={onClear && { label: "Clear filters", run: onClear }}>{onClear ? "Try a longer period or fewer filters." : "Try a longer period."}</Quiet> : table ? <ChartTable chart={chart} /> : (
           <Safe key={chart.id}><div className="h-full" role="group" aria-label={describe(chart)}><Plot chart={chart} onPick={onPick} /></div></Safe>
         )}

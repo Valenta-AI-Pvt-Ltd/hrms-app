@@ -88,8 +88,8 @@ export default async function MyAnalyticsPage({ params, searchParams }: { params
             })}
           </section>
           <section className={cn(card, "space-y-3.5")}>
-            <Title href={`${base}/performance/goals`} action="Open goals">My goals</Title>
-            {m.goals.length === 0 ? <p className="text-sm text-muted">No open goals. <Link href={`${base}/performance/goals`} className="font-semibold text-brand hover:underline">Set one</Link></p> : m.goals.map((g) => (
+            <Title href={`${base}/performance`} action="Open goals">My goals</Title>
+            {m.goals.length === 0 ? <p className="text-sm text-muted">No open goals. <Link href={`${base}/performance`} className="font-semibold text-brand hover:underline">Set one</Link></p> : m.goals.map((g) => (
               <div key={g.title} className="space-y-1.5">
                 <div className="flex justify-between gap-2 text-sm"><span className="min-w-0 truncate font-semibold text-ink">{g.title}</span><span className="text-[#374151]">{g.progress === null ? "No target" : `${g.progress}%`}</span></div>
                 {g.progress !== null && <Bar share={g.progress} color="#0f9f8f" />}

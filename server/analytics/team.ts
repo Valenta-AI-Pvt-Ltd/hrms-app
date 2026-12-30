@@ -59,7 +59,7 @@ async function lateGoals(s: Scope): Promise<Table> {
   const byId = new Map(s.people.filter(isActive).map((p) => [p.id, p]))
   const list = await unscopedPrisma.goal.findMany({ where: { orgId: s.orgId, ...idsWhere(s), completedAt: null, status: { not: "completed" }, dueDate: { lt: s.today } }, select: { employeeId: true, title: true, dueDate: true }, orderBy: { dueDate: "asc" }, take: MAX })
   return {
-    title: "Past their due date", sub: "Goals not completed", action: { label: "Open goals", href: "/performance/goals" },
+    title: "Past their due date", sub: "Goals not completed", action: { label: "Open goals", href: "/performance" },
     head: ["Person", "Goal", "Due"],
     rows: list.flatMap((g) => { const p = byId.get(g.employeeId); return p ? [{ label: nameOf(p), tone: "bad" as const, cells: [g.title, s.show.day(g.dueDate!)] }] : [] }),
   }
