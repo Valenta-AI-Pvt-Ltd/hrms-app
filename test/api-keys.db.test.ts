@@ -158,17 +158,25 @@ describe.skipIf(!enabled)("API keys and the bulk employees API", () => {
       expect(isDue("manual", undefined, now)).toBe(false)
       expect(isDue("manual", now - 365 * day, now)).toBe(false)
     })
+    it("each part keeps its own schedule, and a run of everything counts for both", async () => {
+      const { dueParts } = await import("@/server/forecasting/make")
+      const now = Date.parse("2027-02-01T03:00:00Z"), day = 86_400_000
+      expect(dueParts({ people: "weekly", time: "weekly" }, [], now)).toEqual(["people", "time"])
+      expect(dueParts({ people: "monthly", time: "weekly" }, [{ at: now - 8 * day, parts: [] }], now)).toEqual(["time"])
+      expect(dueParts({ people: "monthly", time: "weekly" }, [{ at: now - 2 * day, parts: ["time"] }, { at: now - 29 * day, parts: [] }], now)).toEqual(["people"])
+      expect(dueParts({ people: "manual", time: "weekly" }, [{ at: now - 2 * day, parts: ["time"] }], now)).toEqual([])
+    })
   })
 
   describe("analytics settings for Super Admins only", () => {
     it("an HR Admin cannot change payroll access or the forecast schedule, even through the general save", async () => {
       const { updateOrgSettings } = await import("@/lib/settings")
       expect(await updateOrgSettings(who.Hr, { payrollAccess: [who.Hr.userId] } as never)).toEqual({ ok: false, message: "Not allowed" })
-      expect(await updateOrgSettings(who.Hr, { forecastSchedule: "manual" } as never)).toEqual({ ok: false, message: "Not allowed" })
+      expect(await updateOrgSettings(who.Hr, { forecastTimeSchedule: "manual" } as never)).toEqual({ ok: false, message: "Not allowed" })
       const { savePayrollAccess, saveForecastSchedule } = await import("@/server/actions/analytics")
       as("Hr")
       expect(await savePayrollAccess(org.slug, [who.Hr.userId])).toMatchObject({ ok: false })
-      expect(await saveForecastSchedule(org.slug, "manual")).toMatchObject({ ok: false })
+      expect(await saveForecastSchedule(org.slug, { people: "manual", time: "manual" })).toMatchObject({ ok: false })
     })
     it("a Super Admin gives payroll access to HR people only", async () => {
       const { savePayrollAccess, saveForecastSchedule } = await import("@/server/actions/analytics")
@@ -176,10 +184,10 @@ describe.skipIf(!enabled)("API keys and the bulk employees API", () => {
       expect(await savePayrollAccess(org.slug, [who.Boss.userId])).toMatchObject({ ok: false })
       expect(await savePayrollAccess(org.slug, ["made-up-id"])).toMatchObject({ ok: false })
       expect(await savePayrollAccess(org.slug, [who.Hrm.userId])).toMatchObject({ ok: true })
-      expect(await saveForecastSchedule(org.slug, "monthly")).toMatchObject({ ok: true })
-      expect(await saveForecastSchedule(org.slug, "daily" as never)).toMatchObject({ ok: false })
+      expect(await saveForecastSchedule(org.slug, { people: "monthly", time: "weekly" })).toMatchObject({ ok: true })
+      expect(await saveForecastSchedule(org.slug, { people: "daily", time: "weekly" } as never)).toMatchObject({ ok: false })
       const { getOrgSettings } = await import("@/lib/settings")
-      expect(await getOrgSettings(org.id)).toMatchObject({ payrollAccess: [who.Hrm.userId], forecastSchedule: "monthly" })
+      expect(await getOrgSettings(org.id)).toMatchObject({ payrollAccess: [who.Hrm.userId], forecastPeopleSchedule: "monthly", forecastTimeSchedule: "weekly" })
     })
     it("only the HR Manager who was given access can open Payroll analytics", async () => {
       const { loadScope } = await import("@/server/analytics/scope")

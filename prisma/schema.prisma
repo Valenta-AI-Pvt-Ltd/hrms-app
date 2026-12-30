@@ -2674,6 +2674,7 @@ model ForecastRun {
   activeKey   String?    @unique // the same as orgId while waiting or running: allows one at a time
   status      String     @default("WAITING") // WAITING, RUNNING, READY or FAILED
   startedById String? // empty: the schedule
+  parts       String[]   @default([]) // which groups of forecasts it makes: "people", "time"; empty: all
   message     String?
   createdAt   DateTime   @default(now())
   startedAt   DateTime?

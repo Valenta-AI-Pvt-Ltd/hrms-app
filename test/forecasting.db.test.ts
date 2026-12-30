@@ -265,6 +265,25 @@ describe.skipIf(!enabled)("Forecasting", () => {
     vi.unstubAllEnvs()
   }, 60_000)
 
+  it("each group of forecasts keeps its own schedule", async () => {
+    const { runDue } = await make()
+    const before = (await db.organization.findUniqueOrThrow({ where: { id: org.id } })).settings as Record<string, unknown>
+    await db.organization.update({ where: { id: org.id }, data: { settings: { ...before, forecastPeopleSchedule: "monthly", forecastTimeSchedule: "weekly" } } })
+    await db.forecastRun.updateMany({ where: { orgId: org.id }, data: { createdAt: new Date(now.getTime() - 8 * DAY) } })
+    await runDue(now)
+    const made = await db.forecastRun.findFirstOrThrow({ where: { orgId: org.id }, orderBy: { createdAt: "desc" } })
+    expect(made).toMatchObject({ status: "READY", parts: ["time"] })
+    expect([...new Set((await db.forecast.findMany({ where: { runId: made.id }, select: { metric: true } })).map((f) => f.metric))].sort()).toEqual(["attendance", "leave"])
+    // The headcount stays the one of the earlier run, and is still found
+    expect((await page("sa", "headcount")).forecast?.status).toBe("READY")
+    await db.organization.update({ where: { id: org.id }, data: { settings: { ...before, forecastPeopleSchedule: "manual", forecastTimeSchedule: "manual" } } })
+    await db.forecastRun.updateMany({ where: { orgId: org.id }, data: { createdAt: new Date(now.getTime() - 60 * DAY) } })
+    const runs = await db.forecastRun.count({ where: { orgId: org.id } })
+    await runDue(now)
+    expect(await db.forecastRun.count({ where: { orgId: org.id } })).toBe(runs)
+    await db.organization.update({ where: { id: org.id }, data: { settings: before as never } })
+  }, 60_000)
+
   it("saves, shows and deletes scenarios with the rules", async () => {
     const { deleteScenario, saveScenario } = await import("@/server/actions/forecasting")
     const { scenarios } = await load()

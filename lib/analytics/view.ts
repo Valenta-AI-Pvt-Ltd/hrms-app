@@ -37,8 +37,11 @@ export type Chart = {
   scale?: [number, number] // of the value axis, when it does not start at 0
 }
 
-export type Table = { title: string; head: string[]; rows: { label: string; ref?: string; cells: (string | number | null)[] }[] }
-export type View = { figures: Figure[]; charts: Chart[]; table?: Table; notes: string[] }
+export type Tone = "good" | "warn" | "bad" | "info" | "none"
+/** sub: one line under the title. action: a page of the app, after the company part of the address. tone: the last cell of the row is a badge in this colour. */
+export type Table = { title: string; sub?: string; action?: { label: string; href: string }; head: string[]; rows: { label: string; ref?: string; tone?: Tone; cells: (string | number | null)[] }[] }
+/** more: tables after the main one, such as the lists a manager acts on. */
+export type View = { figures: Figure[]; charts: Chart[]; table?: Table; more?: Table[]; notes: string[] }
 
 export const pct = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 : null)
 export const round = (n: number | null, digits = 1) => (n === null ? null : Math.round(n * 10 ** digits) / 10 ** digits)
@@ -69,6 +72,6 @@ export function csvRows(v: View): (string | number)[][] {
     if (c.hidden) out.push([c.title, "", "Not shown", c.hidden, ""])
     else for (const r of c.rows) for (const s of c.series) out.push([c.title, r.label, s.name, (r[s.key] as number | null) ?? "", c.unit])
   }
-  if (v.table) for (const r of v.table.rows) r.cells.forEach((c, i) => out.push([v.table!.title, r.label, v.table!.head[i + 1], c ?? "", ""]))
+  for (const t of [...(v.table ? [v.table] : []), ...(v.more ?? [])]) for (const r of t.rows) r.cells.forEach((c, i) => out.push([t.title, r.label, t.head[i + 1], c ?? "", ""]))
   return out
 }

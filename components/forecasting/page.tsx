@@ -2,24 +2,26 @@ import Link from "next/link"
 import { notFound } from "next/navigation"
 import { ArrowLeft, ArrowRight } from "lucide-react"
 import { ChartCard } from "@/components/analytics/chart-card"
-import { ForecastChart, GREEN, Spark } from "@/components/forecasting/forecast-chart"
+import { ForecastChart, GREEN } from "@/components/forecasting/forecast-chart"
 import { Choice, ForecastHeader } from "@/components/forecasting/frame"
-import { AccuracyBadge, card, Methods, NoForecast, Notice, Why } from "@/components/forecasting/parts"
+import { AccuracyBadge, card, Headline, Locked, Methods, NoForecast, Notice, Progress, Risk, RISK, Waiting, Why } from "@/components/forecasting/parts"
 import { Scenarios } from "@/components/forecasting/scenarios"
 import { isServiceError, requireActor } from "@/lib/access"
-import { METRICS, type Metric } from "@/lib/forecast/types"
-import { aheadName, chosenAhead, cut, inShort, reaches, say } from "@/lib/forecast/words"
+import { METRICS, type Ahead, type Metric, type StoredForecast } from "@/lib/forecast/types"
+import { aheadName, chosenAhead, cut, inShort, offBy, progressOf, reaches, say } from "@/lib/forecast/words"
+import { cn } from "@/lib/utils"
 import { may, mayPayroll, NotAllowed } from "@/server/analytics/scope"
-import { accuracy, history, lastRuns, loadWho, metricPage, metricsOf, overview, PAGE, scenarios, type RunInfo, type Shown, type Who } from "@/server/forecasting/load"
+import { accuracy, history, lastRuns, loadWho, metricPage, metricsOf, overview, PAGE, scenarios, type Checked, type RunInfo, type Shown, type Who } from "@/server/forecasting/load"
 
 export type Asked = Record<string, string | string[] | undefined>
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)
 const TABS = [
   { id: "overview", label: "Overview", permission: "forecasting.view" },
   ...Object.entries(METRICS).map(([id, m]) => ({ id, label: m.title as string, permission: m.permission as string })),
+  { id: "recruitment", label: "Recruitment", permission: "forecasting.recruitment.view" },
+  { id: "payroll", label: "Payroll", permission: "payroll" }, // whoever may open Payroll analytics
   { id: "scenarios", label: "Scenarios", permission: "forecasting.scenario.run" },
-  { id: "accuracy", label: "Accuracy", permission: "forecasting.model_performance.view" },
-  { id: "history", label: "History", permission: "forecasting.history.view" },
+  { id: "history", label: "History and accuracy", permission: "forecasting.history.view" },
 ]
 const WHAT: Record<Metric, { title: string; sub: string; unit: string; back: number }> = {
   headcount: { title: "Headcount", sub: "People at the end of each month", unit: "people", back: 36 },
@@ -32,13 +34,13 @@ async function load(orgSlug: string, name: string, asked: Asked) {
   try {
     const actor = await requireActor(orgSlug)
     const tab = TABS.find((t) => t.id === name)!
-    if (!may(actor, tab.permission)) throw new NotAllowed(tab.permission)
     const w = await loadWho(actor, asked)
+    if (!(tab.id === "payroll" ? mayPayroll(actor, w.s.settings) : may(actor, tab.permission))) throw new NotAllowed(tab.permission)
     const runs = await lastRuns(w)
     if (Object.hasOwn(METRICS, name)) return { w, runs, data: { kind: "metric" as const, metric: name as Metric, page: await metricPage(w, name as Metric, one(asked.id)) } }
     if (name === "scenarios") return { w, runs, data: { kind: "scenarios" as const, page: await scenarios(w) } }
-    if (name === "accuracy") return { w, runs, data: { kind: "accuracy" as const, page: await accuracy(w) } }
-    if (name === "history") return { w, runs, data: { kind: "history" as const, page: await history(w, { metric: one(asked.metric), status: one(asked.status), page: Math.floor(Number(one(asked.page))) || 1 }) } }
+    if (name === "recruitment" || name === "payroll") return { w, runs, data: { kind: "later" as const, page: name as "recruitment" | "payroll" } }
+    if (name === "history") return { w, runs, data: { kind: "history" as const, page: { checked: may(actor, "forecasting.model_performance.view") ? await accuracy(w) : [], list: await history(w, { metric: one(asked.metric), status: one(asked.status), page: Math.floor(Number(one(asked.page))) || 1 }) } } }
     return { w, runs, data: { kind: "overview" as const, page: await overview(w) } }
   } catch (e) {
     // Not allowed looks the same as not existing. A database failure goes to the error page
@@ -61,18 +63,19 @@ export async function ForecastPage({ orgSlug, name, asked }: { orgSlug: string; 
   const ready = runs.find((r) => r.status === "READY")
   const date = made ? made.result && made.madeOn : ready?.at
   const pick = data.kind !== "metric" || !opened?.past
+  const people = `${w.group.people.toLocaleString("en-IN")} ${w.group.people === 1 ? "person" : "people"}`
   return (
     <div className="space-y-5">
       <ForecastHeader
-        orgSlug={orgSlug} role={w.actor.role} title={TABS.find((t) => t.id === name)!.label} scope={`${opened?.name ?? w.group.name}${date ? `. Forecast made ${w.s.show.on(date)}` : ". No forecast yet"}`}
-        tabs={TABS.filter((t) => may(w.actor, t.permission)).map(({ id, label }) => ({ id, label }))} canRun={may(w.actor, "forecasting.run")} active={active} failed={runs[0]?.status === "FAILED" ? runs[0].message ?? "" : null}
-        file={made?.result && may(w.actor, "analytics.export") ? made.id : null}
+        orgSlug={orgSlug} role={w.actor.role} scope={`${opened?.name ?? w.group.name}, ${people}${date ? `. Forecast made ${w.s.show.on(date)}` : ". No forecast yet"}`}
+        tabs={TABS.filter((t) => (t.id === "payroll" ? mayPayroll(w.actor, w.s.settings) : may(w.actor, t.permission))).map(({ id, label }) => ({ id, label }))} canRun={may(w.actor, "forecasting.run")} active={active} failed={runs[0]?.status === "FAILED" ? runs[0].message ?? "" : null}
+        file={made?.result && may(w.actor, "analytics.export") ? made.id : null} shownSince={ready ? w.s.show.day(ready.at, { day: "numeric", month: "long" }) : null}
       />
-      {pick && w.groups.length > 1 && data.kind !== "metric" && data.kind !== "history" && <div className="flex flex-wrap gap-3"><Department c={c} /></div>}
+      {pick && w.groups.length > 1 && data.kind !== "metric" && data.kind !== "history" && data.kind !== "later" && <div className="flex flex-wrap gap-3"><Department c={c} /></div>}
       {data.kind === "metric" ? <MetricView key={data.metric} c={c} metric={data.metric} page={data.page} />
         : data.kind === "scenarios" ? <ScenarioView c={c} page={data.page} />
-          : data.kind === "accuracy" ? <AccuracyView c={c} page={data.page} />
-            : data.kind === "history" ? <HistoryView c={c} page={data.page} />
+          : data.kind === "history" ? <HistoryView c={c} page={data.page} />
+            : data.kind === "later" ? <LaterView name={data.page} />
               : <Overview c={c} page={data.page} />}
     </div>
   )
@@ -85,18 +88,65 @@ const linkTo = (c: Ctx, page: string, more: Record<string, string> = {}) => {
   const q = new URLSearchParams({ ...(c.w.group.key.startsWith("dept:") ? { department: c.w.group.key.slice(5) } : {}), ...more })
   return `/${c.orgSlug}/forecasting/${page}${q.size ? `?${q}` : ""}`
 }
+const link = "font-semibold text-[#2e4a75] underline underline-offset-[3px] hover:text-brand"
+
+const EVERY = { weekly: "every week", monthly: "every month", manual: "only when somebody chooses Run forecast" } as const
+type Schedules = { forecastPeopleSchedule: keyof typeof EVERY; forecastTimeSchedule: keyof typeof EVERY }
+const scheduleText = (st: Schedules) => st.forecastPeopleSchedule === st.forecastTimeSchedule
+  ? `All forecasts are made ${EVERY[st.forecastPeopleSchedule]}.`
+  : `Headcount and people leaving are made ${EVERY[st.forecastPeopleSchedule]}. Attendance and leave are made ${EVERY[st.forecastTimeSchedule]}.`
+const scheduleOf = (st: Schedules, metric: Metric) => (metric === "headcount" || metric === "attrition" ? st.forecastPeopleSchedule : st.forecastTimeSchedule)
 
 /** Every reason why there is nothing to show, each with what helps. */
-function Missing({ c, forecast }: { c: Ctx; forecast: Shown | null }) {
+function Missing({ c, forecast, metric }: { c: Ctx; forecast: Shown | null; metric?: Metric }) {
   const canSet = may(c.w.actor, "analytics.configure")
+  const every = EVERY[metric ? scheduleOf(c.w.s.settings, metric) : c.w.s.settings.forecastPeopleSchedule]
   if (forecast?.status === "CONFIRM") return <NoForecast title="Since when are your records complete?" href={canSet ? `/${c.orgSlug}/analytics/settings` : undefined} action="Set the date">{forecast.message} {canSet ? "After you save the date, run the forecast again." : "A Super Admin or HR Admin can set this in the Analytics settings."}</NoForecast>
+  if (forecast?.status === "NOT_ENOUGH" && metric) return <WaitView c={c} metric={metric} message={forecast.message} />
   if (forecast?.status === "NOT_ENOUGH") return <NoForecast title="Not enough data yet">{forecast.message}</NoForecast>
   if (c.active) return <NoForecast waiting title="The forecast is being made">This can take a minute. The page updates by itself.</NoForecast>
-  return <NoForecast waiting title="No forecast yet">{may(c.w.actor, "forecasting.run") ? "Forecasts are made once a week. Choose “Run forecast” to make them now." : "Forecasts are made once a week. Please look again later, or ask your HR admin to run it."}</NoForecast>
+  return <NoForecast waiting title="No forecast yet">{`Forecasts are made ${every}. `}{may(c.w.actor, "forecasting.run") ? "Choose “Run forecast” to make them now." : "Please look again later, or ask your HR admin to run it."}</NoForecast>
 }
 const Old = ({ forecast }: { forecast: Shown }) => forecast.old ? <Notice>This forecast is more than two weeks old. Newer data is not in it.</Notice> : null
-const SCHEDULE_TEXT = { weekly: "All forecasts are made together, once a week.", monthly: "All forecasts are made together, once a month.", manual: "Forecasts are made only when somebody chooses Run forecast." } as const
 const Low = () => <Notice>This forecast was often wrong when we tested it on your past data. Use the range, not the single number.</Notice>
+
+/* ---------------- Words and numbers shared by the overview and one forecast ---------------- */
+
+const n0 = (v: number) => Math.round(v).toLocaleString("en-IN")
+const avg = (l: number[]) => l.reduce((a, b) => a + b, 0) / l.length
+/** The single number of a forecast: the last month of headcount, the average of the others. */
+function figure(metric: Metric, shown: Ahead[]): { value: string; low: string; high: string; at: number; from: number; to: number } | null {
+  if (!shown.length) return null
+  const pick = (k: "value" | "low80" | "high80" | "low95" | "high95") => (metric === "headcount" ? shown.at(-1)![k] : avg(shown.map((p) => p[k])))
+  const [v, lo, hi, lo95, hi95] = [pick("value"), pick("low80"), pick("high80"), pick("low95"), pick("high95")]
+  // The bar shows the likely range inside the wider one, so a narrow range looks narrow
+  const min = Math.min(lo95, lo), max = Math.max(hi95, hi), pad = (max - min) * 0.25 || 1, span = max - min + 2 * pad
+  const at = (x: number) => ((x - min + pad) / span) * 100
+  return { value: say(metric, v), low: say(metric, lo), high: say(metric, hi), at: at(v), from: at(lo), to: at(hi) }
+}
+function cardTitle(metric: Metric, shown: Ahead[], day: (d: string) => string): string {
+  const last = shown.at(-1)
+  if (metric === "headcount") return last ? `Headcount by ${day(last.day)}` : "Headcount"
+  if (metric === "attrition") return "People leaving, per month"
+  if (metric === "attendance") return `Attendance, next ${aheadName(metric, chosenAhead(metric, shown))}`
+  return `Leave, days per week, next ${aheadName(metric, shown.length)}`
+}
+const waitText = (message: string | null) => {
+  const p = progressOf(message)
+  return { text: p ? `${p.have} of ${p.need} ${p.unit}.${p.ready ? ` Ready around ${p.ready}.` : ""}` : message ?? "", share: p ? (p.have / p.need) * 100 : null }
+}
+/** Facts in the app that the forecast does not add: joining dates, last working days, approved leave, holidays. */
+function plannedFacts(metric: Metric, planned: StoredForecast["planned"]): { n: string; t: string }[] {
+  if (!planned.length) return []
+  if (metric === "headcount") {
+    const count = (re: RegExp) => planned.reduce((a, p) => a + Number(p.label.match(re)?.[1] ?? 0), 0)
+    const joining = count(/(\d+) joining/), leaving = count(/(\d+) with a last working day/)
+    return [...(joining ? [{ n: n0(joining), t: `${joining === 1 ? "person has" : "people have"} a joining date` }] : []), ...(leaving ? [{ n: n0(leaving), t: `${leaving === 1 ? "person has" : "people have"} a last working day` }] : [])]
+  }
+  if (metric === "attendance") return [{ n: String(planned.length), t: `${planned.length === 1 ? "holiday" : "holidays"}: ${planned.slice(0, 3).map((p) => p.label).join(", ")}${planned.length > 3 ? " and more" : ""}` }]
+  const days = Math.round(planned.reduce((a, p) => a + p.value, 0) * 10) / 10
+  return [{ n: days.toLocaleString("en-IN"), t: `${days === 1 ? "day" : "days"} of approved leave in the next ${planned.length} ${planned.length === 1 ? "week" : "weeks"} with leave` }]
+}
 
 /* ---------------- One forecast ---------------- */
 
@@ -109,6 +159,12 @@ function MetricView({ c, metric, page }: { c: Ctx; metric: Metric; page: Of<"met
   const planned = ahead.length ? (r?.planned ?? []).filter((p) => p.day >= ahead[0].day && p.day <= ahead.at(-1)!.day) : []
   const inRange = page.later.filter((l) => { const a = r?.ahead.find((x) => x.day === l.day); return a && l.value >= a.low80 && l.value <= a.high80 }).length
   const dayName = (d: string) => show.day(d, step === "month" ? { month: "long", year: "numeric" } : step === "week" ? { day: "numeric", month: "short", year: "numeric" } : { weekday: "short", day: "numeric", month: "short", year: "numeric" })
+  const facts = plannedFacts(metric, planned)
+  const risk = r?.explain.find((e) => e.question === RISK)?.answer
+  const shownRows = past ? r?.ahead ?? [] : ahead
+  const plannedOn = new Map(planned.map((p) => [p.day, p.label]))
+  const moves = (d: string) => { const l = plannedOn.get(d) ?? ""; return { joining: Number(l.match(/(\d+) joining/)?.[1] ?? 0), leaving: Number(l.match(/(\d+) with a last working day/)?.[1] ?? 0) } }
+  const people = `${page.name}${c.w.group.people && !past ? `, ${c.w.group.people.toLocaleString("en-IN")} ${c.w.group.people === 1 ? "person" : "people"}` : ""}`
   return (
     <>
       {past && f && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-brand/5 px-4 py-2.5 text-sm text-ink"><span>You are looking at an older forecast, made {show.on(f.madeOn)}.</span><Link href={linkTo(c, "history")} className="inline-flex items-center gap-1.5 font-semibold text-brand hover:underline"><ArrowLeft className="h-4 w-4" aria-hidden /> History</Link></div>}
@@ -119,31 +175,47 @@ function MetricView({ c, metric, page }: { c: Ctx; metric: Metric; page: Of<"met
         </div>
       )}
       {metric === "attrition" && <p className="text-[13px] text-muted">This is about groups. It does not say who will leave. Reasons for leaving and length of service are in <Link href={`/${c.orgSlug}/analytics/workforce`} className="font-semibold text-brand hover:underline">Analytics, Workforce</Link>.</p>}
-      {page.tooSmall ? <NoForecast title="Too small for a forecast">{page.tooSmall}</NoForecast> : !f || !r ? <Missing c={c} forecast={f} /> : (
+      {page.tooSmall ? <NoForecast title="Too small for a forecast">{page.tooSmall}</NoForecast> : !f || !r ? <Missing c={c} forecast={f} metric={metric} /> : (
         <>
           {!past && <Old forecast={f} />}
           {f.accuracy === "low" && <Low />}
-          <section aria-label="In short" className={`${card} flex flex-wrap items-center justify-between gap-3`}>
-            <p className="min-w-0 max-w-3xl text-base font-semibold text-ink sm:text-lg">{past && page.later.length ? `In ${inRange} of ${page.later.length} ${step}s, the real value was inside the likely range.` : inShort(metric, ahead, day)}</p>
-            {f.accuracy && <AccuracyBadge level={f.accuracy} />}
-          </section>
+          <Headline
+            kicker={`${WHAT[metric].title} forecast. ${people}`}
+            head={past && page.later.length ? `In ${inRange} of ${page.later.length} ${step}s, the real value was inside the likely range.` : inShort(metric, ahead, day).replace(/\.$/, "")}
+            sub={`Forecast made ${show.on(f.madeOn)}. ${metric === "attendance" ? "Holidays already in the calendar are included." : "Read the range, not only the number."}`}
+            accuracy={f.accuracy}
+          />
           <ForecastChart metric={metric} title={WHAT[metric].title} sub={WHAT[metric].sub} actual={r.actual.slice(-WHAT[metric].back)} ahead={past ? r.ahead : ahead} planned={planned} extra={past && page.later.length ? [{ name: "What really happened", color: GREEN, points: page.later }] : []} />
           {!past && page.charts.length > 0 && <div className="grid grid-cols-1 gap-5">{page.charts.map((ch) => <ChartCard key={ch.id} chart={ch.id === "FC-MOVE" ? { ...ch, rows: ch.rows.slice(0, count) } : ch} />)}</div>}
           <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
             <Why explain={r.explain} />
             <div className="space-y-5">
-              <section className={card}><h2 className="text-[15px] font-semibold text-ink">How good is it</h2><p className="mb-2 mt-0.5 text-xs text-muted">Each method was tested on {r.rounds} earlier moments, only with what was known then. A smaller number is better.</p><Methods tried={r.tried} unit={WHAT[metric].unit} /></section>
-              {planned.length > 0 && <section className={card}><h2 className="text-[15px] font-semibold text-ink">Already planned</h2><p className="mt-0.5 text-xs text-muted">Facts from the app, not estimates. They are not added to the forecast.</p><ul className="mt-2 max-h-56 divide-y divide-line overflow-y-auto text-sm [scrollbar-width:thin]">{planned.map((p) => <li key={p.day + p.label} className="flex justify-between gap-4 py-2 text-ink"><span className="text-muted">{step === "week" ? `Week of ${dayName(p.day)}` : dayName(p.day)}</span><span className="text-right">{p.label}</span></li>)}</ul></section>}
+              {facts.length > 0 && (
+                <section className={cn(card, "space-y-2.5")}>
+                  <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-bold text-ink">Already planned</h2><span className="rounded-full bg-[#e7f6ee] px-2.5 py-1 text-xs font-semibold text-[#006045]">Facts, not estimates</span></div>
+                  <ul className="space-y-2.5">{facts.map((p) => <li key={p.t} className="flex items-center gap-3 text-sm text-[#374151]"><span className="flex h-9 min-w-9 items-center justify-center rounded-[10px] bg-page px-1.5 font-bold tabular-nums text-ink">{p.n}</span>{p.t}</li>)}</ul>
+                  <p className="text-xs text-muted">They are already in the app and are not added to the forecast.</p>
+                </section>
+              )}
+              {risk && <Risk>{risk}</Risk>}
+              <section className={card}><h2 className="text-base font-bold text-ink">How good is it</h2><p className="mb-2 mt-0.5 text-xs text-muted">Each method was tested on {r.rounds} earlier moments, only with what was known then. A smaller number is better.</p><Methods tried={r.tried} unit={WHAT[metric].unit} /></section>
             </div>
           </div>
           {page.departments.length > 0 && <Departments c={c} page={page} count={count} />}
-          <details className={card}>
-            <summary className="cursor-pointer text-[15px] font-semibold text-ink">All numbers of this forecast</summary>
-            <div className="mt-3 max-h-96 overflow-auto [scrollbar-width:thin]"><table className="w-full text-[13px] text-ink"><caption className="sr-only">Forecast with its range</caption>
-              <thead><tr className="border-b border-line text-xs text-muted"><th scope="col" className="py-1.5 pr-3 text-left font-semibold capitalize">{step === "week" ? "Week of" : step}</th>{["Forecast", "Likely from", "Likely to"].map((h) => <th key={h} scope="col" className="whitespace-nowrap px-2 py-1.5 text-right font-semibold">{h}</th>)}</tr></thead>
-              <tbody>{(past ? r.ahead : ahead).map((a) => <tr key={a.day} className="border-b border-line last:border-0"><th scope="row" className="whitespace-nowrap py-1.5 pr-3 text-left font-medium">{dayName(a.day)}</th>{[a.value, a.low80, a.high80].map((v, i) => <td key={i} className="px-2 py-1.5 text-right tabular-nums">{say(metric, v)}</td>)}</tr>)}</tbody>
-            </table></div>
-          </details>
+          <section className="overflow-hidden rounded-2xl border border-line bg-white">
+            <header className="flex flex-wrap items-end justify-between gap-3 px-5 pb-2.5 pt-[18px]">
+              <div><h2 className="text-base font-bold text-ink">{step === "month" ? "Month by month" : step === "week" ? "Week by week" : "Day by day"}</h2><p className="mt-0.5 text-[13px] text-muted">{metric === "headcount" ? "Joining and leaving are facts already in the app." : "The likely range covers 8 in 10 cases."}</p></div>
+            </header>
+            <div className="max-h-[28rem] overflow-y-auto px-2 pb-2 [scrollbar-width:thin]">
+              <table className="w-full text-sm text-ink"><caption className="sr-only">Forecast with its range</caption>
+                <thead><tr className="border-b border-line text-xs text-muted"><th scope="col" className="whitespace-nowrap px-2 py-2.5 text-left font-semibold sm:px-3">{step === "week" ? "Week of" : step === "month" ? "Month" : "Day"}</th><th scope="col" className="px-2 py-2.5 text-right font-semibold sm:px-3">Forecast</th><th scope="col" className="whitespace-nowrap px-2 py-2.5 text-right font-semibold sm:px-3">Likely range</th>{metric === "headcount" && <><th scope="col" className="hidden px-3 py-2.5 text-right font-semibold sm:table-cell">Joining</th><th scope="col" className="hidden px-3 py-2.5 text-right font-semibold sm:table-cell">Leaving</th></>}</tr></thead>
+                <tbody>{shownRows.map((a) => {
+                  const m = moves(a.day)
+                  return <tr key={a.day} className="border-b border-[#f1f3f5] last:border-0"><th scope="row" className="px-2 py-3 text-left font-semibold sm:whitespace-nowrap sm:px-3">{dayName(a.day)}{metric === "headcount" && (m.joining > 0 || m.leaving > 0) && <span className="mt-0.5 block text-xs font-normal text-muted sm:hidden">{[m.joining ? `${m.joining} joining` : "", m.leaving ? `${m.leaving} leaving` : ""].filter(Boolean).join(", ")}</span>}</th><td className="px-2 py-3 text-right font-bold tabular-nums sm:px-3">{say(metric, a.value)}</td><td className="whitespace-nowrap px-2 py-3 text-right tabular-nums sm:px-3">{say(metric, a.low80)} to {say(metric, a.high80)}</td>{metric === "headcount" && <><td className="hidden px-3 py-3 text-right tabular-nums text-[#006045] sm:table-cell">{m.joining ? `+${m.joining}` : "0"}</td><td className="hidden px-3 py-3 text-right tabular-nums text-[#b42318] sm:table-cell">{m.leaving ? `−${m.leaving}` : "0"}</td></>}</tr>
+                })}</tbody>
+              </table>
+            </div>
+          </section>
           {metric === "headcount" && !past && may(c.w.actor, "forecasting.scenario.run") && <Link href={linkTo(c, "scenarios")} className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand hover:underline">Try a scenario <ArrowRight className="h-4 w-4" aria-hidden /></Link>}
         </>
       )}
@@ -151,12 +223,31 @@ function MetricView({ c, metric, page }: { c: Ctx; metric: Metric; page: Of<"met
   )
 }
 
+/** A forecast waiting for more history, and where the facts are meanwhile. */
+function WaitView({ c, metric, message }: { c: Ctx; metric: Metric; message: string | null }) {
+  const { text, share } = waitText(message)
+  const manual = scheduleOf(c.w.s.settings, metric) === "manual"
+  const appears = manual ? "Once there is enough history, it is made the next time somebody chooses Run forecast." : "The forecast appears on its own when there is enough history; nobody needs to start it."
+  const page = { headcount: ["workforce", "The headcount on the Workforce page is a fact and stays up to date.", "Open the Workforce page"], attrition: ["workforce", "The yearly attrition rate on the Workforce page is a fact and stays up to date.", "Open attrition on the Workforce page"], attendance: ["attendance", "Attendance so far is on the Attendance page, day by day.", "Open the Attendance page"], leave: ["leave", "Approved leave in the next weeks is already on the Leave page and in the attendance forecast.", "Open the Leave page"] }[metric]
+  const open = may(c.w.actor, `analytics.${page[0]}.view`)
+  return (
+    <div className="space-y-4">
+      <Waiting title={`${WHAT[metric].title} forecast`} sub={WHAT[metric].sub} text={`You have ${text.charAt(0).toLowerCase()}${text.slice(1)}`} share={share} />
+      <section className={cn(card, "space-y-2")}>
+        <h2 className="text-base font-bold text-ink">What happens until then</h2>
+        <p className="max-w-3xl text-sm leading-relaxed text-[#374151]">{page[1]} {appears}</p>
+        {open && <Link href={`/${c.orgSlug}/analytics/${page[0]}`} className={cn(link, "inline-block text-sm")}>{page[2]}</Link>}
+      </section>
+    </div>
+  )
+}
+
 function Departments({ c, page, count }: { c: Ctx; page: Of<"metric">; count: number }) {
   const { small } = c.w
   return (
     <section className={card}>
-      <h2 className="text-[15px] font-semibold text-ink">Departments</h2><p className="mt-0.5 text-xs text-muted">Each has its own forecast, so together they can differ a little from the company.</p>
-      <div className="mt-2 overflow-x-auto [scrollbar-width:thin]"><table className="w-full min-w-[28rem] text-[13px] text-ink"><caption className="sr-only">Departments</caption>
+      <h2 className="text-base font-bold text-ink">Departments</h2><p className="mt-0.5 text-xs text-muted">Each has its own forecast, so together they can differ a little from the company.</p>
+      <div className="mt-2"><table className="w-full text-[13px] text-ink"><caption className="sr-only">Departments</caption>
         <thead><tr className="border-b border-line text-xs text-muted"><th scope="col" className="py-1.5 pr-3 text-left font-semibold">Department</th><th scope="col" className="px-2 py-1.5 text-right font-semibold">Now</th><th scope="col" className="px-2 py-1.5 text-right font-semibold">Expected</th><th scope="col" className="px-2 py-1.5 text-right font-semibold">Change</th></tr></thead>
         <tbody>{page.departments.map((d) => {
           const v = d.ahead[Math.min(count, d.ahead.length) - 1], diff = v === undefined ? 0 : Math.round(v) - d.now
@@ -170,62 +261,110 @@ function Departments({ c, page, count }: { c: Ctx; page: Of<"metric">; count: nu
 
 /* ---------------- Overview ---------------- */
 
-const STATE: Record<string, string> = { WAITING: "Waiting", RUNNING: "Running", READY: "Ready", FAILED: "Did not work" }
+const BADGE = "flex-none whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold"
 
 function Overview({ c, page }: { c: Ctx; page: Of<"overview"> }) {
-  const { w, runs } = c, day = (d: string) => w.s.show.day(d)
+  const { w } = c, day = (d: string) => w.s.show.day(d, { day: "numeric", month: "long" })
   if (!w.s.company && w.group.people < 10) return <NoForecast title="Your team is too small for a forecast">{w.group.people ? `You have ${w.group.people} ${w.group.people === 1 ? "person" : "people"} in your team.` : "Nobody reports to you yet."} A forecast needs at least 10, because with fewer it would be about single persons.</NoForecast>
   const main = page.find((p) => p.metric === "headcount")?.forecast ?? null
   const mainAhead = main?.result ? cut("headcount", main.result.ahead, chosenAhead("headcount", main.result.ahead)) : []
+  const made = page.filter((p) => p.forecast)
   return (
     <>
       {main && <Old forecast={main} />}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {main?.result && <ForecastChart metric="headcount" title={w.s.company ? "Headcount, the past and the next months" : "Team size, the past and the next months"} sub="Solid: what happened. Dashed: forecast. Shaded: likely range" actual={main.result.actual.slice(-18)} ahead={mainAhead} planned={main.result.planned} />}
+      {!page.some((p) => p.forecast) && <Missing c={c} forecast={null} />}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {page.map(({ metric, forecast: f, tooSmall }) => {
-          const r = f?.result, ahead = r ? cut(metric, r.ahead, chosenAhead(metric, r.ahead)) : []
+          const r = f?.result, ahead = r ? cut(metric, r.ahead, chosenAhead(metric, r.ahead)) : [], fig = figure(metric, ahead)
+          const wait = f?.status === "NOT_ENOUGH" ? waitText(f.message) : null
           return (
-            <Link key={metric} href={linkTo(c, metric)} className={`${card} flex min-h-52 flex-col gap-3 hover:border-brand`}>
-              <span className="flex flex-wrap items-center justify-between gap-2"><b className="text-[15px] font-semibold text-ink">{METRICS[metric].title}</b>{f?.accuracy && <AccuracyBadge level={f.accuracy} />}</span>
-              {r ? <><span className="flex-1 text-sm text-ink">{inShort(metric, ahead, day)}</span><Spark actual={r.actual.slice(metric === "attendance" ? -45 : metric === "leave" ? -40 : -24)} ahead={ahead} /></>
-                : <span className="flex-1 text-sm text-muted">{tooSmall ? "This group is too small for this forecast." : f?.message ?? (c.active ? "Being made now." : "No forecast yet.")}</span>}
-              <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-brand">Open <ArrowRight className="h-3.5 w-3.5" aria-hidden /></span>
+            <Link key={metric} href={linkTo(c, metric)} className="flex min-h-[170px] flex-col gap-3 rounded-2xl border border-line bg-white p-5 hover:border-brand">
+              <span className="flex items-start justify-between gap-2.5"><span className="text-sm font-semibold text-[#374151]">{r ? cardTitle(metric, ahead, day) : METRICS[metric].title}</span>
+                {f?.accuracy ? <AccuracyBadge level={f.accuracy} /> : <span className={cn(BADGE, "bg-[#f1f3f5] text-[#374151]")}>{tooSmall ? "Too small a group" : wait ? "Waiting for data" : c.active ? "Being made" : "No forecast yet"}</span>}
+              </span>
+              {r && fig ? (
+                <>
+                  <span className="space-y-1"><b className="block text-[30px] font-bold leading-tight tracking-tight text-ink">About {fig.value}</b><span className="block text-sm text-[#374151]">likely {fig.low} to {fig.high}</span></span>
+                  <span aria-hidden className="relative block h-2.5 overflow-hidden rounded-full bg-[#eef1f4]"><span className="absolute inset-y-0 rounded-full bg-[#3a6fb5]/30" style={{ left: `${fig.from}%`, width: `${Math.max(2, fig.to - fig.from)}%` }} /><span className="absolute inset-y-0 w-[3px] bg-[#3a6fb5]" style={{ left: `${fig.at}%` }} /></span>
+                  {r.tried[0] && <span className="text-[13px] text-muted">Usually off by about {offBy(metric, r.tried[0].mae)}</span>}
+                </>
+              ) : wait ? (
+                <><b className="text-[15px] font-semibold text-ink">Not enough data yet</b>{wait.share !== null && <Progress share={wait.share} label="History collected so far" />}<span className="text-[13px] leading-relaxed text-muted">{wait.text}</span></>
+              ) : <span className="flex-1 text-sm text-muted">{tooSmall ? "This group is too small for this forecast." : f?.message ?? (c.active ? "Being made now." : "No forecast yet.")}</span>}
             </Link>
           )
         })}
-        {may(w.actor, "forecasting.recruitment.view") && <Later title="Recruitment">This needs a record of vacancies and hires. The app has only pre-onboarding today.</Later>}
-        {mayPayroll(w.actor, w.s.settings) && <Later title="Payroll cost">This needs a history of paid salaries. The app does not keep one yet.</Later>}
+        {may(w.actor, "forecasting.recruitment.view") && <Later title="Recruitment">Not available. It needs past job openings and hires, which the app does not record.</Later>}
+        {mayPayroll(w.actor, w.s.settings) && <Later title="Payroll">Not available. It needs pay data, and only people with payroll access will see it.</Later>}
       </div>
-      {main?.result && <ForecastChart metric="headcount" title={WHAT.headcount.title} sub={WHAT.headcount.sub} actual={main.result.actual.slice(-36)} ahead={mainAhead} planned={main.result.planned} />}
-      {!page.some((p) => p.forecast) && <Missing c={c} forecast={null} />}
-      <section className={card}>
-        <h2 className="text-[15px] font-semibold text-ink">Last runs</h2><p className="mt-0.5 text-xs text-muted">{SCHEDULE_TEXT[w.s.settings.forecastSchedule]}</p>
-        {runs.length === 0 ? <p className="py-4 text-sm text-muted">Nothing yet.</p> : <ul className="mt-2 divide-y divide-line text-sm">{runs.map((r) => <li key={r.id} className="flex flex-wrap justify-between gap-x-4 py-2 text-ink"><span>{w.s.show.dateTime(r.at)}</span><span className="text-muted">{r.by}{r.seconds ? `, ${r.seconds} s` : ""}</span><b className={`font-semibold ${r.status === "FAILED" ? "text-red-700" : ""}`}>{STATE[r.status] ?? r.status}</b></li>)}</ul>}
-      </section>
+      {w.s.company ? (
+        <section className="overflow-hidden rounded-2xl border border-line bg-white">
+          <header className="flex flex-wrap items-end justify-between gap-3 px-5 pb-2.5 pt-[18px]">
+            <div><h2 className="text-base font-bold text-ink">Last forecasts</h2><p className="mt-0.5 text-[13px] text-muted">Newest first. {scheduleText(w.s.settings)}</p></div>
+            {may(w.actor, "forecasting.history.view") && <Link href={linkTo(c, "history")} className={cn(link, "text-[13px]")}>Open history</Link>}
+          </header>
+          {made.length === 0 ? <p className="px-5 pb-5 text-sm text-muted">Nothing yet.</p> : (
+            <div className="px-2 pb-2">
+              <table className="w-full text-sm text-ink"><caption className="sr-only">Last forecasts</caption>
+                <thead><tr className="border-b border-line text-xs text-muted">{["Series", "Made on", "Started by", "Accuracy", "Result"].map((h) => <th key={h} scope="col" className={cn("whitespace-nowrap px-3 py-2.5 text-left font-semibold", (h === "Started by" || h === "Accuracy") && "hidden sm:table-cell")}>{h}</th>)}</tr></thead>
+                <tbody>{made.map(({ metric, forecast: f }) => (
+                  <tr key={metric} className="border-b border-[#f1f3f5] last:border-0">
+                    <th scope="row" className="px-3 py-3 text-left font-semibold">{METRICS[metric].title}{w.group.key !== "company" ? `, ${w.group.name}` : ""}</th>
+                    <td className="whitespace-nowrap px-3 py-3">{w.s.show.on(f!.madeOn)}</td>
+                    <td className="hidden px-3 py-3 sm:table-cell">{f!.byHand ? "By hand" : "Schedule"}</td>
+                    <td className="hidden px-3 py-3 sm:table-cell">{f!.accuracy ? <AccuracyBadge level={f!.accuracy} /> : <span className="text-muted">–</span>}</td>
+                    <td className="px-3 py-3"><span className={cn(BADGE, f!.status === "READY" ? "bg-[#e7f6ee] text-[#006045]" : "bg-[#f1f3f5] text-[#374151]")}>{f!.status === "READY" ? "Ready" : "Not made"}</span></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : (
+        <ul className="list-disc space-y-1 rounded-2xl border border-dashed border-[#cfd6de] bg-[#f8fafb] py-[18px] pl-10 pr-5 text-sm leading-relaxed text-[#374151]">
+          <li>Teams under 10 people see “Your team is too small for a forecast”.</li>
+          <li>Managers cannot start a forecast. {scheduleText(w.s.settings)}</li>
+          <li>There is no attrition forecast for a team.</li>
+        </ul>
+      )}
     </>
   )
 }
-const Later = ({ title, children }: { title: string; children: React.ReactNode }) => <div className="flex min-h-40 flex-col gap-2 rounded-2xl border border-dashed border-line p-4 sm:p-5"><b className="text-[15px] font-semibold text-ink">{title}</b><span className="w-fit rounded-full bg-line/60 px-2.5 py-1 text-xs font-semibold text-muted">Not available yet</span><p className="text-sm text-muted">{children}</p></div>
+const Later = ({ title, children }: { title: string; children: React.ReactNode }) => (
+  <div className="flex min-h-[170px] flex-col gap-3 rounded-2xl border border-dashed border-line bg-[#f8fafb] p-5">
+    <span className="flex items-start justify-between gap-2.5"><b className="text-sm font-semibold text-[#374151]">{title}</b><span className={cn(BADGE, "bg-[#f1f3f5] text-muted")}>Not available</span></span>
+    <p className="text-sm leading-relaxed text-muted">{children}</p>
+  </div>
+)
 
-/* ---------------- Scenarios, accuracy, history ---------------- */
+function LaterView({ name }: { name: "recruitment" | "payroll" }) {
+  return name === "recruitment"
+    ? <Locked title="Recruitment forecast is not available">It needs past job openings and hires. The app records onboarding, not hiring, so there is nothing honest to forecast yet.</Locked>
+    : <Locked title="Payroll forecast is not available">It needs pay data, which the app does not record yet. When it does, only people with payroll access will see it.</Locked>
+}
+
+/* ---------------- Scenarios, history and accuracy ---------------- */
 
 function ScenarioView({ c, page }: { c: Ctx; page: Of<"scenarios"> }) {
   if (!page.forecast?.result) return <Missing c={c} forecast={page.forecast} />
   return <><Old forecast={page.forecast} /><Scenarios key={page.forecast.id} orgSlug={c.orgSlug} forecastId={page.forecast.id} result={page.forecast.result} saved={page.saved} /></>
 }
 
-function AccuracyView({ c, page }: { c: Ctx; page: Of<"accuracy"> }) {
+function Accuracy({ c, checked }: { c: Ctx; checked: Checked[] }) {
   return (
     <>
       <p className="text-sm text-muted">“Off by” is the average distance between a test forecast and the real number. “Large misses” counts big errors more. “In percent” compares the error with the size of the numbers.</p>
-      {page.map(({ metric, forecast: f, tried, rounds, since, seen, inside, worse }) => (
+      {checked.map(({ metric, forecast: f, tried, rounds, since, seen, inside, worse }) => (
         <section key={metric} className={`${card} space-y-3`}>
-          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-[15px] font-semibold text-ink">{METRICS[metric].title}</h2>{f?.accuracy && <AccuracyBadge level={f.accuracy} />}</div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-base font-bold text-ink">{METRICS[metric].title}: methods compared</h2>{f?.result && <p className="mt-0.5 text-[13px] text-muted">Tested on {rounds} earlier moments</p>}</div>{f?.accuracy && <AccuracyBadge level={f.accuracy} />}</div>
           {!f?.result ? <p className="text-sm text-muted">{f?.message ?? "No forecast for this group."}</p> : (
             <>
               {worse && <Notice>Recent forecasts were clearly worse than the tests promised. Something may have changed in the company. Be careful with this one.</Notice>}
+              {since && <p className="text-[15px] font-semibold text-ink">In {inside} of {seen} {METRICS[metric].step}s since {c.w.s.show.on(since)}, the real value was inside the likely range.</p>}
               <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">{([["Method", f.method], ["Data", `${c.w.s.show.day(f.result.actual[0].day)} to ${c.w.s.show.day(f.result.actual.at(-1)!.day)}`], ["Made", c.w.s.show.on(f.madeOn)], ["Tests", String(rounds)]] as const).map(([k, v]) => <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="font-semibold text-ink">{v}</dd></div>)}</dl>
               <Methods tried={tried} unit={WHAT[metric].unit} />
-              <p className="text-sm text-ink">{since ? `Since the forecast of ${c.w.s.show.on(since)}, the real value was inside the likely range in ${inside} of ${seen} ${METRICS[metric].step}s.` : "There is no earlier forecast to compare with real numbers yet."}</p>
+              {!since && <p className="text-sm text-muted">There is no earlier forecast to compare with real numbers yet.</p>}
             </>
           )}
         </section>
@@ -234,7 +373,7 @@ function AccuracyView({ c, page }: { c: Ctx; page: Of<"accuracy"> }) {
   )
 }
 
-function HistoryView({ c, page }: { c: Ctx; page: Of<"history"> }) {
+function HistoryView({ c, page: { checked, list: page } }: { c: Ctx; page: Of<"history"> }) {
   const show = c.w.s.show, pages = Math.ceil(page.total / PAGE)
   const to = (n: number) => { const q = new URLSearchParams(); for (const k of ["department", "metric", "status"]) { const v = one(c.asked[k]); if (v) q.set(k, v) } if (n > 1) q.set("page", String(n)); return `/${c.orgSlug}/forecasting/history${q.size ? `?${q}` : ""}` }
   return (
@@ -244,20 +383,24 @@ function HistoryView({ c, page }: { c: Ctx; page: Of<"history"> }) {
         <Choice label="What" name="metric" value={one(c.asked.metric) ?? ""} options={[{ value: "", label: "All" }, ...metricsOf(c.w.actor).map((m) => ({ value: m, label: METRICS[m].title }))]} />
         <Choice label="State" name="status" value={one(c.asked.status) ?? ""} options={[{ value: "", label: "All" }, { value: "ready", label: "Ready" }, { value: "missing", label: "No forecast possible" }]} />
       </div>
+      {page.page === 1 && checked.length > 0 && <Accuracy c={c} checked={checked} />}
       {page.rows.length === 0 ? <NoForecast title="Nothing here">There are no forecasts with these choices.</NoForecast> : (
-        <section className={`${card} overflow-x-auto [scrollbar-width:thin]`}>
-          <table className="w-full min-w-[52rem] text-[13px] text-ink"><caption className="sr-only">Earlier forecasts</caption>
-            <thead><tr className="border-b border-line text-xs text-muted">{["Made", "What", "Group", "Until", "Method", "Accuracy", "What really happened", "Started"].map((h) => <th key={h} scope="col" className="whitespace-nowrap px-2 py-2 text-left font-semibold">{h}</th>)}</tr></thead>
-            <tbody>{page.rows.map((r) => (
-              <tr key={r.id} className="border-b border-line last:border-0">
-                <th scope="row" className="whitespace-nowrap px-2 py-2.5 text-left font-semibold">{r.status === "READY" ? <Link href={`/${c.orgSlug}/forecasting/${r.metric}?id=${r.id}`} className="text-brand hover:underline">{show.dateTime(r.madeOn)}</Link> : show.dateTime(r.madeOn)}</th>
-                <td className="whitespace-nowrap px-2 py-2.5">{METRICS[r.metric].title}</td><td className="min-w-28 px-2 py-2.5">{r.scope}</td>
-                {r.status === "READY" ? <><td className="whitespace-nowrap px-2 py-2.5">{r.until && show.day(r.until)}</td><td className="px-2 py-2.5">{r.method}</td><td className="px-2 py-2.5">{r.accuracy && <AccuracyBadge level={r.accuracy} />}</td><td className="px-2 py-2.5">{r.seen ? `${r.inside} of ${r.seen} in the likely range` : "Not known yet"}</td></>
-                  : <td colSpan={4} className="px-2 py-2.5 text-muted">{r.message}</td>}
-                <td className="whitespace-nowrap px-2 py-2.5">{r.by}</td>
-              </tr>
-            ))}</tbody>
-          </table>
+        <section className="overflow-hidden rounded-2xl border border-line bg-white">
+          <header className="px-5 pb-2.5 pt-[18px]"><h2 className="text-base font-bold text-ink">Forecast history</h2><p className="mt-0.5 text-[13px] text-muted">Every forecast made, newest first</p></header>
+          <div className="px-2 pb-2">
+            <table className="w-full text-sm text-ink"><caption className="sr-only">Earlier forecasts</caption>
+              <thead><tr className="border-b border-line text-xs text-muted">{["Made on", "Series", "Group", "Until", "Method", "Accuracy", "What really happened", "Started by"].map((h) => <th key={h} scope="col" className={cn("px-3 py-2.5 text-left font-semibold lg:whitespace-nowrap", ["Group", "Until", "Method", "Started by"].includes(h) && "hidden lg:table-cell")}>{h}</th>)}</tr></thead>
+              <tbody>{page.rows.map((r) => (
+                <tr key={r.id} className="border-b border-[#f1f3f5] last:border-0">
+                  <th scope="row" className="px-3 py-3 text-left font-semibold lg:whitespace-nowrap">{r.status === "READY" ? <Link href={`/${c.orgSlug}/forecasting/${r.metric}?id=${r.id}`} className="text-brand hover:underline">{show.dateTime(r.madeOn)}</Link> : show.dateTime(r.madeOn)}</th>
+                  <td className="px-3 py-3 lg:whitespace-nowrap">{METRICS[r.metric].title}<span className="mt-0.5 block text-xs text-muted lg:hidden">{r.scope}</span></td><td className="hidden min-w-28 px-3 py-3 lg:table-cell">{r.scope}</td>
+                  {r.status === "READY" ? <><td className="hidden whitespace-nowrap px-3 py-3 lg:table-cell">{r.until && show.day(r.until)}</td><td className="hidden px-3 py-3 lg:table-cell">{r.method}</td><td className="px-3 py-3">{r.accuracy && <AccuracyBadge level={r.accuracy} />}</td><td className="px-3 py-3">{r.seen ? `${r.inside} of ${r.seen} in the likely range` : "Not known yet"}</td></>
+                    : <><td colSpan={4} className="hidden px-3 py-3 text-muted lg:table-cell">{r.message}</td><td colSpan={2} className="px-3 py-3 text-muted lg:hidden">{r.message}</td></>}
+                  <td className="hidden whitespace-nowrap px-3 py-3 lg:table-cell">{r.by}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
         </section>
       )}
       {pages > 1 && <nav aria-label="Pages" className="flex items-center justify-between text-sm">{page.page > 1 ? <Link href={to(page.page - 1)} className="font-semibold text-brand hover:underline">Newer</Link> : <span />}<span className="text-muted">Page {page.page} of {pages}</span>{page.page < pages ? <Link href={to(page.page + 1)} className="font-semibold text-brand hover:underline">Older</Link> : <span />}</nav>}

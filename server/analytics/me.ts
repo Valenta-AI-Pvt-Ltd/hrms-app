@@ -18,12 +18,12 @@ import { need } from "@/server/analytics/scope"
 
 export type MyAnalytics = {
   period: { preset: string; text: string }
-  totals: { present: number; home: number; leave: number; hours: number | null }
-  days: { date: string; label: string; state: DayState; half: boolean; home: boolean }[]
+  totals: { present: number; home: number; leave: number; hours: number | null; workdays: number }
+  days: { date: string; label: string; state: DayState; half: boolean; home: boolean; text: string }[]
   leave: { name: string; left: number; given: number }[]
   monthly: Chart
-  coming: { text: string; when: string }[]
-  goals: { title: string; progress: number | null }[]
+  coming: { text: string; when: string; day: string; holiday: boolean }[]
+  goals: { title: string; progress: number | null; due: string | null }[]
 }
 
 /** A person's own figures. The person comes from the session: there is no way to ask for somebody else. Null without an employee record. */
@@ -45,6 +45,25 @@ export async function myAnalytics(actor: Actor, asked: Asked, now = new Date()):
   ])
   const days = mine?.days ?? []
   const t = attendanceTotals(days, isoDay(today))
+  const hm = (h: number) => { const m = Math.round(h * 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min` }
+  // One line for the day a person picks in the calendar
+  const say = (d: (typeof days)[number]): string => {
+    const at = (iso: string | null) => (iso ? show.time(iso) : "")
+    const worked = d.hours !== null ? ` ${hm(d.hours)}.` : ""
+    switch (d.state) {
+      case "present": return d.home ? `Checked in from home at ${at(d.checkIn)}${d.checkOut ? `, out at ${at(d.checkOut)}` : ""}.${worked}` : `In at ${at(d.checkIn)}${d.checkOut ? `, out at ${at(d.checkOut)}` : ""}.${worked}`
+      case "in_progress": return `Checked in at ${at(d.checkIn)}. The day is not over yet.`
+      case "no_checkout": return `Checked in at ${at(d.checkIn)} and never checked out. Ask your manager to correct it.`
+      case "leave": return `${d.detail ?? "Leave"}, approved.`
+      case "half_leave": return `Half a day of ${d.detail ?? "leave"}.${d.checkIn ? ` In at ${at(d.checkIn)}.` : ""}`
+      case "holiday": return `${d.detail ?? "Holiday"}, a company holiday.`
+      case "weekend": return "Weekend."
+      case "absent": return "No check-in and no leave request. Ask your manager if this is wrong."
+      case "today": return "Not checked in yet. The day is not over."
+      case "upcoming": return "This day has not happened yet."
+      default: return "Before you joined or after your last day."
+    }
+  }
   const hours = days.flatMap((d) => (d.hours === null ? [] : [d.hours]))
   const taken = (from: Date, until: Date) => {
     let n = 0
@@ -53,14 +72,14 @@ export async function myAnalytics(actor: Actor, asked: Asked, now = new Date()):
   }
   return {
     period: { preset: p.preset, text: show.day(p.from, { month: "long", year: "numeric" }) },
-    totals: { present: t.present, home: days.filter((d) => d.home).length, leave: t.leave, hours: hours.length ? round(hours.reduce((a, x) => a + x, 0) / hours.length) : null },
-    days: days.map((d) => ({ date: d.date, label: show.day(d.date, { weekday: "long", day: "numeric", month: "long" }), state: d.state, half: d.half, home: d.home })),
+    totals: { present: t.present, home: days.filter((d) => d.home).length, leave: t.leave, hours: hours.length ? round(hours.reduce((a, x) => a + x, 0) / hours.length) : null, workdays: days.filter((d) => d.date <= isoDay(today) && !["weekend", "holiday", "upcoming", "outside"].includes(d.state)).length },
+    days: days.map((d) => ({ date: d.date, label: show.day(d.date, { weekday: "long", day: "numeric", month: "long" }), state: d.state, half: d.half, home: d.home, text: say(d) })),
     leave: balances.filter((b) => entitled(b) > 0).map((b) => ({ name: b.name, left: round(available(b))!, given: round(entitled(b))! })),
     monthly: { id: "ME-C1", title: "Leave per month", sub: "My working days on leave, the last 12 months", kind: "bars", unit: "days", series: [{ key: "count", name: "Days" }], rows: Array.from({ length: 12 }, (_, i) => monthStart(today, i - 11)).map((m) => ({ label: show.day(m, { month: "short", year: "2-digit" }), count: taken(m, monthEnd(m)) })) },
     coming: [
-      ...leaves.filter((l) => l.toDate >= today).map((l) => ({ at: l.fromDate.getTime(), text: `${l.leaveType.name}, approved`, when: show.range(l.fromDate, l.toDate) })),
-      ...[...ctx.off].map(([d, name]) => ({ at: Date.parse(d), text: name, when: show.day(d) })).filter((h) => h.at >= today.getTime()),
-    ].sort((a, b) => a.at - b.at).slice(0, 6).map(({ text, when }) => ({ text, when })),
-    goals: goals.map((g) => ({ title: g.title, progress: goalProgress(g.currentValue, g.targetValue) })),
+      ...leaves.filter((l) => l.toDate >= today).map((l) => ({ at: l.fromDate.getTime(), text: `${l.leaveType.name}, approved`, when: `${show.range(l.fromDate, l.toDate)}, ${round(l.days)} ${l.days === 1 ? "day" : "days"}`, holiday: false })),
+      ...[...ctx.off].map(([d, name]) => ({ at: Date.parse(d), text: name, when: "Company holiday", holiday: true })).filter((h) => h.at >= today.getTime()),
+    ].sort((a, b) => a.at - b.at).slice(0, 6).map(({ at, text, when, holiday }) => ({ text, when, holiday, day: new Date(at).toISOString().slice(0, 10) })),
+    goals: goals.map((g) => ({ title: g.title, progress: goalProgress(g.currentValue, g.targetValue), due: g.dueDate ? show.day(g.dueDate, { day: "numeric", month: "long" }) : null })),
   }
 }

@@ -15,8 +15,11 @@ export type ApproverMode = (typeof APPROVER_MODES)[number]
 // How often the forecasts of a company are made again without anybody asking
 export const FORECAST_SCHEDULES = ["weekly", "monthly", "manual"] as const
 export type ForecastSchedule = (typeof FORECAST_SCHEDULES)[number]
+/** Forecasts come in two groups, each with its own schedule: months (headcount, people leaving) and days (attendance, leave). */
+export const FORECAST_PARTS = { people: ["headcount", "attrition"], time: ["attendance", "leave"] } as const
+export type ForecastPart = keyof typeof FORECAST_PARTS
 // Only a Super Admin may change these: who sees pay figures, and how forecasts run
-export const SUPER_ADMIN_SETTINGS = ["forecastSchedule", "payrollAccess"] as const
+export const SUPER_ADMIN_SETTINGS = ["forecastPeopleSchedule", "forecastTimeSchedule", "payrollAccess"] as const
 
 const HR_PROMPTS = ["Headcount by department", "Who is on leave today?", "Joiners in the last 90 days"]
 const MANAGER_PROMPTS = ["Who in my team is off this week?", "Leave balances for my team", "Who joined recently?"]
@@ -36,7 +39,8 @@ export type OrgSettings = {
   approvalReminderDays: number // a request waiting longer than this reminds its approver once
   lateAfterMinutes: number // Analytics: a check-in this many minutes after the shift starts counts as late
   historyStart: string // Analytics: everyone who left since this day is in the system (YYYY-MM-DD); empty: not confirmed
-  forecastSchedule: ForecastSchedule // Forecasting: how often the daily job makes them again
+  forecastPeopleSchedule: ForecastSchedule // Forecasting: how often headcount and people leaving are made again
+  forecastTimeSchedule: ForecastSchedule // Forecasting: how often attendance and leave are made again
   payrollAccess: string[] // users besides Super Admins who may open Payroll analytics (HR Admins and HR Managers only)
   geofence: GeofenceMode // check-in at the office from outside its area: allowed, allowed with a reason, or blocked
   ai: {
@@ -62,7 +66,8 @@ export function defaultSettings(): OrgSettings {
     approvalReminderDays: 3,
     lateAfterMinutes: 15,
     historyStart: "",
-    forecastSchedule: "weekly",
+    forecastPeopleSchedule: "weekly",
+    forecastTimeSchedule: "weekly",
     payrollAccess: [],
     geofence: "off", // location is asked for only after an admin turns the rule on
     ai: {
@@ -103,7 +108,8 @@ const FIELDS = {
   approvalReminderDays: z.number().int().min(1).max(30),
   lateAfterMinutes: z.number().int().min(0).max(240),
   historyStart: z.string().refine((s) => s === "" || (/^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))), "Choose a valid date"),
-  forecastSchedule: z.enum(FORECAST_SCHEDULES),
+  forecastPeopleSchedule: z.enum(FORECAST_SCHEDULES),
+  forecastTimeSchedule: z.enum(FORECAST_SCHEDULES),
   payrollAccess: z.array(z.string().min(1).max(40)).max(50, "At most 50 people").refine(unique, "A person is listed twice"),
   geofence: z.enum(GEOFENCE_MODES),
 }

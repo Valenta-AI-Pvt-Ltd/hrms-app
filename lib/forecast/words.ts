@@ -39,6 +39,17 @@ export function inShort(metric: Metric, shown: Ahead[], date: (day: string) => s
   return `About ${v} days of leave are expected per week. A single week is likely between ${low} and ${high}.`
 }
 
+/** "3 people", "2 points", "1.5 days": how far off the method usually was. */
+export const offBy = (metric: Metric, mae: number) => (metric === "attendance" ? `${n1(mae)} ${n1(mae) === "1" ? "point" : "points"}` : metric === "headcount" ? `${Math.max(1, Math.round(mae))} ${Math.max(1, Math.round(mae)) === 1 ? "person" : "people"}` : `${n1(Math.max(0.1, mae))} ${metric === "leave" ? "days" : "people"}`)
+
+/** How far the history is from what a forecast needs, read from the message that said so. Null when it does not say. */
+export function progressOf(message: string | null): { have: number; need: number; unit: string; ready: string | null } | null {
+  const m = message?.match(/There are (\d+) of the (\d+) ([a-z ]+?) this forecast needs\.(?: It may be ready around ([A-Za-z]+ \d{4})\.)?/)
+  if (m) return { have: Number(m[1]), need: Number(m[2]), unit: m[3], ready: m[4] ?? null }
+  const e = message?.match(/^(\d+) people left in (\d+) months\. This forecast needs at least (\d+)/)
+  return e ? { have: Number(e[1]), need: Number(e[3]), unit: "people who left", ready: null } : null
+}
+
 /** What really happened on the days an earlier forecast was about. */
 export function compared(old: StoredForecast, actual: Point[]) {
   const real = new Map(actual.map((p) => [p.day, p.value]))

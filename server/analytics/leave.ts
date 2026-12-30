@@ -93,6 +93,6 @@ export async function leaveView(s: Scope): Promise<View> {
     ],
     charts,
     table: { title: "Departments", head: ["Department", "Days of leave", "Days per person"], rows: departments.sort((a, b) => a.label.localeCompare(b.label)).map((d) => ({ label: d.label, ref: d.ref, cells: [d.days, d.each] })) },
-    notes: mine.length && left.length < active.size ? [`${active.size - left.length} people have no leave balance yet. It is made the first time they open Leave.`] : [],
+    notes: mine.length && left.length < active.size ? [`${active.size - left.length} ${active.size - left.length === 1 ? "person has" : "people have"} no leave balance yet. It is made the first time they open Leave.`] : [],
   }
 }

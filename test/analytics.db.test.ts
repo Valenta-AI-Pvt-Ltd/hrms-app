@@ -223,4 +223,27 @@ describe.skipIf(!enabled)("Analytics", () => {
     expect(await db.workforceSnapshot.count({ where: { orgId: sandbox.id } })).toBe(0)
     expect(await db.workforceSnapshot.count({ where: { orgId: stranger.id } })).toBeGreaterThan(0)
   })
+
+  it("gives a manager the lists they act on, only about their people, and HR none", async () => {
+    const away = await off("noclock", "sick", "2026-06-22", "2026-06-23", { days: 2 })
+    await db.goal.create({ data: { orgId: org.id, employeeId: who.asha.employeeId, title: "Finish the test plan", dueDate: d("2026-06-01") } })
+    await db.goal.create({ data: { orgId: org.id, employeeId: who.other.employeeId, title: "Not of this team", dueDate: d("2026-06-01") } })
+    try {
+      const more = async (k: string, page: string) => (await view(k, page)).more ?? []
+      const ov = await more("boss", "overview")
+      expect(ov).toMatchObject([{ title: "Away in the next two weeks", rows: [{ label: "noclock Test", cells: [expect.any(String), 2] }] }])
+      expect(JSON.stringify(ov)).not.toContain("Sick") // the dates, never the kind of leave
+      expect(await more("boss", "leave")).toMatchObject([{ title: "Waiting for your answer", rows: [{ label: "below Test", tone: "warn", cells: [expect.any(String), 1, "7 days"] }] }])
+      const notIn = (await more("boss", "attendance"))[0]
+      expect(notIn.rows.map((r) => r.label).sort()).toEqual(["below Test", "noclock Test"]) // asha checked in today, gone left
+      expect(notIn.rows.find((r) => r.label === "noclock Test")!.cells[1]).toBe("Never")
+      expect(await more("boss", "performance")).toMatchObject([{ title: "Past their due date", rows: [{ label: "asha Test", cells: ["Finish the test plan", expect.any(String)] }] }])
+      for (const page of ["overview", "attendance", "leave", "performance"]) expect(await more("admin", page)).toEqual([])
+      const { csvRows } = await import("@/lib/analytics/view")
+      expect(csvRows(await view("boss", "leave")).some((r) => r[0] === "Waiting for your answer" && r[1] === "below Test")).toBe(true)
+    } finally {
+      await db.leaveRequest.delete({ where: { id: away.id } })
+      await db.goal.deleteMany({ where: { orgId: org.id } })
+    }
+  })
 })

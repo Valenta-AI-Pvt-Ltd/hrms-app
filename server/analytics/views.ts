@@ -11,6 +11,7 @@ import { absenceRate, attendanceFacts, attendanceFigure, attendanceView, byDepar
 import { leaveDays } from "@/server/analytics/day-facts"
 import { busiestDay, leaveView, requestCounts, total, typeChart, waitingFigure } from "@/server/analytics/leave"
 import { departmentOf, idsWhere, isActive, nameOf, need, NotAllowed, type Scope } from "@/server/analytics/scope"
+import { teamTables } from "@/server/analytics/team"
 import { departmentChart, headcountChart, movementChart, onNotice, PEOPLE, shrinking, workforceFigures, workforceView } from "@/server/analytics/workforce"
 
 /** What the module is still missing, shown instead of empty charts. */
@@ -121,6 +122,8 @@ export type ViewName = keyof typeof VIEWS
 /** Payroll is personal even as a total, so opening it is written to the audit log. */
 export async function loadView(s: Scope, name: ViewName): Promise<Page> {
   const page: Page = await VIEWS[name](s)
+  const more = await teamTables(s, name)
+  if (more.length) page.more = more
   if (name === "payroll") await unscopedPrisma.$transaction((tx) => audit(tx, s.actor, { action: AUDIT_ACTIONS.payAnalyticsViewed, entity: "analytics", after: { page: name } }))
   return page
 }

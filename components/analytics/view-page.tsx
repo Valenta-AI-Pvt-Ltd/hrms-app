@@ -43,7 +43,7 @@ export async function ViewPage({ orgSlug, name, asked }: { orgSlug: string; name
   return (
     <div className="space-y-5">
       <AnalyticsHeader
-        orgSlug={orgSlug} role={actor.role} view={view} title={TABS.find((t) => t.id === view)!.label} scope={`${s.company ? "Whole company" : "Your team"}, ${people}. Updated ${s.show.time(s.now)}`}
+        orgSlug={orgSlug} role={actor.role} view={view} scope={`${s.company ? "Whole company" : "Your team"}, ${people}. Updated ${s.show.time(s.now)}`}
         tabs={TABS.filter((t) => (t.id === "payroll" ? s.payroll : may(actor, t.permission))).map(({ id, label }) => ({ id, label }))} canExport={may(actor, "analytics.export")} canConfigure={may(actor, "analytics.configure")} hasOwn={!!actor.employeeId}
       />
       {s.all.length

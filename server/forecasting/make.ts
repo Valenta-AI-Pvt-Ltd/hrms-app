@@ -10,7 +10,7 @@ import { forecast } from "@/lib/forecast/engine"
 import type { Made, Metric, Point } from "@/lib/forecast/types"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
-import type { ForecastSchedule } from "@/lib/settings-schema"
+import { FORECAST_PARTS, type ForecastPart, type ForecastSchedule } from "@/lib/settings-schema"
 import { dayFacts, leaveDays } from "@/server/analytics/day-facts"
 import { companyScope } from "@/server/analytics/snapshot"
 import { isActive, type Person, type Scope } from "@/server/analytics/scope"
@@ -42,7 +42,9 @@ class Sums {
   first(key: string) { const g = this.at.get(key); return g?.size ? Math.min(...g.keys()) : null }
 }
 
-export async function makeForecasts(orgId: string, now = new Date()): Promise<{ metric: Metric; scope: string; made: Made }[]> {
+/** Makes the forecasts of the parts asked for, or of all when none are named. */
+export async function makeForecasts(orgId: string, now = new Date(), parts: readonly string[] = []): Promise<{ metric: Metric; scope: string; made: Made }[]> {
+  const wants = (p: ForecastPart) => parts.length === 0 || parts.includes(p)
   const today = orgToday((await getOrgSettings(orgId)).timezone, now), yesterday = plusDays(today, -1)
   const s = await companyScope(orgId, yesterday, now)
   const groups = await groupsOf(s)
@@ -51,6 +53,11 @@ export async function makeForecasts(orgId: string, now = new Date()): Promise<{ 
   const out: { metric: Metric; scope: string; made: Made }[] = []
 
   /* Months: headcount and people leaving */
+  if (wants("people")) await months()
+  if (wants("time")) { await days(); await weeks() }
+  return out
+
+  async function months() {
   const start = s.settings.historyStart ? new Date(`${s.settings.historyStart}T00:00:00Z`) : null
   const joiners = await unscopedPrisma.joiner.findMany({ where: { orgId, stage: { not: "CONVERTED" }, joiningDate: { gte: today } }, select: { joiningDate: true, reportingManagerId: true } })
   const nextMonths = Array.from({ length: 12 }, (_, i) => monthEnd(today, i))
@@ -84,8 +91,10 @@ export async function makeForecasts(orgId: string, now = new Date()): Promise<{ 
     })
     if (attrition) out.push({ metric: "attrition", scope: g.key, made: build("attrition", whole.map((e, i) => ({ day: isoDay(e), value: left[i] })), nextMonths.map(isoDay), { today }) })
   }
+  }
 
   /* Days: attendance of the last year, read a month at a time to keep little in memory */
+  async function days() {
   const cal = await loadCalendar(orgId, plusDays(today, -366), plusDays(today, 200))
   const ctx = contextFor(cal, null)
   const expected = new Sums(), present = new Sums()
@@ -115,8 +124,10 @@ export async function makeForecasts(orgId: string, now = new Date()): Promise<{ 
     }
     out.push({ metric: "attendance", scope: g.key, made: build("attendance", points, nextDays.map(isoDay), { today, season, missing, planned: holidays, skip }) })
   }
+  }
 
   /* Weeks: approved leave of the last three years, and what is approved already for the coming weeks */
+  async function weeks() {
   const monday = mondayOf(today), WEEK = 7 * DAY_MS
   const taken = new Sums()
   for (const l of await leaveDays(s, plusDays(monday, -7 * 156), plusDays(monday, 7 * LEAST.leave.most - 1)))
@@ -129,7 +140,7 @@ export async function makeForecasts(orgId: string, now = new Date()): Promise<{ 
     const planned = nextWeeks.flatMap((w) => { const v = taken.get(g.key, w); return v ? [{ day: isoDay(new Date(w)), value: tenth(v), label: `${tenth(v)} ${v === 1 ? "day" : "days"} approved already` }] : [] })
     out.push({ metric: "leave", scope: g.key, made: build("leave", points, nextWeeks.map((w) => isoDay(new Date(w))), { today, planned }) })
   }
-  return out
+  }
 }
 const tenth = (v: number) => Math.round(v * 10) / 10
 
@@ -141,9 +152,9 @@ const KEEP_DAYS = 730
 const EVERY_MS = { weekly: 6.5 * DAY_MS, monthly: 27.5 * DAY_MS } as const
 
 /** Puts a run in the line, or returns null when one is waiting or running. */
-export async function queueRun(orgId: string, startedById: string | null, tx: Prisma.TransactionClient = unscopedPrisma): Promise<string | null> {
+export async function queueRun(orgId: string, startedById: string | null, tx: Prisma.TransactionClient = unscopedPrisma, parts: ForecastPart[] = []): Promise<string | null> {
   if (await tx.forecastRun.findUnique({ where: { activeKey: orgId }, select: { id: true } })) return null
-  return (await tx.forecastRun.create({ data: { orgId, activeKey: orgId, startedById } })).id
+  return (await tx.forecastRun.create({ data: { orgId, activeKey: orgId, startedById, parts } })).id
 }
 /** Runs that were stopped halfway, for example by a restart of the server, must not block the next one. */
 export const freeStuck = (orgId?: string, now = new Date()) =>
@@ -157,8 +168,8 @@ export async function workOn(runId: string, now = new Date()): Promise<boolean> 
   const mine = await unscopedPrisma.forecastRun.updateMany({ where: { id: runId, status: "WAITING" }, data: { status: "RUNNING", startedAt: new Date() } })
   if (!mine.count) return false
   try {
-    const { orgId } = await unscopedPrisma.forecastRun.findUniqueOrThrow({ where: { id: runId } })
-    const list = await makeForecasts(orgId, now)
+    const { orgId, parts } = await unscopedPrisma.forecastRun.findUniqueOrThrow({ where: { id: runId } })
+    const list = await makeForecasts(orgId, now, parts)
     await unscopedPrisma.$transaction(async (tx) => {
       // Nothing is stored when it was given up as stuck in the meantime
       const done = await tx.forecastRun.updateMany({ where: { id: runId, status: "RUNNING" }, data: { status: "READY", activeKey: null, finishedAt: new Date() } })
@@ -173,21 +184,29 @@ export async function workOn(runId: string, now = new Date()): Promise<boolean> 
   }
 }
 
-/** The daily job: runs that wait, then every real company without forecasts of the last week. Stops in time and goes on next day. */
 /** Whether the schedule wants a new run: never for "manual", or once the last good run is old enough. */
 export const isDue = (every: ForecastSchedule, lastAt: number | undefined, now: number) =>
   every !== "manual" && (lastAt === undefined || now - lastAt >= EVERY_MS[every])
 
+/** The parts of a company that are due, from the newest good run that made each part. */
+export function dueParts(schedule: Record<ForecastPart, ForecastSchedule>, runs: { at: number; parts: readonly string[] }[], now: number): ForecastPart[] {
+  return (Object.keys(FORECAST_PARTS) as ForecastPart[]).filter((p) => isDue(schedule[p], runs.find((r) => r.parts.length === 0 || r.parts.includes(p))?.at, now))
+}
+
+/** The daily job: runs that wait, then every real company whose forecasts are due. Stops in time and goes on next day. */
 export async function runDue(now = new Date(), budgetMs = 240_000): Promise<{ made: number; failed: number; left: number }> {
   const end = Date.now() + budgetMs
   await freeStuck(undefined, now)
   await unscopedPrisma.forecastRun.deleteMany({ where: { createdAt: { lt: plusDays(now, -KEEP_DAYS) } } })
   const line = (await unscopedPrisma.forecastRun.findMany({ where: { status: "WAITING" }, select: { id: true }, orderBy: { createdAt: "asc" } })).map((r) => async () => r.id as string | null)
-  const last = new Map((await unscopedPrisma.forecastRun.findMany({ where: { status: { not: "FAILED" } }, orderBy: { createdAt: "desc" }, distinct: ["orgId"], select: { orgId: true, createdAt: true } })).map((r) => [r.orgId, r.createdAt.getTime()]))
+  // A run older than the longest schedule says nothing about what is due
+  const recent = await unscopedPrisma.forecastRun.findMany({ where: { status: { not: "FAILED" }, createdAt: { gte: new Date(now.getTime() - EVERY_MS.monthly) } }, orderBy: { createdAt: "desc" }, select: { orgId: true, createdAt: true, parts: true } })
   const orgs = await unscopedPrisma.organization.findMany({ where: { sandboxOfId: null, employees: { some: {} } }, select: { id: true }, orderBy: { createdAt: "asc" } })
   for (const o of orgs) {
-    // Each company chooses how often: every week, every month, or only when somebody starts it
-    if (isDue((await getOrgSettings(o.id)).forecastSchedule, last.get(o.id), now.getTime())) line.push(() => queueRun(o.id, null))
+    // Each company chooses how often for each part: every week, every month, or only when somebody starts it
+    const st = await getOrgSettings(o.id)
+    const due = dueParts({ people: st.forecastPeopleSchedule, time: st.forecastTimeSchedule }, recent.filter((r) => r.orgId === o.id).map((r) => ({ at: r.createdAt.getTime(), parts: r.parts })), now.getTime())
+    if (due.length) line.push(() => queueRun(o.id, null, unscopedPrisma, due.length === 2 ? [] : due))
   }
   let made = 0, failed = 0, at = 0
   for (; at < line.length && Date.now() < end; at++) {

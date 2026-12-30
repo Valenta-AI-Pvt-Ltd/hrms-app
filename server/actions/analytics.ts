@@ -39,12 +39,12 @@ export async function saveAnalyticsSettings(orgSlug: string, input: { lateAfterM
 
 const superAdmin = (role: string) => { if (role !== "SUPER_ADMIN") throw new UserError("Only a Super Admin can change this") }
 
-/** How often the forecasts are made again without anybody asking. Super Admins only. */
-export async function saveForecastSchedule(orgSlug: string, schedule: ForecastSchedule): Promise<RunResult> {
+/** How often each group of forecasts is made again without anybody asking. Super Admins only. */
+export async function saveForecastSchedule(orgSlug: string, schedule: { people: ForecastSchedule; time: ForecastSchedule }): Promise<RunResult> {
   return run(orgSlug, "analytics-settings", async (actor) => {
     superAdmin(actor.role)
-    if (!FORECAST_SCHEDULES.includes(schedule)) throw new UserError("Choose how often")
-    const r = await updateOrgSettings(actor, { forecastSchedule: schedule })
+    if (!schedule || typeof schedule !== "object" || !FORECAST_SCHEDULES.includes(schedule.people) || !FORECAST_SCHEDULES.includes(schedule.time)) throw new UserError("Choose how often")
+    const r = await updateOrgSettings(actor, { forecastPeopleSchedule: schedule.people, forecastTimeSchedule: schedule.time })
     if (!r.ok) throw new UserError(r.message)
     return "Saved"
   })

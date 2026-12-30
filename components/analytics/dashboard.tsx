@@ -3,13 +3,13 @@
 import { useState, useTransition } from "react"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, ChevronRight, Clock, Info, Lightbulb, Loader2 } from "lucide-react"
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, ChevronRight, Info, Lightbulb, Loader2 } from "lucide-react"
 import { ChartCard } from "@/components/analytics/chart-card"
 import { FilterBar } from "@/components/analytics/filter-bar"
 import { Panel } from "@/components/it-assets/panel"
 import type { Insight } from "@/lib/analytics/insights"
 import type { Filters } from "@/lib/analytics/period"
-import { change, show, type Behind, type Chart, type Figure, type Table } from "@/lib/analytics/view"
+import { change, show, type Behind, type Chart, type Figure, type Table, type Tone } from "@/lib/analytics/view"
 import { cn } from "@/lib/utils"
 import { peopleBehindAction } from "@/server/actions/analytics"
 import type { BehindRow, Page } from "@/server/analytics/views"
@@ -41,7 +41,8 @@ export function Dashboard({ orgSlug, page, period, today, filters, options }: Pr
   }
   const pickOf = (c: Chart) => (c.behind ? (r: { ref?: string }) => void behind(c.behind!, r.ref) : c.filter ? (r: { ref?: string }) => r.ref && set({ [c.filter!]: r.ref }) : undefined)
   const { missing, insights } = page
-  const [first, ...rest] = page.charts
+  const filtered = Object.values(filters).some(Boolean)
+  const clear = filtered ? () => set({ department: "", location: "", type: "", manager: "" }) : undefined
 
   return (
     <div className="space-y-5">
@@ -49,22 +50,23 @@ export function Dashboard({ orgSlug, page, period, today, filters, options }: Pr
       <div aria-busy={pending} className={cn("space-y-5 transition-opacity", pending && "opacity-50")}>
         {missing && (
           <section className="flex items-start gap-4 rounded-2xl border border-line bg-white p-5">
-            <span aria-hidden className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl bg-brand-tint text-brand"><Clock className="h-5 w-5" /></span>
-            <div><h2 className="text-[15px] font-semibold text-ink">{missing.title}</h2><p className="mt-1 max-w-3xl text-sm text-muted">{missing.text}</p></div>
+            <span aria-hidden className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-brand-tint text-[#2e4a75]"><Info className="h-5 w-5" /></span>
+            <div><h2 className="text-[15px] font-bold text-ink">{missing.title}</h2><p className="mt-1 max-w-3xl text-sm leading-relaxed text-[#374151]">{missing.text}</p></div>
           </section>
         )}
         <section aria-label="Key figures" className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">{page.figures.map((f) => <FigureCard key={f.id} figure={f} onOpen={f.behind && f.value ? () => void behind(f.behind!) : undefined} />)}</section>
-        {page.notes.length > 0 && <ul className="space-y-1 text-[13px] text-muted">{page.notes.map((n) => <li key={n} className="flex items-start gap-2"><Info className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" aria-hidden />{n}</li>)}</ul>}
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-6">
-          {insights && <Insights list={insights} orgSlug={orgSlug} query={sp.toString()} />}
-          {(insights ? [first, ...rest] : page.charts).map((c, i, all) => {
+        {insights && <Insights list={insights} orgSlug={orgSlug} query={sp.toString()} />}
+        <div className="grid grid-flow-row-dense grid-cols-1 gap-4 lg:grid-cols-6">
+          {page.charts.map((c, i, all) => {
             // A lone half-width chart at the end takes the whole row
             const half = !WIDE.includes(c.id) && !THIRD.includes(c.id)
-            const alone = half && i === all.length - 1 && (all.filter((x) => !WIDE.includes(x.id) && !THIRD.includes(x.id)).length + (insights ? 1 : 0)) % 2 === 1
-            return <ChartCard key={c.id} chart={c} onPick={pickOf(c)} className={WIDE.includes(c.id) || alone ? "lg:col-span-6" : THIRD.includes(c.id) ? "lg:col-span-3 xl:col-span-2" : "lg:col-span-3"} />
+            const alone = half && i === all.length - 1 && all.filter((x) => !WIDE.includes(x.id) && !THIRD.includes(x.id)).length % 2 === 1
+            return <ChartCard key={c.id} chart={c} onPick={pickOf(c)} onClear={clear} className={WIDE.includes(c.id) || alone ? "lg:col-span-6" : THIRD.includes(c.id) ? "lg:col-span-3 xl:col-span-2" : "lg:col-span-3"} />
           })}
         </div>
-        {page.table && page.table.rows.length > 0 && <GroupTable table={page.table} onPick={options.departments.length > 1 ? (ref) => set({ department: ref }) : undefined} />}
+        {page.more?.map((t) => <GroupTable key={t.title} table={t} orgSlug={orgSlug} />)}
+        {page.table && page.table.rows.length > 0 && <GroupTable table={page.table} orgSlug={orgSlug} onPick={options.departments.length > 1 ? (ref) => set({ department: ref }) : undefined} />}
+        {page.notes.length > 0 && <ul className="space-y-1 text-[13px] leading-relaxed text-muted">{page.notes.map((n) => <li key={n} className="flex items-start gap-2"><Info className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden />{n}</li>)}</ul>}
       </div>
       {open && (
         <Panel side title={open === "loading" ? "Loading…" : "error" in open ? "List" : open.title} onClose={() => setOpen(null)}>
@@ -85,38 +87,39 @@ export function Dashboard({ orgSlug, page, period, today, filters, options }: Pr
   )
 }
 
-const TONE = { good: "text-emerald-800", bad: "text-red-700", none: "text-muted" }
+const TONE = { good: "text-[#006045]", bad: "text-[#b42318]", none: "text-muted" }
 
 function FigureCard({ figure: f, onOpen }: { figure: Figure; onOpen?: () => void }) {
   const c = change(f)
   const inner = (
     <>
-      <span className="block text-sm font-medium leading-tight text-muted">{f.label}</span>
+      <span className="block text-[13px] font-semibold leading-tight text-muted">{f.label}</span>
       {f.value === null ? <span className="mt-2 block text-[13px] leading-snug text-muted">{f.why ?? "No data"}</span> : (
         <>
-          <span className="mt-2 block text-[28px] font-semibold leading-none tabular-nums text-ink">{show(f.value, f.unit)}</span>
-          {c && <span className={cn("mt-1.5 flex items-center gap-1 text-xs font-medium", TONE[c.tone])}>{c.tone === "good" ? <CheckCircle2 className="h-3.5 w-3.5 flex-shrink-0" aria-hidden /> : c.tone === "bad" ? (c.text.includes("more") || c.text.includes("higher") ? <ArrowUpRight className="h-3.5 w-3.5 flex-shrink-0" aria-hidden /> : <ArrowDownRight className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />) : null}{c.text}</span>}
-          {f.note && <span className={cn("mt-1.5 flex items-center gap-1 text-xs", f.warn ? "font-medium text-amber-800" : "text-muted")}>{f.warn && <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />}{f.note}</span>}
+          <span className="mt-1.5 block text-[30px] font-bold leading-tight tracking-tight tabular-nums text-ink">{show(f.value, f.unit)}</span>
+          {c && <span className={cn("mt-1 flex items-center gap-1.5 text-[13px]", TONE[c.tone])}>{c.tone === "good" ? <CheckCircle2 className="h-3.5 w-3.5 flex-shrink-0" aria-hidden /> : c.tone === "bad" ? (c.text.includes("more") || c.text.includes("higher") ? <ArrowUpRight className="h-3.5 w-3.5 flex-shrink-0" aria-hidden /> : <ArrowDownRight className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />) : null}{c.text}</span>}
+          {f.note && <span className={cn("mt-1 flex items-center gap-1.5 text-[13px]", f.warn ? "text-[#92400e]" : "text-muted")}>{f.warn && <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />}{f.note}</span>}
         </>
       )}
     </>
   )
-  const cls = cn("block h-full w-full rounded-2xl border bg-white p-4 text-left sm:p-5", f.warn ? "border-amber-200" : "border-line")
+  const cls = cn("block h-full min-h-[118px] w-full rounded-2xl border bg-white px-4 py-4 text-left sm:px-5 sm:py-[18px]", f.warn ? "border-amber-200" : "border-line")
   return onOpen ? <button type="button" onClick={onOpen} title="See the people" className={cn(cls, "hover:border-brand-light")}>{inner}</button> : <div className={cls}>{inner}</div>
 }
 
+const PAGE_NAME = { workforce: "Open Workforce", attendance: "Open Attendance", leave: "Open Leave" } as const
+
+/** What stands out, in words, each with the page that explains it. */
 function Insights({ list, orgSlug, query }: { list: Insight[]; orgSlug: string; query: string }) {
   return (
-    <section aria-label="Insights" className="flex h-[340px] flex-col rounded-2xl border border-line bg-white p-4 sm:p-5 lg:col-span-3">
-      <h2 className="flex items-center gap-2 text-[15px] font-semibold text-ink"><Lightbulb className="h-4 w-4 text-brand" aria-hidden /> Insights</h2>
-      {list.length === 0 ? <p className="flex flex-1 items-center justify-center text-sm text-muted">Nothing unusual in this period.</p> : (
-        <ul className="mt-2 min-h-0 flex-1 divide-y divide-line overflow-y-auto [scrollbar-width:thin]">
+    <section aria-label="What stands out" className="space-y-3 rounded-2xl border border-line bg-white p-4 sm:p-5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><Lightbulb className="h-[18px] w-[18px] text-brand" aria-hidden /><h2 className="text-base font-bold text-ink">What stands out</h2><span className="text-xs text-muted">Written from the figures on this page</span></div>
+      {list.length === 0 ? <p className="rounded-xl bg-[#f8fafb] px-3.5 py-3 text-sm text-muted">Nothing unusual in this period.</p> : (
+        <ul className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
           {list.map((i) => (
-            <li key={i.text}>
-              <Link href={`/${orgSlug}/analytics/${i.page}${query ? `?${query}` : ""}`} className="flex items-start gap-3 rounded-lg px-1 py-3 text-sm text-ink hover:bg-page">
-                {i.level === "warning" ? <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600" aria-label="Needs attention" /> : <Info className="mt-0.5 h-4 w-4 flex-shrink-0 text-brand" aria-label="For information" />}
-                <span className="flex-1">{i.text}</span><ChevronRight className="mt-0.5 h-4 w-4 flex-shrink-0 text-muted" aria-hidden />
-              </Link>
+            <li key={i.text} className={cn("flex items-start gap-2.5 rounded-xl px-3.5 py-3 text-sm leading-relaxed text-[#1f2937]", i.level === "warning" ? "bg-[#fffaf3]" : "bg-[#f8fafb]")}>
+              <span aria-label={i.level === "warning" ? "Needs attention" : "For information"} role="img" className={cn("mt-1.5 h-2 w-2 flex-none rounded-full", i.level === "warning" ? "bg-amber-600" : "bg-[#3a6fb5]")} />
+              <span className="flex-1">{i.text} <Link href={`/${orgSlug}/analytics/${i.page}${query ? `?${query}` : ""}`} className="whitespace-nowrap font-semibold text-[#2e4a75] underline underline-offset-[3px] hover:text-brand">{PAGE_NAME[i.page]}</Link></span>
             </li>
           ))}
         </ul>
@@ -125,16 +128,31 @@ function Insights({ list, orgSlug, query }: { list: Insight[]; orgSlug: string; 
   )
 }
 
-function GroupTable({ table, onPick }: { table: Table; onPick?: (ref: string) => void }) {
+const BADGE: Record<Tone, string> = { good: "bg-[#e7f6ee] text-[#006045]", bad: "bg-[#fdecea] text-[#b42318]", warn: "bg-[#fdf1e3] text-[#7a3b06]", info: "bg-brand-tint text-[#2e4a75]", none: "bg-[#f1f3f5] text-[#374151]" }
+
+function GroupTable({ table, orgSlug, onPick }: { table: Table; orgSlug: string; onPick?: (ref: string) => void }) {
+  // Numbers line up on the right, words on the left
+  const numeric = table.head.map((_, i) => i > 0 && table.rows.every((r) => typeof r.cells[i - 1] === "number" || r.cells[i - 1] === null || /^[\d.,]+%?$/.test(String(r.cells[i - 1]))))
+  const last = table.head.length - 2
   return (
     <section className="overflow-hidden rounded-2xl border border-line bg-white">
-      <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">{table.title}</h2>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm text-ink">
-          <thead><tr className="border-b border-line text-xs text-muted">{table.head.map((h, i) => <th key={h} scope="col" className={cn("whitespace-nowrap px-5 py-2.5 font-semibold", i ? "text-right" : "text-left")}>{h}</th>)}</tr></thead>
-          <tbody>{table.rows.map((r, i) => <tr key={r.label + i} className="border-b border-line last:border-0"><th scope="row" className="px-5 py-2.5 text-left font-medium">{onPick && r.ref ? <button type="button" onClick={() => onPick(r.ref!)} title={`Show only ${r.label}`} className="text-left hover:text-brand hover:underline">{r.label}</button> : r.label}</th>{r.cells.map((c, j) => <td key={j} className="whitespace-nowrap px-5 py-2.5 text-right tabular-nums">{typeof c === "number" ? c.toLocaleString("en-IN") : c ?? "–"}</td>)}</tr>)}</tbody>
-        </table>
-      </div>
+      <header className="flex flex-wrap items-end justify-between gap-3 px-5 pb-2.5 pt-[18px]">
+        <div><h2 className="text-base font-bold text-ink">{table.title}</h2>{table.sub && <p className="mt-0.5 text-[13px] text-muted">{table.sub}</p>}</div>
+        {table.action && <Link href={`/${orgSlug}${table.action.href}`} className="text-[13px] font-semibold text-[#2e4a75] underline underline-offset-[3px] hover:text-brand">{table.action.label}</Link>}
+      </header>
+      {table.rows.length === 0 ? <p className="px-5 pb-5 text-sm text-muted">Nobody right now.</p> : (
+        <div className="overflow-x-auto px-2 pb-2">
+          <table className="w-full text-sm text-ink">
+            <thead><tr className="border-b border-line text-xs text-muted">{table.head.map((h, i) => <th key={h} scope="col" className={cn("whitespace-nowrap px-3 py-2.5 font-semibold", numeric[i] ? "text-right" : "text-left")}>{h}</th>)}</tr></thead>
+            <tbody>{table.rows.map((r, i) => (
+              <tr key={r.label + i} className="border-b border-[#f1f3f5] last:border-0">
+                <th scope="row" className="px-3 py-3 text-left font-semibold">{onPick && r.ref ? <button type="button" onClick={() => onPick(r.ref!)} title={`Show only ${r.label}`} className="text-left hover:text-brand hover:underline">{r.label}</button> : r.label}</th>
+                {r.cells.map((c, j) => <td key={j} className={cn("px-3 py-3", numeric[j + 1] ? "whitespace-nowrap text-right tabular-nums" : "text-left")}>{r.tone && j === last ? (r.tone === "bad" ? <span className="font-semibold text-[#b42318]">{c}</span> : <span className={cn("inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold", BADGE[r.tone])}>{c}</span>) : typeof c === "number" ? c.toLocaleString("en-IN") : c ?? "–"}</td>)}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
     </section>
   )
 }

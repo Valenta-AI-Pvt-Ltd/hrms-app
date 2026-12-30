@@ -43,18 +43,19 @@ const mayOpen = (w: Who, scope: string) => (w.s.company ? !scope.startsWith("tea
 const scopeName = (w: Who, scope: string) => (scope === "company" ? "Whole company" : scope.startsWith("team:") ? "Your team" : w.s.departments.get(scope.slice(5)) ?? "Deleted department")
 export const metricsOf = (actor: Actor) => METRIC_KEYS.filter((m) => may(actor, METRICS[m].permission))
 
-export type Shown = { id: string; metric: Metric; scope: string; madeOn: string; status: string; message: string | null; method: string | null; accuracy: Accuracy | null; result: StoredForecast | null; old: boolean }
+export type Shown = { id: string; metric: Metric; scope: string; madeOn: string; status: string; message: string | null; method: string | null; accuracy: Accuracy | null; result: StoredForecast | null; old: boolean; byHand: boolean }
 const OLD_DAYS = 14
-type Db = Prisma.ForecastGetPayload<object>
-const shown = (f: Db, now: Date): Shown => ({ id: f.id, metric: f.metric as Metric, scope: f.scope, madeOn: f.createdAt.toISOString(), status: f.status, message: f.message, method: f.method, accuracy: f.accuracy as Accuracy | null, result: f.result as unknown as StoredForecast | null, old: now.getTime() - f.createdAt.getTime() > OLD_DAYS * DAY_MS })
+const WITH_RUN = { run: { select: { startedById: true } } } as const
+type Db = Prisma.ForecastGetPayload<{ include: typeof WITH_RUN }>
+const shown = (f: Db, now: Date): Shown => ({ id: f.id, metric: f.metric as Metric, scope: f.scope, madeOn: f.createdAt.toISOString(), status: f.status, message: f.message, method: f.method, accuracy: f.accuracy as Accuracy | null, result: f.result as unknown as StoredForecast | null, old: now.getTime() - f.createdAt.getTime() > OLD_DAYS * DAY_MS, byHand: !!f.run.startedById })
 
 const latest = async (w: Who, metric: Metric, scope = w.group.key): Promise<Shown | null> => {
-  const f = await unscopedPrisma.forecast.findFirst({ where: { orgId: w.actor.orgId, metric, scope }, orderBy: { createdAt: "desc" } })
+  const f = await unscopedPrisma.forecast.findFirst({ where: { orgId: w.actor.orgId, metric, scope }, orderBy: { createdAt: "desc" }, include: WITH_RUN })
   return f && shown(f, w.s.now)
 }
 /** One forecast by its id, or "not found" when it is of somebody else's group or of a kind this person may not see. */
 export async function openForecast(w: Who, id: string): Promise<Shown> {
-  const f = await unscopedPrisma.forecast.findFirst({ where: { id, orgId: w.actor.orgId } })
+  const f = await unscopedPrisma.forecast.findFirst({ where: { id, orgId: w.actor.orgId }, include: WITH_RUN })
   if (!f || !Object.hasOwn(METRICS, f.metric) || !mayOpen(w, f.scope)) throw new NotAllowed("forecast")
   need(w.actor, METRICS[f.metric as Metric].permission)
   return shown(f, w.s.now)
@@ -115,6 +116,8 @@ const label = (w: Who, day: string | Date, o: Intl.DateTimeFormatOptions) => w.s
 function movement(f: Shown | null): Chart[] {
   const r = f?.result
   if (!r?.extra) return []
+  // All zero says nothing: the table below already shows the joining and leaving dates.
+  if (![...r.extra.joined, ...r.extra.left].some((n) => Math.round(n) !== 0)) return []
   return [{
     id: "FC-MOVE", title: "Expected joiners and leavers", sub: "People per month. Together they give the change in headcount", kind: "bars", unit: "people",
     series: [{ key: "joined", name: "Joining" }, { key: "left", name: "Leaving" }],

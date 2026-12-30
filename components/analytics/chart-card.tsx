@@ -7,19 +7,19 @@ import { show, withUnit, type Chart, type Row } from "@/lib/analytics/view"
 import { cn } from "@/lib/utils"
 
 /** The frame of every chart: title, legend, the plot or its table, and what to say when there is nothing to draw. */
-export function ChartCard({ chart, onPick, className }: { chart: Chart; onPick?: (row: Row) => void; className?: string }) {
+export function ChartCard({ chart, onPick, onClear, className }: { chart: Chart; onPick?: (row: Row) => void; onClear?: () => void; className?: string }) {
   const [table, setTable] = useState(false)
   const empty = !chart.hidden && !chart.rows.some((r) => chart.series.some((s) => Number(r[s.key] ?? 0) !== 0))
   const Icon = table ? ChartNoAxesColumn : Table2
   return (
     <section aria-label={chart.title} className={cn("flex h-[340px] flex-col gap-3 rounded-2xl border border-line bg-white p-4 sm:p-5", className)}>
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0"><h2 className="text-[15px] font-semibold text-ink">{chart.title}</h2><p className="mt-0.5 text-xs text-muted">{chart.sub}</p></div>
+        <div className="min-w-0"><h2 className="text-base font-bold text-ink">{chart.title}</h2><p className="mt-0.5 text-xs text-muted">{chart.sub}</p></div>
         {!chart.hidden && !empty && <button type="button" onClick={() => setTable(!table)} title={table ? "Show the chart" : "View as table"} aria-label={`${table ? "Show the chart" : "View as table"}: ${chart.title}`} className="-mr-1 -mt-1 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-muted hover:bg-page hover:text-ink"><Icon className="h-4 w-4" aria-hidden /></button>}
       </div>
       {!table && !empty && !chart.hidden && <Legend chart={chart} />}
       <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
-        {chart.hidden ? <Quiet icon={EyeOff}>{chart.hidden}</Quiet> : empty ? <Quiet icon={ChartNoAxesColumn}>Nothing in this period.</Quiet> : table ? <ChartTable chart={chart} /> : (
+        {chart.hidden ? <Quiet icon={EyeOff} title="Hidden">{chart.hidden}</Quiet> : empty ? <Quiet icon={ChartNoAxesColumn} title="Nothing in this period" action={onClear && { label: "Clear filters", run: onClear }}>{onClear ? "Try a longer period or fewer filters." : "Try a longer period."}</Quiet> : table ? <ChartTable chart={chart} /> : (
           <Safe key={chart.id}><div className="h-full" role="group" aria-label={describe(chart)}><Plot chart={chart} onPick={onPick} /></div></Safe>
         )}
       </div>
@@ -50,8 +50,16 @@ function ChartTable({ chart }: { chart: Chart }) {
   )
 }
 
-export function Quiet({ icon: Icon, children }: { icon: React.ComponentType<{ className?: string }>; children: React.ReactNode }) {
-  return <div className="flex h-full flex-col items-center justify-center gap-2.5 px-4 text-center"><span aria-hidden className="flex h-11 w-11 items-center justify-center rounded-xl bg-page text-muted"><Icon className="h-5 w-5" /></span><p className="max-w-xs text-sm text-muted">{children}</p></div>
+/** What a card says in place of a chart: a short title, one line, and what helps. */
+export function Quiet({ icon: Icon, title, children, action }: { icon: React.ComponentType<{ className?: string }>; title?: string; children: React.ReactNode; action?: { label: string; run: () => void } }) {
+  return (
+    <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2.5 rounded-xl bg-[#f8fafb] px-4 py-4 text-center">
+      <span aria-hidden className="flex h-11 w-11 items-center justify-center rounded-[14px] border border-line bg-white text-muted"><Icon className="h-5 w-5" /></span>
+      {title && <b className="text-[15px] font-semibold text-ink">{title}</b>}
+      <div className="max-w-sm text-[13px] leading-relaxed text-muted">{children}</div>
+      {action && <button type="button" onClick={action.run} className="inline-flex min-h-9 items-center rounded-[10px] border border-gray-300 bg-white px-3 text-[13px] font-semibold text-ink hover:border-brand hover:text-brand">{action.label}</button>}
+    </div>
+  )
 }
 
 /** One broken chart must not take the page down. */
@@ -59,6 +67,6 @@ class Safe extends Component<{ children: React.ReactNode }, { failed: boolean }>
   state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
   render() {
-    return this.state.failed ? <Quiet icon={AlertTriangle}>This chart could not be loaded. <button type="button" onClick={() => this.setState({ failed: false })} className="font-semibold text-brand hover:underline">Try again</button></Quiet> : this.props.children
+    return this.state.failed ? <Quiet icon={AlertTriangle} title="This card did not load" action={{ label: "Try again", run: () => this.setState({ failed: false }) }}>The rest of the page keeps working.</Quiet> : this.props.children
   }
 }

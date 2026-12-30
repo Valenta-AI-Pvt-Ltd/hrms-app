@@ -13,7 +13,8 @@ export function AnalyticsSettings({ orgSlug, saved, today }: { orgSlug: string; 
   const minutes = Number(late)
   const wrong = late.trim() === "" || !Number.isInteger(minutes) || minutes < 0 || minutes > 240
   return (
-    <form className="space-y-5 rounded-2xl border border-line bg-white p-5" onSubmit={(e) => { e.preventDefault(); run(() => saveAnalyticsSettings(orgSlug, { lateAfterMinutes: minutes, historyStart: start })) }}>
+    <form className="space-y-5 rounded-2xl border border-line bg-white p-5 sm:p-[22px]" onSubmit={(e) => { e.preventDefault(); run(() => saveAnalyticsSettings(orgSlug, { lateAfterMinutes: minutes, historyStart: start })) }}>
+      <div><h2 className="text-[17px] font-bold text-ink">Analytics settings</h2><p className="mt-1 text-sm text-muted">These change how figures are counted for everyone.</p></div>
       <label className="block text-[13px] font-semibold text-ink">
         Late after (minutes)
         <input inputMode="numeric" value={late} onChange={(e) => setLate(e.target.value)} aria-invalid={wrong} className={fieldCls} />
