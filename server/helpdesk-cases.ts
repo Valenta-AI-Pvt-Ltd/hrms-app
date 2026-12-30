@@ -1,6 +1,7 @@
 import "server-only"
-import type { Role } from "@prisma/client"
+import type { Prisma, Role } from "@prisma/client"
 import type { Actor } from "@/lib/access"
+import { audit, AUDIT_ACTIONS } from "@/lib/audit"
 import { UserError } from "@/lib/employee-edit"
 import { asIcon, movedOrder, validateCategory, validateFaq, type CategoryInput, type FaqInput } from "@/lib/helpdesk-cases"
 import { safeLink } from "@/lib/notify"
@@ -68,6 +69,10 @@ export async function myRequests(actor: Actor) {
 
 /* ---------------- HR changes: categories ---------------- */
 
+/** One audit entry for a change to the Ask Us categories or the FAQs, written together with the change. */
+const log = (tx: Prisma.TransactionClient, actor: Actor, what: "category" | "faq", entityId: string, after: Record<string, string | boolean | number | null>) =>
+  audit(tx, actor, { action: what === "category" ? AUDIT_ACTIONS.helpdeskCategoryChanged : AUDIT_ACTIONS.helpdeskFaqChanged, entity: `helpdesk_${what}`, entityId, after })
+
 /** The position after the last item; 0 for the first one, the same as the starter items. */
 async function nextOrder(table: "helpDeskCategory" | "helpDeskFaq", orgId: string) {
   const { _max } = table === "helpDeskCategory"
@@ -87,10 +92,17 @@ export async function saveCategory(actor: Actor, v: CategoryInput, id?: string):
   if (id) {
     const found = await unscopedPrisma.helpDeskCategory.findFirst({ where: { id, orgId: actor.orgId }, select: { id: true } })
     if (!found) throw new UserError("This category was not found. Reload the page.")
-    await unscopedPrisma.helpDeskCategory.update({ where: { id }, data })
+    await unscopedPrisma.$transaction(async (tx) => {
+      await tx.helpDeskCategory.update({ where: { id }, data })
+      await log(tx, actor, "category", id, data)
+    })
     return "Category saved"
   }
-  await unscopedPrisma.helpDeskCategory.create({ data: { ...data, orgId: actor.orgId, createdById: actor.userId, order: await nextOrder("helpDeskCategory", actor.orgId) } })
+  const order = await nextOrder("helpDeskCategory", actor.orgId)
+  await unscopedPrisma.$transaction(async (tx) => {
+    const made = await tx.helpDeskCategory.create({ data: { ...data, orgId: actor.orgId, createdById: actor.userId, order } })
+    await log(tx, actor, "category", made.id, { ...data, order })
+  })
   return "Category added"
 }
 
@@ -98,7 +110,10 @@ export async function removeCategory(actor: Actor, id: string): Promise<string> 
   mustHr(actor)
   const found = await unscopedPrisma.helpDeskCategory.findFirst({ where: { id, orgId: actor.orgId }, select: { id: true } })
   if (!found) throw new UserError("This category was already removed")
-  await unscopedPrisma.helpDeskCategory.delete({ where: { id } }) // tickets and FAQs keep their history; their link is cleared
+  await unscopedPrisma.$transaction(async (tx) => {
+    await tx.helpDeskCategory.delete({ where: { id } }) // tickets and FAQs keep their history; their link is cleared
+    await log(tx, actor, "category", id, { removed: true })
+  })
   return "Category removed"
 }
 
@@ -107,7 +122,10 @@ export async function moveCategory(actor: Actor, id: string, dir: "up" | "down")
   const all = await unscopedPrisma.helpDeskCategory.findMany({ where: { orgId: actor.orgId }, ...catOrder, select: { id: true } })
   const next = movedOrder(all.map((c) => c.id), id, dir)
   if (!next) return "Nothing to move"
-  await unscopedPrisma.$transaction(next.map((cid, order) => unscopedPrisma.helpDeskCategory.update({ where: { id: cid }, data: { order } })))
+  await unscopedPrisma.$transaction(async (tx) => {
+    for (const [order, cid] of next.entries()) await tx.helpDeskCategory.update({ where: { id: cid }, data: { order } })
+    await log(tx, actor, "category", id, { moved: dir })
+  })
   return "Order updated"
 }
 
@@ -127,10 +145,17 @@ export async function saveFaq(actor: Actor, v: FaqInput, id?: string): Promise<s
   if (id) {
     const found = await unscopedPrisma.helpDeskFaq.findFirst({ where: { id, orgId: actor.orgId }, select: { id: true } })
     if (!found) throw new UserError("This FAQ was not found. Reload the page.")
-    await unscopedPrisma.helpDeskFaq.update({ where: { id }, data })
+    await unscopedPrisma.$transaction(async (tx) => {
+      await tx.helpDeskFaq.update({ where: { id }, data })
+      await log(tx, actor, "faq", id, data)
+    })
     return "FAQ saved"
   }
-  await unscopedPrisma.helpDeskFaq.create({ data: { ...data, orgId: actor.orgId, createdById: actor.userId, order: await nextOrder("helpDeskFaq", actor.orgId) } })
+  const order = await nextOrder("helpDeskFaq", actor.orgId)
+  await unscopedPrisma.$transaction(async (tx) => {
+    const made = await tx.helpDeskFaq.create({ data: { ...data, orgId: actor.orgId, createdById: actor.userId, order } })
+    await log(tx, actor, "faq", made.id, { ...data, order })
+  })
   return "FAQ added"
 }
 
@@ -138,7 +163,10 @@ export async function removeFaq(actor: Actor, id: string): Promise<string> {
   mustHr(actor)
   const found = await unscopedPrisma.helpDeskFaq.findFirst({ where: { id, orgId: actor.orgId }, select: { id: true } })
   if (!found) throw new UserError("This FAQ was already removed")
-  await unscopedPrisma.helpDeskFaq.delete({ where: { id } })
+  await unscopedPrisma.$transaction(async (tx) => {
+    await tx.helpDeskFaq.delete({ where: { id } })
+    await log(tx, actor, "faq", id, { removed: true })
+  })
   return "FAQ removed"
 }
 
@@ -147,7 +175,10 @@ export async function moveFaq(actor: Actor, id: string, dir: "up" | "down"): Pro
   const all = await unscopedPrisma.helpDeskFaq.findMany({ where: { orgId: actor.orgId }, orderBy: [{ order: "asc" }, { createdAt: "asc" }], select: { id: true } })
   const next = movedOrder(all.map((f) => f.id), id, dir)
   if (!next) return "Nothing to move"
-  await unscopedPrisma.$transaction(next.map((fid, order) => unscopedPrisma.helpDeskFaq.update({ where: { id: fid }, data: { order } })))
+  await unscopedPrisma.$transaction(async (tx) => {
+    for (const [order, fid] of next.entries()) await tx.helpDeskFaq.update({ where: { id: fid }, data: { order } })
+    await log(tx, actor, "faq", id, { moved: dir })
+  })
   return "Order updated"
 }
 

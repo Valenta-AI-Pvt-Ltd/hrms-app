@@ -8,11 +8,11 @@ import { orgMonthKey } from "@/lib/dates"
 export async function resolveOrgFromHost(host: string): Promise<Organization | null> {
   const appBase = process.env.NEXT_PUBLIC_APP_BASE_DOMAIN ?? "localhost:3000"
   if (!host.endsWith(appBase) && host !== appBase) {
-    return unscopedPrisma.organization.findFirst({ where: { domain: host } })
+    return unscopedPrisma.organization.findFirst({ where: { domain: host, sandboxOfId: null } })
   }
   const slug = host.replace(`.${appBase}`, "").split(".")[0]
   if (!slug || slug === "app" || host === appBase) return null
-  return unscopedPrisma.organization.findUnique({ where: { slug } })
+  return unscopedPrisma.organization.findUnique({ where: { slug, sandboxOfId: null } })
 }
 
 export const getOrg = cache(async (orgSlug: string): Promise<Organization | null> => {
@@ -54,9 +54,12 @@ export async function checkSeatLimit(orgId: string) {
   return { allowed: used < max, current: used, max }
 }
 
+/** The assistant costs real money in a sandbox too, so its calls count for the real company. */
+const payerOf = async (orgId: string) => (await unscopedPrisma.organization.findUnique({ where: { id: orgId }, select: { sandboxOfId: true } }))?.sandboxOfId ?? orgId
+
 export async function checkAIQuota(orgId: string) {
   const org = await unscopedPrisma.organization.findUnique({
-    where: { id: orgId },
+    where: { id: await payerOf(orgId) },
     select: { aiCallsQuota: true, aiCallsUsed: true },
   })
   const quota = org?.aiCallsQuota ?? 10000
@@ -64,7 +67,8 @@ export async function checkAIQuota(orgId: string) {
   return { allowed: used < quota, used, quota }
 }
 
-export async function incrementAIUsage(orgId: string, calls = 1) {
+export async function incrementAIUsage(usedBy: string, calls = 1) {
+  const orgId = await payerOf(usedBy)
   const { timezone } = await getOrgSettings(orgId)
   const period = orgMonthKey(timezone) // the usage month follows the workspace's calendar
   await Promise.all([

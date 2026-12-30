@@ -7,7 +7,8 @@ import { z } from "zod"
 import { hash } from "bcryptjs"
 import { unscopedPrisma } from "@/lib/prisma"
 import { allowCall, clearFailures, clientIp } from "@/lib/rate-limit"
-import { esc, mailIsOn, sendMail } from "@/lib/mail"
+import { esc, mailIsOn } from "@/lib/mail"
+import { sendOrgMail } from "@/lib/org-mail"
 
 const RESET_MINUTES = 30
 const MIN_PASSWORD = 10 // the same rules as signing up and accepting an invite
@@ -43,8 +44,8 @@ const emailHtml = (name: string, workspace: string, link: string) => `
 async function sendResetLinks(email: string, base: string) {
   try {
     const users = await unscopedPrisma.user.findMany({
-      where: { email: { equals: email, mode: "insensitive" }, isActive: true, orgId: { not: null } },
-      select: { id: true, email: true, name: true, org: { select: { name: true } }, employee: { select: { firstName: true } } },
+      where: { email: { equals: email, mode: "insensitive" }, isActive: true, orgId: { not: null }, org: { is: { sandboxOfId: null } } },
+      select: { id: true, orgId: true, email: true, name: true, org: { select: { name: true } }, employee: { select: { firstName: true } } },
     })
     const results = await Promise.allSettled(users.map(async (u) => {
       const raw = randomBytes(32).toString("hex")
@@ -54,7 +55,7 @@ async function sendResetLinks(email: string, base: string) {
         await tx.passwordReset.create({ data: { userId: u.id, tokenHash: sha(raw), expiresAt: new Date(Date.now() + RESET_MINUTES * 60 * 1000) } })
       })
       const name = u.employee?.firstName || u.name?.split(" ")[0] || "there"
-      await sendMail({ to: u.email, subject: "Reset your password", html: emailHtml(name, u.org?.name ?? "HRMS", `${base}/reset-password?token=${raw}`) })
+      await sendOrgMail(u.orgId, { to: u.email, subject: "Reset your password", html: emailHtml(name, u.org?.name ?? "HRMS", `${base}/reset-password?token=${raw}`) })
     }))
     for (const r of results) if (r.status === "rejected") console.error("[password-reset] a reset link could not be sent", r.reason)
   } catch (e) {

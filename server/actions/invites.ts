@@ -42,6 +42,8 @@ export async function createInvite(
   try {
     const actor = await requireActor(orgSlug, HR_ROLES)
 
+    if (actor.sandbox) throw new UserError("People in a sandbox cannot sign in, so there is no invite link. Use “Acting as” at the top of the page to see the app as them.")
+
     const id = z.string().min(1).max(100).safeParse(employeeId)
     if (!id.success) throw new UserError("Employee not found")
 
@@ -111,7 +113,7 @@ export async function acceptInvite(
     if (!invite || invite.usedAt || invite.expiresAt < new Date()) return failed(INVALID_LINK)
 
     const user = await unscopedPrisma.user.findFirst({
-      where: { orgId: invite.orgId, email: invite.email },
+      where: { orgId: invite.orgId, email: invite.email, org: { is: { sandboxOfId: null } } },
     })
     if (!user || !user.isActive || user.passwordHash) return failed(INVALID_LINK)
 

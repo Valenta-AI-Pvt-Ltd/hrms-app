@@ -4,8 +4,9 @@ import { alertFor, alertText, type AlertKind } from "@/lib/attendance-alerts"
 import { contextFor, dayOff, loadCalendar } from "@/lib/holidays"
 import { DAY_MS, formatTime, orgToday, zonedParts } from "@/lib/dates"
 import { leaveOnDay } from "@/lib/loss-of-pay"
-import { esc, sendMail } from "@/lib/mail"
+import { esc } from "@/lib/mail"
 import { notifyEmployee } from "@/lib/notify"
+import { sendOrgMail } from "@/lib/org-mail"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
 import { parseShift } from "@/lib/shift"
@@ -176,7 +177,7 @@ async function emailDue(orgId: string, slug: string, tz: string, today: Date): P
     })
     if (!list.length) continue
     try {
-      const sent = await sendMail({ to: m.user.email, subject: subjectFor(list), html: emailFor(m.firstName, list, today, slug) })
+      const sent = await sendOrgMail(orgId, { to: m.user.email, subject: subjectFor(list), html: emailFor(m.firstName, list, today, slug) })
       if (sent === "off") {
         await free(ids) // email is not set up: nothing was sent
         continue
@@ -219,9 +220,9 @@ function emailFor(firstName: string, list: Found[], today: Date, slug: string) {
 </div>`
 }
 
-/** Every workspace, one after another. For the scheduled call. */
+/** Every real workspace, one after another. For the scheduled call. Sandboxes are left out. */
 export async function runAllAttendanceAlerts(now: Date = new Date()) {
-  const orgs = await unscopedPrisma.organization.findMany({ select: { id: true } })
+  const orgs = await unscopedPrisma.organization.findMany({ where: { sandboxOfId: null }, select: { id: true } })
   let alerts = 0
   let emails = 0
   for (const o of orgs) {

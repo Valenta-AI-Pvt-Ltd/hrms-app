@@ -14,6 +14,9 @@ type Props = {
   userImage: string | null
   role: string
   unread: number
+  /** Inside a sandbox: marked in the menu, and with a banner above every page. */
+  sandbox?: boolean
+  banner?: React.ReactNode
   children: React.ReactNode
 }
 
@@ -22,7 +25,7 @@ type Props = {
  * Desktop (lg+): fixed sidebar on the left, always open.
  * Phone / tablet: sidebar hidden, opened from the menu button in the top bar.
  */
-export function AppShell({ children, unread, ...user }: Props) {
+export function AppShell({ children, unread, sandbox = false, banner, ...user }: Props) {
   const pathname = usePathname()
   // The menu is opened "for" the page it was opened on, so it closes by itself
   // as soon as the user moves to another page (link, back or forward).
@@ -47,7 +50,7 @@ export function AppShell({ children, unread, ...user }: Props) {
 
   return (
     <div className="min-h-screen bg-page">
-      <Sidebar orgSlug={user.orgSlug} orgName={user.orgName} plan={user.plan} role={user.role} open={menuOpen} onClose={() => setMenuOpen(false)} />
+      <Sidebar orgSlug={user.orgSlug} orgName={user.orgName} plan={user.plan} role={user.role} sandbox={sandbox} open={menuOpen} onClose={() => setMenuOpen(false)} />
 
       {menuOpen && (
         <div
@@ -69,6 +72,7 @@ export function AppShell({ children, unread, ...user }: Props) {
       />
 
       <main className="lg:pl-60 3xl:pl-72 pt-14 print:p-0">
+        {banner}
         <div className="mx-auto w-full max-w-[1920px] px-4 py-5 sm:px-6 lg:px-8 lg:py-6 print:p-0">
           {children}
         </div>
