@@ -5,7 +5,7 @@ import { compare, hash } from "bcryptjs"
 
 const url = process.env.TEST_DATABASE_URL
 const enabled = Boolean(url) && process.env.DATABASE_URL === url
-const db = enabled ? new PrismaClient({ datasourceUrl: url }) : (null as unknown as PrismaClient)
+const db = (enabled ? (new PrismaClient({ datasourceUrl: url }) as unknown) : null) as PrismaClient
 
 // Every email is kept here instead of being sent
 const outbox = vi.hoisted(() => ({ mails: [] as { to: string; subject: string; html: string }[], failNext: 0, jobs: [] as Promise<unknown>[] }))

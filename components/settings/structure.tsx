@@ -10,14 +10,15 @@ import {
   createLocation, updateLocation, deleteLocation, saveGeofenceMode,
 } from "@/server/actions/locations"
 import type { StructureResult } from "@/lib/org-structure"
+import { INDIA_STATES, isIndia } from "@/lib/india-states"
 import { DEFAULT_RADIUS_M, GEOFENCE_MODE_TEXT, GEOFENCE_MODES, MAX_RADIUS_M, MIN_RADIUS_M, type GeofenceMode } from "@/lib/geofence"
 
 export type DeptRow = { id: string; name: string; code: string; people: number; children: number; postings: number }
-export type LocRow = { id: string; name: string; city: string; country: string; timezone: string; latitude: number | null; longitude: number | null; radiusM: number; people: number; holidays: number }
+export type LocRow = { id: string; name: string; city: string; country: string; state: string | null; timezone: string; latitude: number | null; longitude: number | null; radiusM: number; people: number; holidays: number }
 
-type LocValues = { name: string; city: string; country: string; timezone: string; latitude: string; longitude: string; radiusM: string }
+type LocValues = { name: string; city: string; country: string; state: string; timezone: string; latitude: string; longitude: string; radiusM: string }
 const locValues = (l: LocRow): LocValues => ({
-  name: l.name, city: l.city, country: l.country, timezone: l.timezone,
+  name: l.name, city: l.city, country: l.country, state: l.state ?? "", timezone: l.timezone,
   latitude: l.latitude === null ? "" : String(l.latitude), longitude: l.longitude === null ? "" : String(l.longitude), radiusM: String(l.radiusM),
 })
 
@@ -103,6 +104,15 @@ function LocForm({
       <label className="text-xs text-muted">City<RequiredMark /><input required maxLength={80} className={input} value={f.city} onChange={set("city")} /></label>
       <label className="text-xs text-muted">Country<RequiredMark /><input required maxLength={60} className={input} value={f.country} onChange={set("country")} /></label>
       <label className="text-xs text-muted">Time zone<RequiredMark /><input required className={input} value={f.timezone} onChange={set("timezone")} placeholder="Asia/Kolkata" /></label>
+      {isIndia(f.country) && (
+        <label className="text-xs text-muted sm:col-span-2">
+          State (needed for payroll)
+          <select className={input} value={f.state} onChange={(e) => setF({ ...f, state: e.target.value })}>
+            <option value="">Not chosen</option>
+            {Object.entries(INDIA_STATES).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+          </select>
+        </label>
+      )}
       <fieldset className="grid gap-3 border-t border-line pt-3 sm:col-span-2 sm:grid-cols-3">
         <legend className="pt-3 text-xs font-semibold text-ink">Office on the map (for check-in by location)</legend>
         <p className="text-xs text-muted sm:col-span-3">Leave latitude and longitude blank to not check location for this office. You can copy them from Google Maps (right-click the office).</p>
@@ -223,7 +233,7 @@ export function Structure({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <span className="font-medium text-ink">{l.name}</span>{" "}
-                      <span className="text-xs text-muted">{l.city}, {l.country} · {l.timezone}</span>
+                      <span className="text-xs text-muted">{l.city}, {l.state ? `${INDIA_STATES[l.state] ?? l.state}, ` : ""}{l.country} · {l.timezone}</span>
                       <p className="text-xs text-muted">
                         {l.latitude !== null && l.longitude !== null
                           ? `On the map · ${l.latitude.toFixed(5)}, ${l.longitude.toFixed(5)} · area ${l.radiusM} m`
@@ -265,7 +275,7 @@ export function Structure({
         </div>
         {editing === "l:new" ? (
           <LocForm
-            initial={{ name: "", city: "", country: "India", timezone: "Asia/Kolkata", latitude: "", longitude: "", radiusM: String(DEFAULT_RADIUS_M) }}
+            initial={{ name: "", city: "", country: "India", state: "", timezone: "Asia/Kolkata", latitude: "", longitude: "", radiusM: String(DEFAULT_RADIUS_M) }}
             submitLabel="Add location"
             pending={pending}
             onCancel={() => setEditing(null)}

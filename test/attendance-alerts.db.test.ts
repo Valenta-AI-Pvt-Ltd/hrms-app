@@ -7,7 +7,7 @@ import { PrismaClient, type Role } from "@prisma/client"
 
 const url = process.env.TEST_DATABASE_URL
 const enabled = Boolean(url) && process.env.DATABASE_URL === url
-const db = enabled ? new PrismaClient({ datasourceUrl: url }) : (null as unknown as PrismaClient)
+const db = (enabled ? (new PrismaClient({ datasourceUrl: url }) as unknown) : null) as PrismaClient
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }))
 
 const stamp = Date.now()

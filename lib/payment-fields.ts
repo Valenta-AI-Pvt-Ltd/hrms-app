@@ -20,6 +20,7 @@ export const PAYMENT_FIELDS: PaymentField[] = [
   { key: "aadhaar", label: "Aadhaar number", max: 12, hidden: true, pattern: /^[2-9]\d{11}$/, hint: "must be 12 digits" },
   { key: "uan", label: "UAN number", max: 12, hidden: true, pattern: /^\d{12}$/, hint: "must be 12 digits" },
   { key: "pfNumber", label: "PF number (India only)", max: 30, hidden: true, pattern: /^[A-Z0-9/-]{5,30}$/, hint: "must be 5 to 30 letters and digits" },
+  { key: "esiNumber", label: "ESI number (India only)", max: 10, hidden: true, pattern: /^\d{10}$/, hint: "must be 10 digits" },
 ]
 
 /** Only filled-in details are kept. */

@@ -111,7 +111,7 @@ export async function writeItem(tx: Tx, actor: Actor, w: Write, opt: WriteOption
       return now.id
     }
     case "location": {
-      const data = f as unknown as { name: string; city: string; country: string; timezone: string; latitude: number | null; longitude: number | null; radiusM: number }
+      const data = f as unknown as { name: string; city: string; country: string; state: string | null; timezone: string; latitude: number | null; longitude: number | null; radiusM: number }
       if (w.kind === "CREATED") {
         const l = await tx.location.create({ data: { ...data, orgId } })
         await log(AUDIT_ACTIONS.locationCreated, "location", l.id, null, f)

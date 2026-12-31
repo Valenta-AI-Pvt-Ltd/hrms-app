@@ -104,8 +104,8 @@ async function main() {
   for (const d of DEPTS) dept[d.code] = (await prisma.department.create({ data: { orgId, name: d.name, code: d.code } })).id
 
   const loc: Record<string, string> = {}
-  loc.pune = (await prisma.location.create({ data: { orgId, name: "Pune HQ", city: "Pune" } })).id
-  loc.mumbai = (await prisma.location.create({ data: { orgId, name: "Mumbai Office", city: "Mumbai" } })).id
+  loc.pune = (await prisma.location.create({ data: { orgId, name: "Pune HQ", city: "Pune", state: "MH" } })).id
+  loc.mumbai = (await prisma.location.create({ data: { orgId, name: "Mumbai Office", city: "Mumbai", state: "MH" } })).id
   loc.london = (await prisma.location.create({ data: { orgId, name: "London Office", city: "London", country: "United Kingdom", timezone: "Europe/London" } })).id
 
   // Holidays: workspace-wide ones, plus one that only applies to London

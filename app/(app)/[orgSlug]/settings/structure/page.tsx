@@ -39,7 +39,7 @@ export default async function StructurePage({ params }: { params: Promise<{ orgS
         }))}
         locations={locations.map((l) => ({
           id: l.id, name: l.name, city: l.city, country: l.country, timezone: l.timezone,
-          latitude: l.latitude, longitude: l.longitude, radiusM: l.radiusM,
+          state: l.state, latitude: l.latitude, longitude: l.longitude, radiusM: l.radiusM,
           people: l._count.employees, holidays: l._count.holidays,
         }))}
         geofence={geofence}

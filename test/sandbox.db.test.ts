@@ -5,7 +5,7 @@ import type { ShownChange } from "@/lib/sandbox"
 
 const url = process.env.TEST_DATABASE_URL
 const enabled = Boolean(url) && process.env.DATABASE_URL === url
-const db = enabled ? new PrismaClient({ datasourceUrl: url }) : (null as unknown as PrismaClient)
+const db = (enabled ? (new PrismaClient({ datasourceUrl: url }) as unknown) : null) as PrismaClient
 
 // Everything that would really leave the app lands here. A sandbox must never add to it.
 const sent = vi.hoisted(() => ({ mails: [] as { to: string }[] }))

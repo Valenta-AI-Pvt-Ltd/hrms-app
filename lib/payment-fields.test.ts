@@ -9,7 +9,7 @@ describe("payment fields", () => {
     })
   })
   it("refuses wrong numbers without repeating them", () => {
-    const wrong: Record<string, string>[] = [{ aadhaar: "1234" }, { ifsc: "HDFC1001234" }, { accountNumber: "12-34" }, { uan: "1".repeat(13) }]
+    const wrong: Record<string, string>[] = [{ aadhaar: "1234" }, { ifsc: "HDFC1001234" }, { accountNumber: "12-34" }, { uan: "1".repeat(13) }, { esiNumber: "123456789" }]
     for (const bad of wrong) {
       const r = paymentChanges({}, bad)
       expect(r.ok).toBe(false)

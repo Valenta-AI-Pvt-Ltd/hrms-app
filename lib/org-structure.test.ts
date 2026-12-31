@@ -34,6 +34,17 @@ describe("parseDepartment", () => {
   })
 })
 
+describe("the state of a location", () => {
+  const pune = { name: "Pune HQ", city: "Pune", country: "India", timezone: "Asia/Kolkata" }
+  const state = (v: object) => { const p = parseLocation({ ...pune, ...v }); return p.ok ? p.value.state : p.message }
+  it("is a code from the list, or empty", () => {
+    expect(state({ state: "MH" })).toBe("MH")
+    expect([state({}), state({ state: "" }), state({ state: null })]).toEqual([null, null, null])
+    expect([state({ state: "Maharashtra" }), state({ state: "toString" })]).toEqual(["Choose a state from the list", "Choose a state from the list"])
+  })
+  it("is not kept outside India", () => expect(state({ country: "United Kingdom", timezone: "Europe/London", state: "MH" })).toBeNull())
+})
+
 describe("parseLocation", () => {
   const good = { name: "Bangalore office", city: "Bangalore", country: "India", timezone: "Asia/Kolkata" }
 
