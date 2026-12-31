@@ -47,18 +47,30 @@ async function whoCanBeSeen(actor: Actor): Promise<{ scope: LopReport["scope"]; 
 
 /** Everything for one month: each person's figures and, when asked, their days. */
 async function compute(actor: Actor, month: string | undefined, only?: string) {
-  const { orgId } = actor
+  const may = await whoCanBeSeen(actor)
+  if (only && may.ids && !may.ids.has(only)) throw new UserError("You cannot see this person's loss of pay")
+  return { ...(await computeFor(actor.orgId, month, only ? [only] : may.ids && [...may.ids])), scope: may.scope }
+}
+
+/** For the payroll job, which has no signed-in person and has checked its own permission. */
+export async function unpaidDaysFor(orgId: string, month: string, employeeIds: string[]) {
+  const c = await computeFor(orgId, month, employeeIds)
+  return new Map(c.perPerson.map((p) => [p.line.employeeId, {
+    unpaid: p.days.map((d) => ({ date: d.row.date, days: d.lop.unpaidLeave + d.lop.overBalance + d.lop.absent + d.lop.noCheckout })).filter((d) => d.days > 0),
+    adjusted: p.line.adjusted, working: p.days.filter((d) => !d.off).map((d) => d.row.date),
+  }]))
+}
+
+/** ids: null for everybody. The caller checks who may see them. */
+async function computeFor(orgId: string, month: string | undefined, ids: string[] | null) {
   const tz = (await getOrgSettings(orgId)).timezone
   const today = orgToday(tz)
   const todayIso = isoDay(today)
   const m = readMonth(month, todayIso)
-  const may = await whoCanBeSeen(actor)
-  if (only && may.ids && !may.ids.has(only)) throw new UserError("You cannot see this person's loss of pay")
-
   const people = await unscopedPrisma.employee.findMany({
     where: {
       orgId,
-      ...(only ? { id: only } : may.ids ? { id: { in: [...may.ids] } } : {}),
+      ...(ids ? { id: { in: ids } } : {}),
       OR: [{ joinDate: null }, { joinDate: { lte: m.to } }],
       AND: [{ OR: [{ exitDate: null }, { exitDate: { gte: m.from } }] }],
     },
@@ -69,19 +81,19 @@ async function compute(actor: Actor, month: string | undefined, only?: string) {
     },
     orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
   })
-  const ids = people.map((p) => p.id)
+  const found = people.map((p) => p.id)
   const [records, leaves, checkedIn, adjustments] = await Promise.all([
-    unscopedPrisma.attendanceRecord.findMany({ where: { orgId, employeeId: { in: ids }, date: { gte: m.from, lte: m.to } } }),
+    unscopedPrisma.attendanceRecord.findMany({ where: { orgId, employeeId: { in: found }, date: { gte: m.from, lte: m.to } } }),
     unscopedPrisma.leaveRequest.findMany({
-      where: { orgId, employeeId: { in: ids }, status: { in: ["APPROVED", "AUTO_APPROVED"] }, fromDate: { lte: m.to }, toDate: { gte: m.from } },
+      where: { orgId, employeeId: { in: found }, status: { in: ["APPROVED", "AUTO_APPROVED"] }, fromDate: { lte: m.to }, toDate: { gte: m.from } },
       select: { id: true, employeeId: true, fromDate: true, toDate: true, isHalfDay: true, fromHalf: true, toHalf: true, lopDays: true, leaveType: { select: { name: true, isPaid: true } } },
       orderBy: { createdAt: "asc" },
     }),
     unscopedPrisma.attendanceRecord.findMany({
-      where: { orgId, employeeId: { in: ids }, checkIn: { not: null }, date: { gte: new Date(m.from.getTime() - TRACKED_DAYS * DAY_MS), lte: m.to } },
+      where: { orgId, employeeId: { in: found }, checkIn: { not: null }, date: { gte: new Date(m.from.getTime() - TRACKED_DAYS * DAY_MS), lte: m.to } },
       select: { employeeId: true }, distinct: ["employeeId"],
     }),
-    unscopedPrisma.lopAdjustment.findMany({ where: { orgId, employeeId: { in: ids }, month: m.from }, orderBy: { createdAt: "asc" } }),
+    unscopedPrisma.lopAdjustment.findMany({ where: { orgId, employeeId: { in: found }, month: m.from }, orderBy: { createdAt: "asc" } }),
   ])
   // Loss of pay is the last working days of a leave, so the calendar covers the whole leave
   const first = Math.min(m.from.getTime(), ...leaves.map((l) => l.fromDate.getTime()))
@@ -101,7 +113,7 @@ async function compute(actor: Actor, month: string | undefined, only?: string) {
       const bits = mine.filter((l) => l.fromDate <= date && l.toDate >= date).flatMap((l) => leaveOnDay(ctx, l, date, shares.get(l.id)))
       const off = dayOff(ctx, date)
       const row = attendanceDay({ date, today, off, record: record.get(`${p.id}|${date.getTime()}`), leaves: bits, joined: p.joinDate, left: p.exitDate })
-      return { row, lop: lopOfDay(row, bits, tracked.has(p.id), !!off, date.getTime() < today.getTime()) }
+      return { row, off: !!off, lop: lopOfDay(row, bits, tracked.has(p.id), !!off, date.getTime() < today.getTime()) }
     })
     const adjusted = adjustments.filter((a) => a.employeeId === p.id).reduce((a, x) => a + x.days, 0)
     const line: LopLine = {
@@ -112,7 +124,7 @@ async function compute(actor: Actor, month: string | undefined, only?: string) {
   })
   const fmt = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })
   return {
-    month: m.month, monthText: fmt.format(m.from), from: m.from, todayIso, scope: may.scope, perPerson,
+    month: m.month, monthText: fmt.format(m.from), from: m.from, todayIso, perPerson,
     adjustments: adjustments.map((a) => ({ id: a.id, employeeId: a.employeeId, days: a.days, reason: a.reason, by: by(a.createdById), at: a.createdAt.toISOString() })),
   }
 }

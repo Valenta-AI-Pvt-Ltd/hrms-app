@@ -19,6 +19,18 @@ const STATE: Record<MonthState, [string, string]> = {
 }
 export const StateChip = ({ state }: { state: MonthState }) => <span className={cn("whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold", STATE[state][1])}>{STATE[state][0]}</span>
 
+/** The two pages of one month */
+export function MonthTabs({ orgSlug, month, page }: { orgSlug: string; month: string; page: "inputs" | "run" }) {
+  const base = `/${orgSlug}/payroll/months/${month}`
+  return (
+    <nav aria-label="Pages of the month" className="flex gap-1 border-b border-line">
+      {([["inputs", "1. Inputs", base], ["run", "2. Calculated salaries", `${base}/run`]] as const).map(([k, label, href]) => (
+        <Link key={k} href={href} aria-current={k === page ? "page" : undefined} className={cn("-mb-px border-b-2 px-3 py-2 text-sm font-semibold", k === page ? "border-brand text-brand" : "border-transparent text-muted hover:text-ink")}>{label}</Link>
+      ))}
+    </nav>
+  )
+}
+
 export function MonthList({ orgSlug, data, admin }: { orgSlug: string; data: Months; admin: boolean }) {
   const [opening, setOpening] = useState(false), router = useRouter(), show = useDisplay(), base = `/${orgSlug}/payroll`
   return (

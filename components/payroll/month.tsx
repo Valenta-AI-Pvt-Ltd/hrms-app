@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils"
 import { addOneTimeComponents, closePayrollInputs, importPayrollInputs, openPayrollMonth, removePayrollInput, savePayrollInput } from "@/server/actions/payroll/months"
 import type { MonthImportLine, MonthInputs, MonthRow } from "@/server/payroll/months"
 import { ImportPanel } from "./import-panel"
-import { MonthDates, StateChip } from "./months"
+import { MonthDates, MonthTabs, StateChip } from "./months"
 
 type Filter = { q: string; show: string }
 type Entry = MonthRow["inputs"][number]
@@ -41,6 +41,7 @@ export function PayrollMonth({ orgSlug, data, filter, admin }: { orgSlug: string
   ]
   return (
     <div className="space-y-3">
+      <MonthTabs orgSlug={orgSlug} month={p.month} page="inputs" />
       <section className="rounded-2xl border border-line bg-white p-4 sm:p-5">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           <StateChip state={p.state} />

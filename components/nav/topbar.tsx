@@ -41,6 +41,7 @@ const SUB_LABELS: Record<string, string> = {
   directory: "Directory",
   salaries: "Salaries",
   months: "Months",
+  run: "Calculated salaries",
   structures: "Salary structures",
   settings: "Settings",
   "org-chart": "Org chart",

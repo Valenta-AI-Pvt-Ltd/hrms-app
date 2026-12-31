@@ -69,3 +69,9 @@ export const importMonthInput = z.object({
     amount: z.preprocess(empty, amount.optional()), hours: z.preprocess(empty, hours.optional()), reason,
   }).refine(either, "Enter an amount or hours, not both")).min(1, "The file has no rows").max(1000, "Import up to 1000 rows at a time"),
 })
+
+// ---- Runs
+
+export const calculateInput = z.object({ periodId: id, employeeIds: z.array(id).min(1).max(200).optional() })
+export const runPersonInput = z.object({ runId: id, employeeId: id })
+export const acceptInput = z.object({ issueId: id, reason })

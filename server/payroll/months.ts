@@ -12,9 +12,9 @@ import { nameOf, PAID_HERE, payGroup, today } from "@/server/payroll/salaries"
 import { lock, toDay } from "@/server/payroll/structures"
 
 export const OVERTIME = "OVERTIME" // the only component that takes hours
-const monthName = (month: string) => new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(toDay(firstDay(month)))
+export const monthName = (month: string) => new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(toDay(firstDay(month)))
 /** From here on the results of a run are fixed, so its inputs are too */
-const FIXED = { in: ["SUBMITTED", "APPROVED", "LOCKED", "PAID"] } satisfies Prisma.EnumPayrollRunStatusFilter
+export const FIXED = { in: ["SUBMITTED", "APPROVED", "LOCKED", "PAID"] } satisfies Prisma.EnumPayrollRunStatusFilter
 
 // ---- Months
 
@@ -66,7 +66,7 @@ export async function openPeriod({ tx, actor, log }: PayrollContext, d: { month:
 }
 
 /** Waits for other changes of this month, then reads it. */
-async function period(tx: PayrollTx, orgId: string, id: string) {
+export async function period(tx: PayrollTx, orgId: string, id: string) {
   await lock(tx, `payroll-month:${id}`)
   const p = await tx.payrollPeriod.findFirst({ where: { id, orgId } })
   if (!p) throw notFound()
@@ -115,7 +115,7 @@ export async function addUsualComponents({ tx, actor, log }: PayrollContext) {
   return { message: count ? `${count} components added` : "These components are already there" }
 }
 
-const worksIn = (month: string): Prisma.EmployeeWhereInput => ({
+export const worksIn = (month: string): Prisma.EmployeeWhereInput => ({
   employmentType: PAID_HERE.employmentType, joinDate: { lte: toDay(lastDay(month)) },
   OR: [{ exitDate: { gte: toDay(firstDay(month)) } }, { exitDate: null, status: { not: "SEPARATED" } }],
 })

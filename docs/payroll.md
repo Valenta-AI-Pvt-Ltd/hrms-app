@@ -12,10 +12,11 @@ The full design, with the greytHR research, the legal sources and the open quest
 | 5 | Engines, legal rules, golden cases | Built. Open until the payroll adviser has confirmed the rules and the examples |
 | 6 | Components, structures, salaries, revisions | Done |
 | 7 | Months, inputs, loss of pay, CSV import | Done |
-| 8 | Jobs and calculation of a month | Next |
-| 9 to 14 | Approval, payslips, tax declarations, payment | Not started |
+| 8 | Jobs and calculation of a month | Done |
+| 9 | Review, approval, lock | Next |
+| 10 to 14 | payslips, tax declarations, payment | Not started |
 
-The screens are Payroll > Months, Salaries, Structures and Settings, for Super Admin and HR Admin. An HR manager sees only Months, without amounts and reasons. Nothing calculates a payroll or pays a salary yet.
+The screens are Payroll > Months, Salaries, Structures and Settings, for Super Admin and HR Admin. An HR manager sees only Months, without amounts and reasons. Nothing pays a salary yet.
 
 ## Decisions
 
@@ -75,6 +76,20 @@ The scheduler route comes with phase 8. It has no signed-in person, so it is not
 - Nobody can enter an input for themselves. A removed input stays in the table with its reason.
 - Loss of pay is not stored here. The page reads it live from `server/loss-of-pay.ts` (leave and attendance), so there is one source. While the inputs are closed, HR cannot change loss of pay corrections of that month. Approved leave and attendance can still change the days, so phase 8 must keep the days it used in the run.
 - `syncInputs` has no work yet. Travel costs, claims and loans come with phase 11, and the HRMS has no overtime hours to copy.
+
+## Calculation of a month
+
+`Payroll > Months > a month > Calculated salaries`. An admin starts it as often as needed until the payroll is sent for approval. The first calculation creates the run. An HR manager sees only the problems.
+
+- **Jobs.** `startCalculation` in `server/payroll/runs.ts` writes one row in `payroll_jobs` for every 25 people. `after()` starts the work once the answer is sent. A worker takes a job with `FOR UPDATE SKIP LOCKED`, so two servers never calculate the same people together.
+- **A stopped server.** A job is locked for two minutes. After that anybody may take it, up to three times. Then the run becomes FAILED, and an admin can start it again. A job replaces the results of its people in one transaction, so doing it twice gives the same result.
+- **Who continues the work.** The page asks for the progress every two seconds, and that request also restarts waiting work. `/api/cron/payroll` does the same when no page is open. Call it every 5 minutes with `CRON_SECRET`. `vercel.json` has it only once a day, because a free Vercel plan allows no more. Docker has no scheduler, so set one up outside.
+- **One person.** An error of one person becomes a problem of that person and does not stop the others. From the panel of a person only that person is calculated again.
+- **Problems.** `BLOCKING` must be solved. `WARNING` can be accepted with a reason, and stays accepted when the same warning comes back.
+- **What is kept.** Each result has a copy of its inputs, the lines with the way they were calculated, and a fingerprint. The PAN and the bank account are not in the copy.
+- **The month before** must be locked first. Locking comes in phase 9.
+
+Not there yet: only regular payrolls, no loans or advances (phase 11). April 2027 cannot be calculated until the rule of income tax for 2027-28 is added.
 
 ## Rules in the database
 
