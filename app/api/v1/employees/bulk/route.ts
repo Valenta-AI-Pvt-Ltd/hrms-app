@@ -49,12 +49,14 @@ export async function POST(req: Request) {
     const r = await importRows(key.orgId, parsed.data.employees, dryRun)
     // The page counts rows from 2, under the header of a sheet. Callers of the API count from 0
     const errors = r.errors.map((e) => ({ index: e.row - 2, message: e.message })).sort((a, b) => a.index - b.index)
+    // Some messages are about rows that were saved anyway (without their manager): only rows not saved are skipped
+    const skipped = parsed.data.employees.length - r.okRows
     if (!dryRun && r.okRows > 0) {
       const org = await unscopedPrisma.organization.findUnique({ where: { id: key.orgId }, select: { slug: true } })
       const actor: Actor = { userId: key.createdById, orgId: key.orgId, orgSlug: org?.slug ?? "", role: "SUPER_ADMIN", employeeId: null }
-      await unscopedPrisma.$transaction((tx) => audit(tx, actor, { action: AUDIT_ACTIONS.employeesImportedByApi, entity: "api_key", entityId: key.keyId, after: { created: r.okRows, skipped: errors.length } }))
+      await unscopedPrisma.$transaction((tx) => audit(tx, actor, { action: AUDIT_ACTIONS.employeesImportedByApi, entity: "api_key", entityId: key.keyId, after: { created: r.okRows, skipped } }))
     }
-    return NextResponse.json({ ok: true, dryRun, [dryRun ? "valid" : "created"]: r.okRows, skipped: errors.length, errors }, { headers: { "Cache-Control": "no-store" } })
+    return NextResponse.json({ ok: true, dryRun, [dryRun ? "valid" : "created"]: r.okRows, skipped, errors }, { headers: { "Cache-Control": "no-store" } })
   } catch (e) {
     if (e instanceof ImportError) return fail(409, "not_saved", e.message)
     console.error("[api] employees bulk", e)

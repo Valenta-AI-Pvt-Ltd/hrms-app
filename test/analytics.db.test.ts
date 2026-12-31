@@ -219,7 +219,7 @@ describe.skipIf(!enabled)("Analytics", () => {
     expect(res.status).toBe(200)
     expect(await res.text()).toContain("Late arrivals")
     expect(await db.auditLog.count({ where: { orgId: org.id, action: "export.created" } })).toBe(1)
-    for (const [k, name] of [["admin", "payroll"], ["admin", "constructor"], ["asha", "attendance"]]) expect((await get(k, name)).status).toBe(404)
+    for (const [k, name] of [["admin", "payroll"], ["owner", "payroll"], ["admin", "constructor"], ["asha", "attendance"]]) expect((await get(k, name)).status).toBe(404)
   })
   it("lets only Super Admin and HR Admin change the settings", async () => {
     const { saveAnalyticsSettings, peopleBehindAction } = await import("@/server/actions/analytics")

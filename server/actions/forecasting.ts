@@ -59,9 +59,9 @@ export async function saveScenario(orgSlug: string, input: { forecastId: string;
   })
 }
 
-const moreInput = z.object({ department: z.string().max(80).optional(), metric: z.string().max(40).optional(), status: z.string().max(20).optional(), skip: z.number().int().min(0).max(10_000) })
+const moreInput = z.object({ department: z.string().max(80).optional(), metric: z.string().max(40).optional(), status: z.string().max(20).optional(), before: z.string().min(1).max(40) })
 /** The next few runs of the forecast history, with the same choices as the page. */
-export async function moreHistory(orgSlug: string, input: { department?: string; metric?: string; status?: string; skip: number }): Promise<HistoryPage | { error: string }> {
+export async function moreHistory(orgSlug: string, input: { department?: string; metric?: string; status?: string; before: string }): Promise<HistoryPage | { error: string }> {
   const asked = moreInput.safeParse(input)
   if (!asked.success) return { error: "Could not load more. Open the page again." }
   try {

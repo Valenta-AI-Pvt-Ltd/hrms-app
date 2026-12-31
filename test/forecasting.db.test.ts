@@ -176,11 +176,11 @@ describe.skipIf(!enabled)("Forecasting", () => {
     expect((await page("tiny", "headcount")).tooSmall).toMatch(/at least 10/)
     expect((await page("sa", "attrition", { department: dept.Middle })).tooSmall).toMatch(/at least 25/)
     const seen = await history(await see("lead"), {})
-    expect(seen.runs).toBeGreaterThan(0)
+    expect(seen.rows.length).toBeGreaterThan(0)
     expect(seen.rows.every((r) => r.scope === "Your team" && r.metric !== "attrition")).toBe(true)
     expect((await history(await see("lead"), { metric: "attrition" })).rows.some((r) => r.metric === "attrition")).toBe(false)
     expect((await history(await see("ha"), { metric: "attrition" })).rows.every((r) => r.metric === "attrition")).toBe(true)
-    expect((await history(await see("away"), {})).runs).toBe(0)
+    expect((await history(await see("away"), {})).rows).toHaveLength(0)
   })
 
   it("does not open a forecast of somebody else by its id", async () => {
@@ -218,7 +218,7 @@ describe.skipIf(!enabled)("Forecasting", () => {
     expect(checked.inside).toBeGreaterThan(0)
     // History comes a few runs at a time: read on until the old run turns up
     const all = []
-    for (let skip = 0, more = true; more;) { const h = await history(await see("sa"), { metric: "headcount", skip }); all.push(...h.rows); more = h.shown > skip && h.shown < h.runs; skip = h.shown }
+    for (let before: string | undefined, more = true; more;) { const h = await history(await see("sa"), { metric: "headcount", before }); all.push(...h.rows); more = h.older > 0 && h.rows.length > 0; before = h.rows.at(-1)?.run }
     expect(all.find((r) => r.id === old.id)).toMatchObject({ seen: 2 })
   })
 

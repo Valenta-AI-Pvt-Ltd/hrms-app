@@ -41,7 +41,7 @@ async function load(orgSlug: string, name: string, asked: Asked) {
     if (Object.hasOwn(METRICS, name)) return { w, runs, data: { kind: "metric" as const, metric: name as Metric, page: await metricPage(w, name as Metric, one(asked.id)) } }
     if (name === "scenarios") return { w, runs, data: { kind: "scenarios" as const, page: await scenarios(w) } }
     if (name === "recruitment" || name === "payroll") return { w, runs, data: { kind: "later" as const, page: name as "recruitment" | "payroll" } }
-    if (name === "history") return { w, runs, data: { kind: "history" as const, page: { checked: may(actor, "forecasting.model_performance.view") ? await accuracy(w) : [], list: await history(w, { metric: one(asked.metric), status: one(asked.status), skip: 0 }) } } }
+    if (name === "history") return { w, runs, data: { kind: "history" as const, page: { checked: may(actor, "forecasting.model_performance.view") ? await accuracy(w) : [], list: await history(w, { metric: one(asked.metric), status: one(asked.status) }) } } }
     return { w, runs, data: { kind: "overview" as const, page: await overview(w) } }
   } catch (e) {
     // Not allowed looks the same as not existing. A database failure goes to the error page
@@ -589,7 +589,7 @@ function HistoryView({ c, page: { checked, list: page } }: { c: Ctx; page: Of<"h
       </div>
       {checked.length > 0 && <Accuracy c={c} checked={checked} />}
       {page.rows.length === 0 ? <NoForecast title="Nothing here">There are no forecasts with these choices.</NoForecast> : (
-        <HistoryList key={JSON.stringify([one(c.asked.department), one(c.asked.metric), one(c.asked.status)])} orgSlug={c.orgSlug} first={page} asked={{ department: one(c.asked.department), metric: one(c.asked.metric), status: one(c.asked.status) }} />
+        <HistoryList key={JSON.stringify([one(c.asked.department), one(c.asked.metric), one(c.asked.status), page.older, page.rows[0]?.run])} orgSlug={c.orgSlug} first={page} asked={{ department: one(c.asked.department), metric: one(c.asked.metric), status: one(c.asked.status) }} />
       )}
     </>
   )

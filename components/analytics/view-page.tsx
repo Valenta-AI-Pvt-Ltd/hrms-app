@@ -7,6 +7,7 @@ import { isoDay } from "@/lib/dates"
 import { filterOptions, isActive, loadScope, may, NotAllowed } from "@/server/analytics/scope"
 import { loadView, VIEWS, type ViewName } from "@/server/analytics/views"
 
+export const PAYROLL_OFF = "payroll"
 export const TABS: { id: ViewName; label: string; permission: string }[] = [
   { id: "overview", label: "Overview", permission: "analytics.view" },
   { id: "workforce", label: "Workforce", permission: "analytics.workforce.view" },
@@ -33,7 +34,8 @@ async function load(orgSlug: string, view: ViewName, asked: Asked) {
 
 /** Every page of Analytics: the same frame, with what this person may see of it. */
 export async function ViewPage({ orgSlug, name, asked }: { orgSlug: string; name: string; asked: Asked }) {
-  if (!Object.hasOwn(VIEWS, name)) notFound()
+  // Payroll is switched off until there are pay runs: its tab is greyed out and a direct link finds nothing
+  if (!Object.hasOwn(VIEWS, name) || name === PAYROLL_OFF) notFound()
   const view = name as ViewName
   const { actor, s, page } = await load(orgSlug, view, asked)
   const count = s.all.filter(isActive).length

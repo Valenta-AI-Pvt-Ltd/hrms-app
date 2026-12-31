@@ -13,24 +13,24 @@ import type { HistoryPage, HistoryRow } from "@/server/forecasting/load"
    The first runs come with the page; more are fetched from the server only when asked for. */
 export function HistoryList({ orgSlug, first, asked }: { orgSlug: string; first: HistoryPage; asked: { department?: string; metric?: string; status?: string } }) {
   const [rows, setRows] = useState(first.rows)
-  const [shown, setShown] = useState(first.shown)
+  const [left, setLeft] = useState(first.older)
   const [error, setError] = useState("")
   const [pending, start] = useTransition()
   const runs = [...new Map(rows.map((r) => [r.run, rows.filter((x) => x.run === r.run)])).values()]
   const more = () => start(async () => {
     setError("")
-    const next = await moreHistory(orgSlug, { ...asked, skip: shown })
+    const next = await moreHistory(orgSlug, { ...asked, before: rows.at(-1)!.run })
     if ("error" in next) return setError(next.error)
     const seen = new Set(rows.map((r) => r.id))
     setRows([...rows, ...next.rows.filter((r) => !seen.has(r.id))])
-    setShown(next.shown)
+    setLeft(next.older)
   })
-  const left = Math.max(0, first.runs - shown)
+  const total = runs.length + left
   return (
     <section aria-labelledby="history-head" className="space-y-3">
       <header className="flex flex-wrap items-end justify-between gap-2">
         <div><h2 id="history-head" className="text-base font-bold text-ink">Forecast history</h2><p className="mt-0.5 text-[13px] text-muted">Each run, newest first. Open a result to see that forecast as it was made.</p></div>
-        <p className="text-[13px] text-muted">Showing {shown} of {first.runs} {first.runs === 1 ? "run" : "runs"}</p>
+        <p className="text-[13px] text-muted">Showing {runs.length} of {total} {total === 1 ? "run" : "runs"}</p>
       </header>
       {runs.map((list) => <Run key={list[0].run} orgSlug={orgSlug} list={list} />)}
       <div aria-live="polite" className="flex flex-col items-center gap-2 pt-1">
@@ -40,7 +40,7 @@ export function HistoryList({ orgSlug, first, asked }: { orgSlug: string; first:
             {pending ? "Loading…" : `Show older runs (${left} more)`}
           </button>
         )}
-        {left === 0 && first.runs > first.shown && <p className="text-[13px] text-muted">That is every run.</p>}
+        {left === 0 && runs.length > new Set(first.rows.map((r) => r.run)).size && <p className="text-[13px] text-muted">That is every run.</p>}
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       </div>
     </section>

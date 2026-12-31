@@ -14,7 +14,8 @@ export async function GET(req: Request) {
   if ("response" in started) return started.response
   const { actor, url } = started
   const view = param(url, "view", 20) ?? ""
-  if (!Object.hasOwn(VIEWS, view)) return new NextResponse("Not found", { status: 404 })
+  // Payroll is switched off until there are pay runs, so it cannot be downloaded either
+  if (!Object.hasOwn(VIEWS, view) || view === "payroll") return new NextResponse("Not found", { status: 404 })
   try {
     need(actor, "analytics.export")
     const s = await loadScope(actor, Object.fromEntries(url.searchParams))

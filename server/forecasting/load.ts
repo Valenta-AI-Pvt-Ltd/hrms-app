@@ -183,8 +183,9 @@ export async function accuracy(w: Who): Promise<Checked[]> {
 /** History comes a few runs at a time; the page asks for more when the person wants them */
 export const RUNS_AT_ONCE = 3
 export type HistoryRow = { id: string; run: string; metric: Metric; scope: string; madeOn: string; status: string; message: string | null; method: string | null; accuracy: Accuracy | null; by: string; until: string | null; seen: number; inside: number }
-export type HistoryPage = { rows: HistoryRow[]; runs: number; shown: number }
-export async function history(w: Who, asked: { metric?: string; status?: string; skip?: number }): Promise<HistoryPage> {
+/** older: how many runs come after these. Paged by "older than this run", so a new run in between moves nothing */
+export type HistoryPage = { rows: HistoryRow[]; older: number }
+export async function history(w: Who, asked: { metric?: string; status?: string; before?: string }): Promise<HistoryPage> {
   need(w.actor, "forecasting.history.view")
   const metrics = metricsOf(w.actor)
   const where: Prisma.ForecastWhereInput = {
@@ -194,16 +195,17 @@ export async function history(w: Who, asked: { metric?: string; status?: string;
   }
   // Paged by run, so one run is never split between two loads
   const runWhere: Prisma.ForecastRunWhereInput = { orgId: w.actor.orgId, forecasts: { some: where } }
-  const skip = Math.min(Math.max(0, Math.floor(asked.skip ?? 0)), 10_000)
-  const [runs, picked] = await Promise.all([
-    unscopedPrisma.forecastRun.count({ where: runWhere }),
-    unscopedPrisma.forecastRun.findMany({ where: runWhere, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip, take: RUNS_AT_ONCE, select: { id: true } }),
-  ])
+  const olderThan = async (id: string | undefined): Promise<Prisma.ForecastRunWhereInput> => {
+    const at = id ? await unscopedPrisma.forecastRun.findFirst({ where: { id, orgId: w.actor.orgId }, select: { id: true, createdAt: true } }) : null
+    return at ? { ...runWhere, OR: [{ createdAt: { lt: at.createdAt } }, { createdAt: at.createdAt, id: { lt: at.id } }] } : runWhere
+  }
+  const picked = await unscopedPrisma.forecastRun.findMany({ where: await olderThan(asked.before), orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: RUNS_AT_ONCE, select: { id: true } })
+  const older = picked.length ? await unscopedPrisma.forecastRun.count({ where: await olderThan(picked.at(-1)!.id) }) : 0
   const list = picked.length ? await unscopedPrisma.forecast.findMany({ where: { ...where, runId: { in: picked.map((r) => r.id) } }, orderBy: [{ createdAt: "desc" }, { scope: "asc" }, { id: "asc" }], include: { run: { select: { startedById: true } } } }) : []
   // The real values of each kind and group are in its newest forecast
   const newest = new Map((await unscopedPrisma.forecast.findMany({ where: { orgId: w.actor.orgId, status: "READY", OR: list.length ? list.map((f) => ({ metric: f.metric, scope: f.scope })) : [{ id: "" }] }, orderBy: { createdAt: "desc" }, distinct: ["metric", "scope"], select: { metric: true, scope: true, result: true } })).map((f) => [f.metric + f.scope, f.result as unknown as StoredForecast]))
   return {
-    runs, shown: skip + picked.length,
+    older,
     rows: list.map((f) => {
       const r = f.result as unknown as StoredForecast | null
       const real = r ? compared(r, newest.get(f.metric + f.scope)?.actual ?? []) : []
