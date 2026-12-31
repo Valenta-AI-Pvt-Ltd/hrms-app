@@ -12,7 +12,7 @@ import { startForecast } from "@/server/actions/forecasting"
 const CHECK_EVERY = 4000
 
 /** Title, whose forecast it is, the button to make new ones, and the tabs this person may open. */
-export function ForecastHeader({ orgSlug, role, scope, tabs, canRun, active, failed, file, shownSince }: { orgSlug: string; role: string; scope: string; tabs: { id: string; label: string }[]; canRun: boolean; active: boolean; failed: string | null; file: string | null; shownSince: string | null }) {
+export function ForecastHeader({ orgSlug, role, scope, tabs, canRun, active, failed, file, shownSince }: { orgSlug: string; role: string; scope: string; tabs: { id: string; label: string; off?: string }[]; canRun: boolean; active: boolean; failed: string | null; file: string | null; shownSince: string | null }) {
   const path = usePathname(), sp = useSearchParams(), router = useRouter()
   const { pending, message, run } = useRun()
   const base = `/${orgSlug}/forecasting`
@@ -36,7 +36,7 @@ export function ForecastHeader({ orgSlug, role, scope, tabs, canRun, active, fai
             {canRun && <button type="button" disabled={pending || active} onClick={() => run(() => startForecast(orgSlug))} className={headMain}><RefreshCw aria-hidden className={active ? "animate-spin motion-reduce:animate-none" : ""} /> {active ? "Making forecasts…" : "Run forecast"}</button>}
           </>
         )}
-        tabs={tabs.map((t) => { const href = t.id === "overview" ? base : `${base}/${t.id}`; return { href: keep(href), label: t.label, on: path === href } })}
+        tabs={tabs.map((t) => { const href = t.id === "overview" ? base : `${base}/${t.id}`; return { href: keep(href), label: t.label, on: path === href, off: t.off } })}
       />
       <RunMessage message={message} onlyErrors={!active} />
       {active && <p role="status" className="flex flex-wrap items-center gap-2.5 rounded-xl border border-[#c9d6ea] bg-white px-4 py-3 text-sm text-ink"><RefreshCw className="h-4 w-4 flex-shrink-0 animate-spin text-brand motion-reduce:animate-none" aria-hidden /><span><b className="font-semibold">A new forecast is being made.</b> {shownSince ? `The one from ${shownSince} stays visible until then. ` : ""}This page updates by itself, and you can leave it.</span></p>}

@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 export const headBtn = "inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-[10px] border border-gray-300 bg-white px-3.5 text-sm font-semibold text-ink hover:border-brand hover:text-brand disabled:opacity-60 [&>svg]:h-4 [&>svg]:w-4"
 export const headMain = "inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-[10px] bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60 [&>svg]:h-4 [&>svg]:w-4"
 
-export type HeadTab = { href: string; label: string; on: boolean }
+export type HeadTab = { href: string; label: string; on: boolean; off?: string } // off: why it cannot be opened yet
 
 export function ModuleHead({ title, role, scope, actions, tabs, label }: { title: string; role?: string; scope: string; actions?: React.ReactNode; tabs?: HeadTab[]; label: string }) {
   return (
@@ -27,7 +27,9 @@ export function ModuleHead({ title, role, scope, actions, tabs, label }: { title
           <ul className="flex flex-wrap gap-x-5">
             {tabs.map((t) => (
               <li key={t.href}>
-                <Link href={t.href} aria-current={t.on ? "page" : undefined} className={cn("-mb-px inline-flex min-h-11 items-center border-b-[3px] px-0.5 text-sm", t.on ? "border-brand font-bold text-ink" : "border-transparent font-medium text-muted hover:text-ink")}>{t.label}</Link>
+                {t.off ? (
+                  <span aria-disabled="true" title={t.off} className="-mb-px inline-flex min-h-11 cursor-not-allowed select-none items-center gap-1.5 border-b-[3px] border-transparent px-0.5 text-sm font-medium text-gray-400">{t.label}<span className="rounded-full bg-gray-100 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-gray-500">Soon</span><span className="sr-only">. {t.off}</span></span>
+                ) : <Link href={t.href} aria-current={t.on ? "page" : undefined} className={cn("-mb-px inline-flex min-h-11 items-center border-b-[3px] px-0.5 text-sm", t.on ? "border-brand font-bold text-ink" : "border-transparent font-medium text-muted hover:text-ink")}>{t.label}</Link>}
               </li>
             ))}
           </ul>

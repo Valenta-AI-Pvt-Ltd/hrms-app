@@ -68,7 +68,7 @@ export async function ForecastPage({ orgSlug, name, asked }: { orgSlug: string; 
     <div className="space-y-5">
       <ForecastHeader
         orgSlug={orgSlug} role={w.actor.role} scope={`${opened?.name ?? w.group.name}, ${people}${date ? `. Forecast made ${w.s.show.on(date)}` : ". No forecast yet"}`}
-        tabs={TABS.filter((t) => (t.id === "payroll" ? mayPayroll(w.actor, w.s.settings) : may(w.actor, t.permission))).map(({ id, label }) => ({ id, label }))} canRun={may(w.actor, "forecasting.run")} active={active} failed={runs[0]?.status === "FAILED" ? runs[0].message ?? "" : null}
+        tabs={TABS.filter((t) => t.id === "payroll" || may(w.actor, t.permission)).map(({ id, label }) => ({ id, label, ...(id === "payroll" ? { off: "Payroll forecast is not available yet. It needs pay data." } : {}) }))} canRun={may(w.actor, "forecasting.run")} active={active} failed={runs[0]?.status === "FAILED" ? runs[0].message ?? "" : null}
         file={made?.result && may(w.actor, "analytics.export") ? made.id : null} shownSince={ready ? w.s.show.day(ready.at, { day: "numeric", month: "long" }) : null}
       />
       {pick && w.groups.length > 1 && data.kind !== "metric" && data.kind !== "scenarios" && data.kind !== "history" && data.kind !== "later" && <div className="flex flex-wrap gap-3"><Department c={c} /></div>}
