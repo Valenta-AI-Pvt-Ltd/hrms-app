@@ -29,6 +29,8 @@ const securityHeaders = [
 ]
 
 const nextConfig: NextConfig = {
+  // Do not tell every visitor which framework this is
+  poweredByHeader: false,
   // Lets the dev server be opened from other computers on the network, e.g. DEV_ORIGINS="192.168.1.11"
   allowedDevOrigins: (process.env.DEV_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   // In dev, Next.js prints the values given to server functions: passwords, bank numbers

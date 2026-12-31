@@ -10,7 +10,7 @@ const db = enabled ? new PrismaClient({ datasourceUrl: url }) : (null as unknown
 // Everything that would really leave the app lands here. A sandbox must never add to it.
 const sent = vi.hoisted(() => ({ mails: [] as { to: string }[] }))
 vi.mock("@/lib/mail", () => ({ mailIsOn: () => true, devLogOn: () => false, esc: (s: string) => s, sendMail: async (m: { to: string }) => { sent.mails.push(m); return "sent" } }))
-vi.mock("@/lib/rate-limit", () => ({ allowCall: () => true, isBlocked: () => false, recordFailure: () => {}, clearFailures: () => {}, ipFrom: () => "203.0.113.7", clientIp: async () => "unknown" }))
+vi.mock("@/lib/rate-limit", () => ({ loginLocked: () => null, loginFailed: () => {}, loginWorked: () => {}, unlockAccount: () => {}, allowCall: () => true, isBlocked: () => false, recordFailure: () => {}, clearFailures: () => {}, ipFrom: () => "203.0.113.7", clientIp: async () => "unknown" }))
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }))
 vi.mock("react", async (o) => ({ ...(await o<typeof import("react")>()), cache: <T,>(f: T) => f }))
 
@@ -258,7 +258,7 @@ describe.skipIf(!enabled)("Sandbox", () => {
       const { hash } = await import("bcryptjs")
       const person = await db.user.create({ data: { orgId: c.id, email: `converted-${stamp}@example.test`, passwordHash: await hash("a-good-password", 4), role: "EMPLOYEE" } })
       const { findWorkspaces } = await import("@/server/actions/login")
-      expect(await findWorkspaces(person.email, "a-good-password")).toEqual([])
+      expect((await findWorkspaces(person.email, "a-good-password")).matches).toEqual([])
       const login = (browser.config as Config).providers.find((p) => !p.id)!
       expect(await login.authorize({ email: person.email, password: "a-good-password", orgSlug: c.slug }, { headers: new Headers() })).toBeNull()
       expect((await (await import("@/lib/tenant")).resolveOrgFromHost(`real-${stamp}.example`))?.id).toBe(orgId)

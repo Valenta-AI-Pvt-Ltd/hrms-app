@@ -2,6 +2,7 @@ import { cache } from "react"
 import { notFound } from "next/navigation"
 import { auth } from "@/lib/auth"
 import { unscopedPrisma } from "@/lib/prisma"
+import { signInIsLive } from "@/lib/sign-in-sessions"
 import type { Role } from "@prisma/client"
 
 export type Actor = {
@@ -69,6 +70,10 @@ async function loadUser(id: string) {
 }
 
 const loadUserCached = cache(loadUser)
+// Once per request: the sign-in row of this browser still exists (not signed out, not too old)
+const liveCached = cache(async (sid: string | undefined, userId: string) => {
+  try { return await signInIsLive(sid, userId) } catch (e) { console.error("[access] sign-in check failed", e); throw new ServiceError() }
+})
 
 type SandboxOrg = { sandboxOfId: string | null; sandboxCopy: { id: string; name: string; orgId: string; archivedAt: Date | null; org: { slug: string } } | null }
 /**
@@ -103,6 +108,7 @@ export async function closedSandbox() {
   if (!id || !sandboxRealUserId) return null
   const user = await loadUserCached(id)
   if (!user?.isActive || !user.org?.sandboxOfId || user.sessionVersion !== (sessionVersion ?? 0)) return null
+  if (!(await liveCached(session?.user.sid, user.id))) return null
   const box = user.org.sandboxCopy // only the copy in use now has one
   if (box && !box.archivedAt) return null
   return realAdmin(user.org.sandboxOfId, sandboxRealUserId, sandboxRealSessionVersion)
@@ -117,6 +123,8 @@ export async function requireActor(orgSlug?: string, roles?: Role[]): Promise<Ac
   if (!user || !user.isActive || !user.orgId || !user.org) throw new AuthError("Not allowed")
   // Signed in before the password was reset: refused at once, without waiting for the token's own check
   if (user.sessionVersion !== (session.user.sessionVersion ?? 0)) throw new AuthError("Not signed in")
+  // Signed out on this browser (or from another device), or unused for too long: the cookie no longer works
+  if (!(await liveCached(session.user.sid, user.id))) throw new AuthError("Not signed in")
   const sandbox = await sandboxOf(user.org, session.user.sandboxRealUserId, session.user.sandboxRealSessionVersion)
   if (orgSlug && user.org.slug !== orgSlug) throw new AuthError("Not found")
   if (roles && !roles.includes(user.role)) throw new AuthError("Not allowed")

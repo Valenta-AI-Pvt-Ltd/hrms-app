@@ -13,6 +13,7 @@ export default function LoginPage() {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
+  const [locked, setLocked] = useState<number | null>(null)
   const [form, setForm] = useState({ email: "", password: "" })
   const [choices, setChoices] = useState<WorkspaceMatch[] | null>(null)
 
@@ -34,9 +35,12 @@ export default function LoginPage() {
   function handleSignIn(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
+    setLocked(null)
     startTransition(async () => {
-      const matches = await findWorkspaces(form.email, form.password)
-      if (matches.length === 0) {
+      const { matches, locked } = await findWorkspaces(form.email, form.password)
+      if (locked) {
+        setLocked(locked)
+      } else if (matches.length === 0) {
         setError("Invalid email or password")
       } else if (matches.length === 1) {
         await enter(matches[0].slug, matches[0].email)
@@ -62,6 +66,12 @@ export default function LoginPage() {
       {error && (
         <div role="alert" className="mb-5 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
           {error}
+        </div>
+      )}
+      {locked && (
+        <div role="alert" className="mb-5 flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <Lock className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden />
+          <p><b className="font-semibold">Too many wrong tries.</b> For your safety, signing in is paused for {locked} {locked === 1 ? "minute" : "minutes"}. Forgot your password? <Link href="/forgot-password" className="font-semibold underline underline-offset-2">Reset it</Link> to sign in at once.</p>
         </div>
       )}
 

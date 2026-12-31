@@ -2,24 +2,26 @@
 
 import { unscopedPrisma } from "@/lib/prisma"
 import { compare } from "bcryptjs"
-import { isBlocked, recordFailure, clearFailures, clientIp } from "@/lib/rate-limit"
+import { clientIp, loginFailed, loginLocked, loginWorked } from "@/lib/rate-limit"
 
 // A real bcrypt hash of a random string, used so "no user" takes as long as "wrong password"
 const DUMMY_HASH = "$2a$12$CwTycUXWue0Thq9StjUM0uJ8.7n0m0c5Y2hQ6Fz3sQ7xK9w1bq5aS"
 
 export type WorkspaceMatch = { slug: string; name: string; email: string }
+/** locked: too many wrong tries, the minutes to wait. Said only after a wrong try, so it tells nothing new about the email */
+export type WorkspaceAnswer = { matches: WorkspaceMatch[]; locked?: number }
 
 // Returns only workspaces where the password is correct.
 export async function findWorkspaces(
   email: string,
   password: string
-): Promise<WorkspaceMatch[]> {
+): Promise<WorkspaceAnswer> {
   const cleanEmail = (email ?? "").trim()
-  if (!cleanEmail || !password) return []
+  if (!cleanEmail || !password) return { matches: [] }
 
   const ip = await clientIp()
-  const key = `login:${cleanEmail.toLowerCase()}:${ip}`
-  if (isBlocked(key)) return []
+  const wait = loginLocked(cleanEmail, ip)
+  if (wait !== null) return { matches: [], locked: wait }
 
   const users = await unscopedPrisma.user.findMany({
     where: {
@@ -52,8 +54,8 @@ export async function findWorkspaces(
     }
   }
 
-  if (matches.length === 0) recordFailure(key)
-  else clearFailures(key)
+  if (matches.length === 0) loginFailed(cleanEmail, ip)
+  else loginWorked(cleanEmail, ip)
 
-  return matches
+  return { matches }
 }

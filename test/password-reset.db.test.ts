@@ -17,7 +17,7 @@ vi.mock("@/lib/mail", () => ({
     return "sent"
   },
 }))
-vi.mock("@/lib/rate-limit", () => ({ allowCall: () => true, clearFailures: () => {}, ipFrom: () => "203.0.113.7", clientIp: async () => "203.0.113.7" }))
+vi.mock("@/lib/rate-limit", () => ({ loginLocked: () => null, loginFailed: () => {}, loginWorked: () => {}, unlockAccount: () => {}, allowCall: () => true, clearFailures: () => {}, ipFrom: () => "203.0.113.7", clientIp: async () => "203.0.113.7" }))
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-forwarded-for": "203.0.113.7", host: "localhost:3000" }) }))
 
 // after() needs a running request: here the work starts at once and ask() waits for it

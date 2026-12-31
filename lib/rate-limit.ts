@@ -2,8 +2,13 @@ import { headers } from "next/headers"
 
 // These counters live in this server's memory. They reset when the server restarts and
 // are not shared between servers. A shared store (Redis) is the real fix for that.
-const fails = new Map<string, { count: number; resetAt: number }>()
-const hits = new Map<string, { times: number[]; windowMs: number }>()
+// Kept on globalThis: Next.js may load this file more than once in one server (the sign-in route and the
+// pages' actions are built apart), and every copy must count the same tries
+type Fails = Map<string, { count: number; resetAt: number }>
+type Hits = Map<string, { times: number[]; windowMs: number }>
+const store = globalThis as typeof globalThis & { __rateFails?: Fails; __rateHits?: Hits }
+const fails: Fails = (store.__rateFails ??= new Map())
+const hits: Hits = (store.__rateHits ??= new Map())
 
 const MAX = 5
 const WINDOW_MS = 15 * 60 * 1000
@@ -38,15 +43,51 @@ function sweep(now: number) {
   }
 }
 
-export function isBlocked(key: string) {
+export function isBlocked(key: string, max = MAX) {
   const e = fails.get(key)
   if (!e) return false
   if (Date.now() > e.resetAt) {
     fails.delete(key)
     return false
   }
-  return e.count >= MAX
+  return e.count >= max
 }
+
+/** Minutes until a blocked key may try again (at least 1) */
+export function minutesLeft(key: string): number {
+  const e = fails.get(key)
+  return e ? Math.max(1, Math.ceil((e.resetAt - Date.now()) / 60_000)) : 0
+}
+
+/*
+ * Sign-in tries. Two counters: one for this email from this address (5 wrong tries), and one for the email
+ * alone (20 wrong tries), so changing addresses, or a header that names one, does not give endless tries.
+ * Both last 15 minutes from the first wrong try.
+ */
+export const ACCOUNT_MAX = 20
+const loginKeys = (email: string, ip: string) => {
+  const e = email.trim().toLowerCase()
+  return { pair: `login:${e}:${ip}`, account: `login-account:${e}` }
+}
+/** Null when this email may try to sign in from this address; else the minutes to wait */
+export function loginLocked(email: string, ip: string): number | null {
+  const k = loginKeys(email, ip)
+  if (isBlocked(k.account, ACCOUNT_MAX)) return minutesLeft(k.account)
+  if (isBlocked(k.pair)) return minutesLeft(k.pair)
+  return null
+}
+export function loginFailed(email: string, ip: string) {
+  const k = loginKeys(email, ip)
+  recordFailure(k.pair)
+  recordFailure(k.account)
+}
+export function loginWorked(email: string, ip: string) {
+  const k = loginKeys(email, ip)
+  clearFailures(k.pair)
+  clearFailures(k.account)
+}
+/** After a password reset the person may sign in again at once */
+export const unlockAccount = (email: string) => clearFailures(loginKeys(email, "").account)
 
 export function recordFailure(key: string) {
   const now = Date.now()

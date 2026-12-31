@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useTransition } from "react"
+import { useRouter } from "next/navigation"
 import { Check, CheckCircle2, KeyRound, Lock, LockKeyhole } from "lucide-react"
 import { changePassword } from "@/server/actions/account"
 import { PasswordField } from "@/components/auth/fields"
@@ -28,7 +29,8 @@ export function ChangePassword({ orgSlug }: { orgSlug: string }) {
   const [next, setNext] = useState("")
   const [confirm, setConfirm] = useState("")
   const [message, setMessage] = useState("")
-  const [done, setDone] = useState(false)
+  const [done, setDone] = useState<false | { others: number }>(false)
+  const router = useRouter()
   const [pending, start] = useTransition()
 
   function submit(e: React.FormEvent) {
@@ -42,7 +44,8 @@ export function ChangePassword({ orgSlug }: { orgSlug: string }) {
     start(async () => {
       const res = await changePassword(orgSlug, current, next)
       if (res.ok) {
-        setDone(true)
+        setDone({ others: res.others ?? 0 })
+        router.refresh() // the list of signed-in devices changed
         setCurrent("")
         setNext("")
         setConfirm("")
@@ -108,7 +111,7 @@ export function ChangePassword({ orgSlug }: { orgSlug: string }) {
           {message && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>}
           {done && (
             <p role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-              <CheckCircle2 className="h-4 w-4" aria-hidden /> Password changed.
+              <CheckCircle2 className="h-4 w-4 flex-shrink-0" aria-hidden /> Password changed.{done.others > 0 && ` ${done.others} other ${done.others === 1 ? "device was" : "devices were"} signed out.`}
             </p>
           )}
         </div>

@@ -4,7 +4,9 @@ import Credentials from "next-auth/providers/credentials"
 import { unscopedPrisma } from "@/lib/prisma"
 import { compare } from "bcryptjs"
 import type { Role } from "@prisma/client"
-import { isBlocked, recordFailure, clearFailures, ipFrom } from "@/lib/rate-limit"
+import { headers } from "next/headers"
+import { ipFrom, loginFailed, loginLocked, loginWorked } from "@/lib/rate-limit"
+import { closeSignIn, IDLE_MS, openSignIn, signInIsLive } from "@/lib/sign-in-sessions"
 import { redeemTicket } from "@/lib/sandbox-ticket"
 
 const DUMMY_HASH = "$2a$12$CwTycUXWue0Thq9StjUM0uJ8.7n0m0c5Y2hQ6Fz3sQ7xK9w1bq5aS"
@@ -12,7 +14,8 @@ const DUMMY_HASH = "$2a$12$CwTycUXWue0Thq9StjUM0uJ8.7n0m0c5Y2hQ6Fz3sQ7xK9w1bq5aS
 export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: true,
   adapter: PrismaAdapter(unscopedPrisma),
-  session: { strategy: "jwt" },
+  // The cookie ends after 12 hours without use; the sign-in row (lib/sign-in-sessions.ts) also ends 7 days after signing in
+  session: { strategy: "jwt", maxAge: IDLE_MS / 1000, updateAge: 15 * 60 },
   providers: [
     Credentials({
       name: "Email",
@@ -24,8 +27,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                   async authorize(credentials, request) {
         try {
           if (!credentials?.email || !credentials?.password || !credentials?.orgSlug) return null
-          const key = `login:${String(credentials.email).toLowerCase()}:${ipFrom(request.headers)}`
-          if (isBlocked(key)) return null
+          const email = String(credentials.email), ip = ipFrom(request.headers)
+          if (loginLocked(email, ip) !== null) return null
 
           const org = await unscopedPrisma.organization.findUnique({
             where: { slug: credentials.orgSlug as string },
@@ -43,11 +46,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           const matches = await compare(credentials.password as string, hashToCheck)
           const valid = !!user?.passwordHash && user.isActive && matches
           if (!valid || !user) {
-            recordFailure(key)
+            loginFailed(email, ip)
             return null
           }
 
-          clearFailures(key)
+          loginWorked(email, ip)
           return user
         } catch {
           return null
@@ -78,6 +81,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (user) token.sessionVersion = (user as { sessionVersion?: number }).sessionVersion ?? 0
       // Only a sandbox ticket sets these; any other sign-in clears them
       if (user) {
+        // Each sign-in gets its own row, so signing out ends this browser only
+        const agent = await (async () => (await headers()).get("user-agent"))().catch(() => null) // none outside a request
+        token.sid = await openSignIn(id, agent)
         const real = user as { sandboxRealUserId?: string; sandboxRealSessionVersion?: number }
         token.sandboxRealUserId = real.sandboxRealUserId
         token.sandboxRealSessionVersion = real.sandboxRealSessionVersion
@@ -95,6 +101,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         })
         // The password was reset after this session signed in: the session is over
         if (dbUser && dbUser.sessionVersion !== (token.sessionVersion ?? 0)) return null
+        // Signed out on this device or from another one, or unused for too long
+        if (dbUser && !(await signInIsLive(token.sid as string | undefined, dbUser.id))) return null
         if (dbUser) {
           token.id = dbUser.id
           token.role = dbUser.role
@@ -114,6 +122,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         session.user.isActive = token.isActive as boolean
         session.user.orgId = token.orgId as string | null
         session.user.sessionVersion = (token.sessionVersion as number | undefined) ?? 0
+        session.user.sid = token.sid as string | undefined
         session.user.sandboxRealUserId = token.sandboxRealUserId as string | undefined
         session.user.sandboxRealSessionVersion = token.sandboxRealSessionVersion as number | undefined
       }
@@ -141,6 +150,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return base
     },
   },
+  events: {
+    // Every way of signing out ends the row, so the old cookie cannot be used again
+    async signOut(message) {
+      const token = "token" in message ? message.token : null
+      if (token?.sid && token.id) await closeSignIn(String(token.sid), String(token.id)).catch((e) => console.error("[auth] sign-out", e))
+    },
+  },
   pages: {
     signIn: "/login",
     error: "/login",
@@ -158,6 +174,8 @@ declare module "next-auth" {
       isActive: boolean
       orgId: string | null
       sessionVersion?: number
+      /** This browser's sign-in row: see lib/sign-in-sessions.ts */
+      sid?: string
       /** Inside a sandbox: the real admin. See requireActor in lib/access.ts. */
       sandboxRealUserId?: string
       sandboxRealSessionVersion?: number

@@ -6,7 +6,7 @@ import { after } from "next/server"
 import { z } from "zod"
 import { hash } from "bcryptjs"
 import { unscopedPrisma } from "@/lib/prisma"
-import { allowCall, clearFailures, clientIp } from "@/lib/rate-limit"
+import { allowCall, clearFailures, clientIp, unlockAccount } from "@/lib/rate-limit"
 import { isAuthError, requireActor } from "@/lib/access"
 import { UserError } from "@/lib/employee-edit"
 import { mailIsOn } from "@/lib/mail"
@@ -143,8 +143,10 @@ export async function resetPassword(rawToken: string, password: string, ticket?:
       await tx.passwordReset.updateMany({ where: { userId: reset.user.id, usedAt: null }, data: { expiresAt: new Date() } })
       // A new session version signs out every session of the account
       await tx.user.update({ where: { id: reset.user.id }, data: { passwordHash, emailVerified: new Date(), sessionVersion: { increment: 1 } } })
+      await tx.signInSession.deleteMany({ where: { userId: reset.user.id } }) // and no signed-in device is left
     })
     clearFailures(`login:${reset.user.email.toLowerCase()}:${await clientIp()}`) // a fresh start on the sign-in page
+    unlockAccount(reset.user.email)
     return { ok: true }
   } catch (e) {
     if (e instanceof Error && e.message === "used") return { ok: false, message: "Please enter the code from your email first. Reload the page to start again." }

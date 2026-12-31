@@ -1,6 +1,9 @@
-import { Ban, Fingerprint, KeyRound, MessageSquareLock, Repeat2, ShieldCheck } from "lucide-react"
+import { Ban, Fingerprint, KeyRound, Laptop, MessageSquareLock, Repeat2, ShieldCheck } from "lucide-react"
 import { requirePageRole } from "@/lib/access"
 import { ChangePassword } from "@/components/account/change-password"
+import { SignedInDevices } from "@/components/account/signed-in-devices"
+import { auth } from "@/lib/auth"
+import { mySignIns } from "@/lib/sign-in-sessions"
 import { SettingsHeader } from "@/components/settings/settings-header"
 import { CHAT_RETENTION_DAYS } from "@/lib/agent/conversations"
 
@@ -18,7 +21,9 @@ export default async function SecurityPage({
   params: Promise<{ orgSlug: string }>
 }) {
   const { orgSlug } = await params
-  await requirePageRole(orgSlug, ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"])
+  const actor = await requirePageRole(orgSlug, ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"])
+  const devices = await mySignIns(actor.userId, (await auth())?.user.sid)
+  const now = new Date().getTime()
 
   return (
     <>
@@ -33,6 +38,17 @@ export default async function SecurityPage({
           </div>
         </div>
         <ChangePassword orgSlug={orgSlug} />
+      </section>
+
+      <section aria-labelledby="devices-heading" className="overflow-hidden rounded-2xl border border-line bg-white">
+        <div className="flex items-center gap-3 border-b border-line px-5 py-4 sm:px-6">
+          <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-brand-tint text-brand" aria-hidden><Laptop className="h-5 w-5" /></span>
+          <div>
+            <h3 id="devices-heading" className="text-[15px] font-semibold text-ink">Signed-in devices</h3>
+            <p className="text-xs text-muted">Where your account is signed in now. Sign out any you do not recognise, then change your password.</p>
+          </div>
+        </div>
+        <SignedInDevices orgSlug={orgSlug} devices={devices} now={now} />
       </section>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">

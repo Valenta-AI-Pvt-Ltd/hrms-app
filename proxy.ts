@@ -49,6 +49,8 @@ const guard = auth((req) => {
 })
 
 export default async function proxy(req: NextRequest, event: NextFetchEvent) {
+  // A null character in the address is never real. The database refuses it, which looked like an outage (503)
+  if (/%00|\u0000/i.test(req.url)) return new NextResponse("Bad request", { status: 400, headers: { "Cache-Control": "no-store" } })
   const response = await (guard as unknown as (r: NextRequest, e: NextFetchEvent) => Promise<Response>)(req, event)
   return keepNewestSession(req, response)
 }
