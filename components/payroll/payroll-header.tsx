@@ -1,11 +1,12 @@
 import Link from "next/link"
-import { CalendarDays, Layers, Settings, Wallet } from "lucide-react"
+import { CalendarDays, Layers, ReceiptText, Settings, Wallet } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const PAGES = {
   months: { label: "Months", title: "Payroll months", about: "One-time pay, deductions and unpaid days of each month", icon: CalendarDays },
   salaries: { label: "Salaries", title: "Salaries", about: "What each person earns, and the changes that wait for approval", icon: Wallet },
   structures: { label: "Structures", title: "Salary structures", about: "How a yearly CTC is split into basic, HRA and other components", icon: Layers },
+  tax: { label: "Tax", title: "Tax declarations", about: "What people declare to save income tax, their proofs, and pay from an earlier employer", icon: ReceiptText },
   settings: { label: "Settings", title: "Payroll settings", about: "Approval and the legal rules that your payroll adviser confirms", icon: Settings },
 } as const
 export type PayrollPage = keyof typeof PAGES

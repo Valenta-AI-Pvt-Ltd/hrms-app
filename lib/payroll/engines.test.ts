@@ -5,7 +5,8 @@ import { RULE_DATA } from "./rule-data"
 import { pickRule, RULE_VALUES, type TaxRegimeRule } from "./rules"
 import { monthFromStructure, splitMonth, StructureError, type Component, type DaysInput, type StructureLine } from "./salary"
 import { statutoryWages, welfareFund } from "./statutory"
-import { hraExemption, yearTax } from "./tax"
+import { hraExemption } from "./savings"
+import { yearTax } from "./tax"
 
 const part = (code: string, more: Partial<Component> = {}): Component => ({ code, name: code, kind: "EARNING", taxable: true, wageClass: "WAGE", reducedByLop: true, ...more })
 
@@ -31,7 +32,7 @@ describe("income tax of a year", () => {
     }
   })
   it("takes the lowest of three for HRA", () => {
-    const h = (received: number, rent: number) => hraExemption(D(received), D(rent), D(50000), "0.4").toString()
+    const h = (received: number, rent: number) => hraExemption(D(received), D(rent), D(50000), "0.4", "0.1").toString()
     expect([h(25000, 20000), h(10000, 20000), h(25000, 60000), h(25000, 4000)]).toEqual(["15000", "10000", "20000", "0"])
   })
 })

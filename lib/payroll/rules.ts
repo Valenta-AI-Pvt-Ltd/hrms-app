@@ -24,6 +24,12 @@ export const RULE_VALUES = {
   PT: z.object({ male: bands({ amount: num, february: num.optional() }), female: bands({ amount: num, february: num.optional() }) }),
   LWF: z.object({ bands: bands({ employee: num, employer: num }) }),
   TDS: z.object({ new: regime, old: regime, cess: num }),
+  /** What a person may take off the income in the old regime. Amounts are limits of a year */
+  SAVINGS: z.object({
+    investments: num, nps: num, health: num, healthSenior: num, homeLoan: num,
+    /** HRA: the lowest of HRA received, rent less rentAbove x basic, and a share of basic that is higher in some cities */
+    hra: z.object({ rentAbove: num, rateCities: num, rateOther: num, cities: z.array(z.string().min(1)).min(1) }),
+  }),
 }
 export type RuleCode = keyof typeof RULE_VALUES
 export type RuleValue<C extends RuleCode> = z.infer<(typeof RULE_VALUES)[C]>
@@ -33,7 +39,7 @@ export type TaxRegimeRule = z.infer<typeof regime>
 export type RuleRow = { id: string; code: string; state: string | null; from: string; to: string | null; value: unknown; checked: boolean }
 export type Picked<C extends RuleCode> = { id: string; value: RuleValue<C> }
 
-export const RULE_NAMES: Record<RuleCode, string> = { EPF: "Provident Fund", ESI: "State insurance (ESI)", PT: "Professional Tax", LWF: "Labour welfare fund", TDS: "Income tax" }
+export const RULE_NAMES: Record<RuleCode, string> = { EPF: "Provident Fund", ESI: "State insurance (ESI)", PT: "Professional Tax", LWF: "Labour welfare fund", TDS: "Income tax", SAVINGS: "Tax savings (old regime)" }
 
 /** The months with a labour welfare fund payment. It is known before the amounts are, so a missing amount stops the run. */
 export const LWF_MONTHS: Record<string, number[]> = { MH: [6, 12] }

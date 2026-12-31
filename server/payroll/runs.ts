@@ -84,17 +84,18 @@ export async function getRun({ tx, actor }: PayrollContext, month: string, f: Ru
     select: { employeeId: true, paidDays: true, unpaidDays: true, gross: true, deductions: true, reimbursements: true, net: true, employerCost: true, resultHash: true, employee: { select: { firstName: true, lastName: true, employeeCode: true } } },
   })
   const ids = rows.map((r) => r.employeeId)
-  const [old, issues, changed, approval] = await Promise.all([
+  const [old, issues, changed, approval, payable, published] = await Promise.all([
     tx.payrollRunEmployee.findMany({ where: { ...lastMonth(orgId, month), employeeId: { in: ids } }, select: { employeeId: true, net: true } }),
     tx.payrollRunIssue.groupBy({ by: ["employeeId", "level"], where: { orgId, runId: run.id, employeeId: { in: ids }, acceptedById: null }, _count: true }),
     run.status === "REVIEW" && oldest._min.calculatedAt ? changesSince(tx, orgId, p.id, oldest._min.calculatedAt) : false,
     approvalOf(tx, actor.userId, run),
+    tx.payrollRunEmployee.count({ where: { orgId, runId: run.id, resultHash: { not: null } } }), tx.payslip.count({ where: { orgId, runEmployee: { runId: run.id } } }),
   ])
   const s = total._sum, amount = (v: Prisma.Decimal | null) => text(v ?? D(0))
   return {
     ...base,
     run: {
-      id: run.id, status: run.status, people: total._count, calculatedAt: oldest._min.calculatedAt?.toISOString() ?? null, changed, approval,
+      id: run.id, status: run.status, people: total._count, calculatedAt: oldest._min.calculatedAt?.toISOString() ?? null, changed, approval, payslips: { published, people: payable },
       totals: { gross: amount(s.gross), deductions: amount(s.deductions), reimbursements: amount(s.reimbursements), net: amount(s.net), employerCost: amount(s.employerCost) },
       before: before._count ? amount(before._sum.net) : null, found, page, pages,
       rows: rows.map((r) => {
@@ -128,11 +129,12 @@ async function approvalOf(tx: PayrollTx, userId: string, run: PayrollRun) {
 /** A quick check for the page. Approval compares every input. */
 async function changesSince(tx: PayrollTx, orgId: string, periodId: string, at: Date) {
   const since = { updatedAt: { gt: at } }
-  const [a, b, c, d] = await Promise.all([
+  const all = await Promise.all([
     tx.payrollInput.count({ where: { orgId, periodId, ...since } }), tx.salaryAssignment.count({ where: { orgId, status: "APPROVED", decidedAt: { gt: at } } }),
     tx.employeePayrollProfile.count({ where: { orgId, ...since } }), tx.payrollSetting.count({ where: { orgId, ...since } }),
+    tx.taxDeclaration.count({ where: { orgId, ...since } }), tx.taxDeclarationItem.count({ where: { orgId, ...since } }), tx.previousEmployerIncome.count({ where: { orgId, ...since } }),
   ])
-  return a + b + c + d > 0
+  return all.some((n) => n > 0)
 }
 
 /** Also for an HR manager: a problem never contains an amount. */
@@ -156,11 +158,12 @@ export async function getRunPerson({ tx, actor, allow, log }: PayrollContext, d:
     tx.payrollRunIssue.findMany({ where: { orgId, ...d }, orderBy: [{ level: "asc" }, { code: "asc" }] }),
   ])
   await log({ entity: "payroll_run", entityId: r.runId, after: { employeeId: d.employeeId, month } })
+  const slip = r.resultHash && FINISHED.in.some((s) => s === r.run.status) ? { id: r.id, published: !!(await tx.payslip.count({ where: { orgId, runEmployeeId: r.id } })) } : null
   const { person } = r.inputCopy as unknown as InputCopy, before = (code: string) => old?.lines.filter((l) => l.componentCode === code).reduce((a, l) => a.plus(l.amount), D(0))
   const lines = r.lines.map((l) => ({ code: l.componentCode, name: l.name, kind: l.kind, amount: text(l.amount), before: old ? text(before(l.componentCode)!) : null, trace: l.trace as Record<string, unknown> }))
   return {
     message: "", data: {
-      name: person.name, code: person.code, month: monthName(month), ok: !!r.resultHash, paidDays: r.paidDays.toString(), unpaidDays: r.unpaidDays.toString(), daysInMonth: r.daysInMonth.toString(),
+      slip, name: person.name, code: person.code, month: monthName(month), ok: !!r.resultHash, paidDays: r.paidDays.toString(), unpaidDays: r.unpaidDays.toString(), daysInMonth: r.daysInMonth.toString(),
       gross: text(r.gross), deductions: text(r.deductions), reimbursements: text(r.reimbursements), net: text(r.net), employerCost: text(r.employerCost), netBefore: old && text(old.net), lines,
       issues: issues.map((i) => ({ id: i.id, level: i.level, message: i.message, accepted: i.acceptReason })),
     },

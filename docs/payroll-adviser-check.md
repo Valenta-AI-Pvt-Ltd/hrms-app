@@ -25,6 +25,11 @@ We are building payroll for one company in India. All people work in Maharashtra
 | Rebate | New regime: no tax up to 12 lakh. Old regime: no tax up to 5 lakh | Official page of the year before |
 | Surcharge | 10% above 50 lakh, 15% above 1 crore, 25% above 2 crore. Old regime: 37% above 5 crore | Official page of the year before |
 | Cess | 4% | Official page of the year before |
+| Tax savings, old regime: investments | Up to ₹1,50,000 a year, with the own Provident Fund | Not official |
+| Tax savings, old regime: own payment to NPS | Up to ₹50,000 more | Not official |
+| Tax savings, old regime: health insurance | Up to ₹25,000 for the own family and ₹25,000 for the parents. ₹50,000 with a person of 60 years or more | Not official |
+| Tax savings, old regime: interest on a home loan | Up to ₹2,00,000, for the own home | Not official |
+| HRA, old regime | The lowest of: HRA received, rent less 10% of basic, 50% of basic in Mumbai, Delhi, Kolkata, Chennai, Bengaluru, Hyderabad, Pune and Ahmedabad or 40% elsewhere | Not official |
 
 ## 2. Examples
 
@@ -48,6 +53,7 @@ All people are made up and work in Maharashtra.
 | Taxable income 10,00,000, old regime | Tax 1,17,000 with cess | |
 | Total pay 76,000: basic 20,000, allowances 40,000, other 16,000 | Statutory wages 22,000 | |
 | Loan instalment 5,000, salary left 4,000 | 4,000 deducted, 1,000 moves to the next month | |
+| Old regime, whole year: basic 75,000 and HRA 37,500 a month, rent 20,000 in Pune | HRA exemption 12,500 a month, 1,50,000 a year | |
 
 ## 3. Questions
 
@@ -75,8 +81,12 @@ All people are made up and work in Maharashtra.
 11. We divide the tax that is left by the months that are left in the tax year. A bonus is spread in the same way. Is that acceptable?
 12. The surcharge just above a limit is reduced so that the tax does not grow more than the income. We did this from general knowledge, without a source. Is it right?
 13. A person without a PAN: we stop the salary if tax is due. Which higher rate applies instead?
-14. For the 50% HRA exemption, which cities count? One source adds Pune, Bengaluru, Hyderabad and Ahmedabad.
+14. For the 50% HRA exemption, which cities count? We now use eight, with Pune, Bengaluru, Hyderabad and Ahmedabad.
 15. When is the employer's share to PF and other funds taxable for the employee? We do not tax it now.
+21. Old regime: may we also deduct the Professional Tax? We do not do it now, so the tax is slightly too high.
+22. Which tax savings are missing in our list, and which section numbers of the Income Tax Act 2025 belong to them?
+23. From which rent do we need the PAN of the landlord? We only ask for a proof now.
+24. Pay from an earlier employer: we use the taxable pay before the standard deduction, the tax and the Provident Fund. Is that right?
 
 **Company choices to confirm**
 

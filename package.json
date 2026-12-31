@@ -24,6 +24,7 @@
     "@azure/storage-blob": "^12.34.0",
     "@countrystatecity/countries": "^3.0.2",
     "@prisma/client": "^6.19.3",
+    "@react-pdf/renderer": "^4.9.2",
     "@tiptap/core": "^3.35.3",
     "@tiptap/extension-text-align": "^3.35.3",
     "@tiptap/extension-text-style": "^3.35.3",

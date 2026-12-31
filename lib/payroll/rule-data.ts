@@ -47,4 +47,13 @@ export const RULE_DATA: Row[] = [
     },
     sourceName: "Income Tax portal, page for the year before. No change in 2026-27: not official", sourceUrl: "https://www.incometax.gov.in/iec/foportal/help/individual/return-applicable-1",
   },
+  {
+    // One tax year only, as the income tax
+    id: "SAVINGS:2026-27", code: "SAVINGS", state: null, from: "2026-04-01", to: "2027-03-31", official: false,
+    value: {
+      investments: "150000", nps: "50000", health: "25000", healthSenior: "50000", homeLoan: "200000",
+      hra: { rentAbove: "0.10", rateCities: "0.50", rateOther: "0.40", cities: ["Mumbai", "Delhi", "Kolkata", "Chennai", "Bengaluru", "Hyderabad", "Pune", "Ahmedabad"] },
+    },
+    sourceName: "Limits: Taxmann. HRA and home loan: other private websites", sourceUrl: "https://www.taxmann.com/post/blog/deductions-under-income-tax-act",
+  },
 ]

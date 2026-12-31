@@ -11,7 +11,7 @@ import { confirmPayrollRule } from "@/server/actions/payroll/rules"
 import { savePayrollSettings } from "@/server/actions/payroll/settings"
 
 type Rule = { id: string; code: string; state: string | null; from: string; to: string | null; facts: string[]; source: string; url: string; readOn: string; official: boolean; check: { by: string; note: string | null; on: string } | null }
-const NAMES: Record<string, string> = { EPF: "Provident Fund", ESI: "State insurance (ESI)", PT: "Professional Tax", LWF: "Labour welfare fund", TDS: "Income tax on salary" }
+const NAMES: Record<string, string> = { EPF: "Provident Fund", ESI: "State insurance (ESI)", PT: "Professional Tax", LWF: "Labour welfare fund", TDS: "Income tax on salary", SAVINGS: "Tax savings in the old regime" }
 
 export function PayrollSettings({ orgSlug, superAdmin, settings, rules }: { orgSlug: string; superAdmin: boolean; settings: { onePersonApproval: boolean; changeWarningPct: string; overtimeHours: string | null; overtimeTimes: string | null }; rules: Rule[] }) {
   const router = useRouter(), show = useDisplay(), { pending, message, run } = useRun()

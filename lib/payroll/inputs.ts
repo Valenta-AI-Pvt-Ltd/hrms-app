@@ -81,3 +81,18 @@ export const decideRunInput = z.object({ ...step, approve: z.boolean(), reason: 
   .refine((d) => d.approve || (d.reason ?? "").length >= 3, { message: "Write why you send it back", path: ["reason"] })
 export const lockInput = z.object(step)
 export const unlockInput = z.object({ ...step, reason })
+
+// ---- Payslips and tax declarations
+
+export const publishInput = z.object({ runId: id, employeeIds: z.array(id).min(1).max(200).optional() })
+const taxYear = z.string().regex(/^20\d{2}-\d{2}$/)
+const entry = z.object({ id: id.optional(), section: z.enum(["INVESTMENT", "NPS", "HEALTH_SELF", "HEALTH_PARENTS", "HOME_LOAN"]), amount, senior: z.boolean().optional() })
+const rentEntry = z.object({ id: id.optional(), section: z.literal("RENT"), monthlyRent: amount, from: month, to: month, city: z.string().trim().min(2, "Enter the city").max(80) })
+  .refine((r) => r.to >= r.from, { message: "The last month cannot be before the first month", path: ["to"] })
+export const declarationInput = z.object({ taxYear, regime: z.enum(["NEW", "OLD"]), submit: z.boolean(), items: z.array(z.union([entry, rentEntry])).max(20, "Enter up to 20 entries") })
+  .refine((d) => { const once = d.items.filter((i) => i.section !== "RENT").map((i) => i.section); return new Set(once).size === once.length }, "Enter each kind of saving once")
+export const decideItemInput = z.object({ itemId: id, accepted: money, updatedAt: z.string().max(40), reason: z.string().trim().max(300).optional() })
+export const previousIncomeInput = z.object({
+  id: id.optional(), remove: z.boolean().optional(), employeeId: id, taxYear, employerName: z.string().trim().min(2, "Enter the name of the employer").max(120),
+  taxableIncome: money, taxDeducted: money, providentFund: money, professionalTax: money,
+})

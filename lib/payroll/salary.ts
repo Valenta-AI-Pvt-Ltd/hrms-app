@@ -2,7 +2,7 @@ import type { ComponentMethod, PayDayBasis, SalaryComponentKind, WageClass } fro
 import { addDays, daysFromTo, daysIn, firstDay, lastDay } from "./dates"
 import { D, most, paisa, sum, ZERO, type Money } from "./money"
 
-export type Component = { code: string; name: string; kind: SalaryComponentKind; taxable: boolean; wageClass: WageClass; reducedByLop: boolean }
+export type Component = { code: string; name: string; kind: SalaryComponentKind; taxable: boolean; wageClass: WageClass; reducedByLop: boolean; onPayslip?: boolean }
 export type MonthLine = { component: Component; amount: Money }
 
 /** Codes of the lines that the calculation makes itself. A company cannot use them for its own components. */

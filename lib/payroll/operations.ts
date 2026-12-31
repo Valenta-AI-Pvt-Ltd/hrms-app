@@ -91,6 +91,7 @@ export const OPERATIONS = {
   openProof: { kind: "http", all: ADMIN, own: true, audited: "others" },
   listDeclarations: { kind: "read", all: ADMIN },
   decideItem: { kind: "action", all: ADMIN, notOwn: true },
+  savePreviousIncome: { kind: "action", all: ADMIN, notOwn: true },
   // Payslips
   publishPayslips: { kind: "action", all: ADMIN },
   listMyPayslips: { kind: "read", all: [], own: true },

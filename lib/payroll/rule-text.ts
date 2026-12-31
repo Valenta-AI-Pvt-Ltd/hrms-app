@@ -23,6 +23,15 @@ export function ruleFacts(code: string, value: unknown): string[] {
     return [`Men, a month: ${tiers(v.male, say)}`, `Women, a month: ${tiers(v.female, say)}`]
   }
   if (code === "LWF") return [tiers((parsed.data as RuleValue<"LWF">).bands, (r) => `employee ${rupees(r.employee)}, employer ${rupees(r.employer)}`)]
+  if (code === "SAVINGS") {
+    const v = parsed.data as RuleValue<"SAVINGS">
+    return [
+      `Investments with the own Provident Fund: up to ${rupees(v.investments)} a year`, `Own payment to NPS: up to ${rupees(v.nps)} more`,
+      `Health insurance, own family and parents each: up to ${rupees(v.health)}, or ${rupees(v.healthSenior)} with a person of 60 years or more`, `Interest on the loan of the own home: up to ${rupees(v.homeLoan)}`,
+      `HRA: the lowest of the HRA received, the rent less ${pct(v.hra.rentAbove)} of basic, and ${pct(v.hra.rateCities)} of basic (${v.hra.cities.join(", ")}) or ${pct(v.hra.rateOther)} (other places)`,
+      "All of this only in the old regime",
+    ]
+  }
   const v = parsed.data as RuleValue<"TDS">
   const regime = (name: string, r: TaxRegimeRule) => [
     `${name}: ${tiers(r.slabs, (s) => pct(s.rate))}`,

@@ -14,10 +14,11 @@ The full design, with the greytHR research, the legal sources and the open quest
 | 7 | Months, inputs, loss of pay, CSV import | Done |
 | 8 | Jobs and calculation of a month | Done |
 | 9 | Review, approval, lock | Done |
-| 10 | Payslips, tax declarations, "My pay" | Next |
-| 11 to 14 | payslips, tax declarations, payment | Not started |
+| 10 | Payslips, tax declarations, "My pay" | Done |
+| 11 | Claims, loans, advances | Next |
+| 12 to 14 | Arrears and leavers, bank file and reports, full test | Not started |
 
-The screens are Payroll > Months, Salaries, Structures and Settings, for Super Admin and HR Admin. An HR manager sees only Months, without amounts and reasons. Nothing pays a salary yet.
+The screens are Payroll > Months, Salaries, Structures, Tax and Settings, for Super Admin and HR Admin. An HR manager sees only Months, without amounts and reasons. Everybody with an employee record has My pay. Nothing pays a salary yet.
 
 ## Decisions
 
@@ -104,7 +105,32 @@ Not there yet: only regular payrolls, no loans or advances (phase 11). April 202
 - **Old pages.** Each decision sends the `revision` of the run. An older one is refused.
 - **Notices.** Admins hear about a payroll that waits and about an unlock. The preparer hears about the decision. Notices never contain an amount.
 
-Phase 10 must decide what an unlock does with payslips that are already published.
+- **Payslips.** An unlock takes the published payslips of that month back. They must be published again after the next lock.
+
+## Payslips
+
+- An admin publishes them after the lock, for all or for one person. Each person gets a notice with a link and without an amount. No email is sent.
+- `payslipOf()` in `server/payroll/payslips.ts` gives the data for the page and for the PDF. A person gets only the own published payslip, everything else is "not found". An admin can open every payslip of a locked month, and that is written to the audit log.
+- No PDF is stored. It is made each time from the locked result, which cannot change. The design had a stored file; this way there is no copy that can be wrong or leak.
+- A component without "Show on the payslip" is added up in the line "Other pay" or "Other deductions", so the totals are right.
+- `lib/payroll/fonts` has the Noto fonts (SIL Open Font License) for ₹ and Hindi. Other scripts, such as Tamil, need one more font.
+
+## Tax declarations
+
+`My pay > Income tax` for the person, `Payroll > Tax` for admins. The code is in `server/payroll/declarations.ts`, and the calculation in `lib/payroll/savings.ts`.
+
+- **Dates.** An admin opens the declaration and the proofs, each with a first and a last day. For a person who joins later, open the dates again.
+- **Draft.** HR does not see a draft, and payroll does not use it. Once it is sent, every change is sent. Without a declaration the new regime applies.
+- **Which amount counts.** Until the last day for proofs, the declared amount. From the month with that day, only what HR accepted. A decision of HR always counts. A changed entry must be checked again.
+- **Limits** are in the legal rule `SAVINGS`. The old regime cannot be calculated before the adviser has confirmed it.
+- **HRA** needs components with the codes `BASIC` and `HRA`. It is worked out for each month.
+- **Own Provident Fund** is added to the investments by itself. For months before payroll started here it is not known, so it is not counted.
+- **Earlier employer.** Only HR enters that pay and tax, because it changes the income tax.
+- **Proofs** are PDF, JPG or PNG, up to 5 files of 10 MB for each entry.
+- Nobody decides about their own entries.
+- Both regimes are compared with the same calculation as the salary.
+
+Not there: the Professional Tax as a deduction in the old regime, the employer's NPS, the old regime from 60 years, and a check of the landlord's PAN.
 
 ## Rules in the database
 

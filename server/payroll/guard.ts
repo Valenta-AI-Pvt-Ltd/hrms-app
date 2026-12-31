@@ -117,12 +117,12 @@ export async function payrollAction<I, T = undefined>(
 export const payrollRead = perform
 
 /** For HTTP routes: files, progress. The company is in ?orgSlug= and is checked against the signed-in person. */
-export async function payrollRoute(req: Request, op: Operation, work: (c: PayrollContext, url: URL) => Promise<Response>): Promise<Response> {
+export async function payrollRoute(req: Request, op: Operation, work: (c: PayrollContext, url: URL) => Promise<Response>, timeout?: number): Promise<Response> {
   const url = new URL(req.url), say = (message: string, status: number) => NextResponse.json({ message }, { status, headers: { "Cache-Control": "no-store" } })
   const orgSlug = url.searchParams.get("orgSlug")
   if (!orgSlug) return say("Not found", 404)
   try {
-    const res = await perform(orgSlug, op, (c) => work(c, url))
+    const res = await perform(orgSlug, op, (c) => work(c, url), timeout)
     res.headers.set("Cache-Control", "private, no-store")
     return res
   } catch (e) {

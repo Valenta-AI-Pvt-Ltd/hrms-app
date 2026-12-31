@@ -4,6 +4,7 @@ import { D, least, most, paisa, rupee, rupeeDown, sum, text, ZERO, type Money } 
 import { needsLwf, pickRule, RuleError, type Picked, type RuleCode, type RuleRow } from "./rules"
 import { earnedLines, overtimeAmount, splitMonth, type Component, type DaysInput, type MonthLine } from "./salary"
 import { esiCovered, professionalTax, providentFund, stateInsurance, statutoryWages, welfareFund } from "./statutory"
+import { exemptions, type Savings } from "./savings"
 import { monthTax, yearTax } from "./tax"
 
 /** One-time things: bonus, overtime hours, a claim, another deduction. Either an amount or hours. */
@@ -26,8 +27,8 @@ export type PersonInput = DaysInput & {
   hasPan: boolean
   tax: {
     regime: TaxRegime
-    /** Accepted exemptions of the year. Used only in the old regime */
-    exemptions: string
+    /** From the declaration. Only for the old regime */
+    savings?: Savings
     /** Taxable pay and tax of this tax year before this month, also from an earlier employer. Before the standard deduction */
     paidBefore: string
     taxBefore: string
@@ -46,6 +47,8 @@ export type Result = {
   gross: Money; deductions: Money; reimbursements: Money; net: Money; employerCost: Money
   /** For the tax ledger */
   taxablePay: Money; incomeTax: Money
+  /** Tax of the whole year, and the income it is on. Null when there is no result */
+  year: { income: Money; tax: Money; savings: Money } | null
   esiCovered: boolean
   /** What could not be recovered and moves to the next month */
   moved: { loanInstalmentId: string; amount: Money }[]
@@ -66,7 +69,7 @@ export function calculate(i: PersonInput, rows: RuleRow[]): Result {
   const days = splitMonth(i)
   const stop = (): Result => ({
     ok: false, issues, lines: [], daysInMonth: days.basis, paidDays: ZERO, unpaidDays: ZERO, gross: ZERO, deductions: ZERO, reimbursements: ZERO, net: ZERO,
-    employerCost: ZERO, taxablePay: ZERO, incomeTax: ZERO, esiCovered: false, moved: [],
+    employerCost: ZERO, taxablePay: ZERO, incomeTax: ZERO, year: null, esiCovered: false, moved: [],
   })
 
   // 1. Everything that stops the calculation is collected first, so HR sees all of it at once
@@ -80,6 +83,7 @@ export function calculate(i: PersonInput, rows: RuleRow[]): Result {
   const pt = i.state ? rule("PT", i.state) : null
   const lwf = i.state && needsLwf(i.state, i.month) ? rule("LWF", i.state) : null
   const oldRegime = i.tax.regime === "OLD", regime = tds?.value[oldRegime ? "old" : "new"]
+  const savingsRule = oldRegime ? rule("SAVINGS") : null
   const lastTaxDay = lastDay(taxYearEnd(i.month))
   if (regime?.underAge && (!i.birthDate || ageOn(i.birthDate, lastTaxDay) >= regime.underAge))
     block("OLD_REGIME_AGE", i.birthDate ? `The old tax regime is not ready for people of ${regime.underAge} years or more` : "The date of birth is missing. The old tax regime needs it")
@@ -137,13 +141,17 @@ export function calculate(i: PersonInput, rows: RuleRow[]): Result {
   // 4. Income tax: the whole year, then the share of this month
   const taxablePay = sum(pay.filter((l) => l.component.kind === "EARNING" && l.component.taxable).map((l) => l.amount))
   const monthTaxable = sum(current.filter((l) => l.component.kind === "EARNING" && l.component.taxable).map((l) => l.amount))
+  const s = i.tax.savings, by = (list: MonthLine[], code: string) => sum(list.filter((l) => l.component.code === code).map((l) => l.amount))
+  const fullPf = savingsRule && epf ? providentFund(full.wages, epf.value, i.pfOption, i.pensionMember)?.employee ?? ZERO : ZERO
+  const months = [...(s?.earlier ?? []).map((m) => ({ month: m.month, basic: D(m.basic), hra: D(m.hra), pf: D(m.pf) })), { month: i.month, basic: by(pay, "BASIC"), hra: by(pay, "HRA"), pf: pf?.employee ?? ZERO }]
   let ahead = ZERO, monthsLeft = 1
   for (let m = addMonths(i.month, 1); m <= taxYearEnd(i.month) && !(i.left && monthOf(i.left) < m); m = addMonths(m, 1)) {
     const share = i.left && monthOf(i.left) === m ? D(daysFromTo(firstDay(m), i.left)).div(daysIn(m)) : D(1)
     ahead = ahead.plus(monthTaxable.times(share))
+    months.push({ month: m, basic: paisa(by(current, "BASIC").times(share)), hra: paisa(by(current, "HRA").times(share)), pf: paisa(fullPf.times(share)) })
     monthsLeft++
   }
-  const exempt = oldRegime ? D(i.tax.exemptions) : ZERO
+  const off = savingsRule && exemptions(s ?? { claims: [], rent: [], otherPf: "0" }, months, savingsRule.value), exempt = off?.total ?? ZERO
   const income = most(ZERO, D(i.tax.paidBefore).plus(taxablePay).plus(paisa(ahead)).minus(regime.standardDeduction).minus(exempt))
   const year = yearTax(income, regime, tds.value.cess)
   const due = monthTax(year.total, D(i.tax.taxBefore), monthsLeft)
@@ -154,7 +162,8 @@ export function calculate(i: PersonInput, rows: RuleRow[]): Result {
   if (incomeTax.lt(due)) warn("TAX_NOT_COVERED", "The salary is too low for the income tax of this month. The rest is spread over the next months")
   add("INCOME_TAX", "Income tax", "DEDUCTION", incomeTax, {
     formula: "(tax of the year - tax already deducted) / months left", regime: i.tax.regime, paidBefore: i.tax.paidBefore, thisMonth: text(taxablePay), monthsAhead: text(paisa(ahead)),
-    standardDeduction: regime.standardDeduction, exemptions: text(exempt), income: text(income), slabTax: text(year.slab), rebate: text(year.rebate), surcharge: text(year.surcharge),
+    standardDeduction: regime.standardDeduction, exemptions: text(exempt),
+    ...(off ? { savingsRule: savingsRule!.id, ownProvidentFund: text(off.ownPf), savings: Object.fromEntries(Object.entries(off.parts).filter(([, v]) => !v.isZero()).map(([k, v]) => [k, text(v)])) } : {}), income: text(income), slabTax: text(year.slab), rebate: text(year.rebate), surcharge: text(year.surcharge),
     cess: text(year.cess), taxOfYear: text(year.total), alreadyDeducted: i.tax.taxBefore, monthsLeft, rounding: "nearest rupee",
   }, { ruleId: tds.id })
 
@@ -172,7 +181,7 @@ export function calculate(i: PersonInput, rows: RuleRow[]): Result {
   add("ROUNDING", "Rounding", "DEDUCTION", exact.minus(net), { formula: "net salary to the nearest rupee", before: text(exact) })
   return {
     ok: true, issues, lines, daysInMonth: days.basis, paidDays: days.paid, unpaidDays: days.unpaid,
-    gross, deductions: total("DEDUCTION"), reimbursements, net, employerCost: gross.plus(total("EMPLOYER_CONTRIBUTION")), taxablePay, incomeTax, esiCovered: covered, moved,
+    gross, deductions: total("DEDUCTION"), reimbursements, net, employerCost: gross.plus(total("EMPLOYER_CONTRIBUTION")), taxablePay, incomeTax, year: { income, tax: year.total, savings: exempt }, esiCovered: covered, moved,
   }
 }
 

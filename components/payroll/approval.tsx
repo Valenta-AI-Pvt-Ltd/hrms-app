@@ -19,7 +19,7 @@ const STEP: Record<Step, { title: string; button: string; reason?: true; about: 
   sendBack: { title: "Send it back", button: "Send it back", reason: true, about: "The person who prepared it gets a notice with your reason." },
   lock: { title: "Lock the month", button: "Lock the month", about: "The salaries become final, and the next month can be calculated. Only a Super Admin can unlock it again." },
   withdraw: { title: "Take the approval back", button: "Take the approval back", reason: true, about: "The payroll can then be changed, and needs a new approval." },
-  unlock: { title: "Unlock the month", button: "Unlock", reason: true, about: "The payroll can then be changed, and needs a new approval. All admins get a notice." },
+  unlock: { title: "Unlock the month", button: "Unlock", reason: true, about: "The payroll can then be changed, and needs a new approval. Published payslips of this month are taken back. All admins get a notice." },
 }
 type Event = Run["approval"]["events"][number]
 const said = (e: Event) => e.to === "SUBMITTED" ? "sent it for approval" : e.to === "APPROVED" ? "approved it" : e.to === "LOCKED" ? "locked the month" : e.to === "PAID" ? "paid it"

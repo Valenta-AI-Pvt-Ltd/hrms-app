@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react"
 import { Panel, plainBtn } from "@/components/it-assets/panel"
 import { rupees } from "@/lib/payroll/format"
+import { SECTIONS, type Section } from "@/lib/payroll/sections"
 import { cn } from "@/lib/utils"
+import { SlipButtons } from "./payslip-view"
 import { openRunPerson } from "@/server/actions/payroll/runs"
 import type { RunPerson } from "@/server/payroll/runs"
 
@@ -30,6 +32,7 @@ export function RunPersonPanel({ orgSlug, runId, employeeId, pending, onAgain, o
             <p className="flex justify-between border-t border-line pt-3 font-semibold text-ink"><span>Cost for the company</span><span className="tabular-nums">{rupees(d.employerCost)}</span></p>
           </>
         )}
+        {d?.slip && <SlipButtons orgSlug={orgSlug} runId={runId} employeeId={employeeId} slip={d.slip} onDone={onClose} />}
         {onAgain && d && <button type="button" disabled={pending} onClick={onAgain} className={plainBtn}>{pending ? "Starting…" : "Calculate this person again"}</button>}
       </div>
     </Panel>
@@ -49,7 +52,7 @@ function LineRow({ line: l }: { line: Line }) {
         <div className="mt-2 rounded-xl bg-page p-3 text-[13px] text-muted">
           {formula && <p className="text-ink">{formula[0].toUpperCase() + formula.slice(1)}</p>}
           {parts?.map((p) => <p key={p.from} className="tabular-nums">{p.from} to {p.to}: {rupees(p.monthAmount)} a month, {p.days} days</p>)}
-          <dl className="mt-1 grid gap-x-6 sm:grid-cols-2">{Object.entries(values).map(([k, v]) => <div key={k} className="flex justify-between gap-3"><dt>{words(k)}</dt><dd className="text-right tabular-nums text-ink">{String(v)}</dd></div>)}</dl>
+          <dl className="mt-1 grid gap-x-6 sm:grid-cols-2">{Object.entries(values).flatMap(([k, v]): [string, unknown][] => v && typeof v === "object" ? Object.entries(v).map(([a, b]) => [SECTIONS[a as Section]?.label ?? a, b]) : [[k, v]]).map(([k, v]) => <div key={k} className="flex justify-between gap-3"><dt>{k in values ? words(k) : k}</dt><dd className="text-right tabular-nums text-ink">{String(v)}</dd></div>)}</dl>
         </div>
       </details>
     </li>

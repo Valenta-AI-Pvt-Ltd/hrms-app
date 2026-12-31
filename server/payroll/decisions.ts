@@ -139,11 +139,13 @@ export async function unlockRun(c: PayrollContext, d: Step & { reason: string })
   if (await tx.payoutBatch.count({ where: { orgId, runId: run.id, status: { not: "CANCELLED" } } })) throw new PayrollError("There is a bank payment for this month. Cancel it first", 409)
   const later = await tx.payrollRun.findFirst({ where: { orgId, status: { in: ["CALCULATING", ...FIXED.in] }, period: { payGroupId: p.payGroupId, month: { gt: p.month } } }, orderBy: { period: { month: "asc" } }, include: { period: true } })
   if (later) throw new PayrollError(`The payroll of ${monthName(monthOf(isoDay(later.period.month)))} already uses this month. Open that one again first`, 409)
-  await move(c, run, "REVIEW", BACK, { month, reason: d.reason })
+  await move(c, run, "REVIEW", BACK, { month, reason: d.reason, payslipsTakenBack: await tx.payslip.count({ where: { orgId, runEmployee: { runId: run.id } } }) })
   await tx.payrollPeriod.update({ where: { id: p.id }, data: { status: "INPUTS_CLOSED" } })
   await tx.taxLedger.deleteMany({ where: { orgId, source: "RUN", runEmployee: { runId: run.id } } })
   await markInputs(tx, orgId, run.id, false)
-  return { message: `${monthName(month)} is unlocked. Send it for approval again when it is right`, data: { month, preparedById: run.preparedById } }
+  // The salary may change, so nobody keeps a payslip of it
+  const { count } = await tx.payslip.deleteMany({ where: { orgId, runEmployee: { runId: run.id } } })
+  return { message: `${monthName(month)} is unlocked${count ? `, and ${count} ${count === 1 ? "payslip is" : "payslips are"} taken back` : ""}. Send it for approval again when it is right`, data: { month, preparedById: run.preparedById } }
 }
 
 /** In SQL, because it must not count as a change of the input (updatedAt). */

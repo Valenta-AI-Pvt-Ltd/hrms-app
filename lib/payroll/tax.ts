@@ -33,7 +33,3 @@ export function yearTax(income: Money, r: TaxRegimeRule, cessRate: string) {
 
 /** What is left of the year's tax, divided by the months left. Never below zero: too much is given back by the tax return. */
 export const monthTax = (tax: Money, deducted: Money, monthsLeft: number): Money => most(ZERO, rupee(tax.minus(deducted).div(monthsLeft)))
-
-/** Old regime: the lowest of three. rate is 50 or 40 percent of basic, by city. Used with declarations in phase 10. */
-export const hraExemption = (received: Money, rent: Money, basic: Money, rate: string): Money =>
-  most(ZERO, least(received, least(rent.minus(basic.times("0.1")), basic.times(rate))))

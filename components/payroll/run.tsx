@@ -13,6 +13,7 @@ import { acceptPayrollWarning, calculatePayroll } from "@/server/actions/payroll
 import type { Issues, Run } from "@/server/payroll/runs"
 import { ApprovalBox } from "./approval"
 import { MonthTabs, RUN_STATUS } from "./months"
+import { PublishBox } from "./payslip-view"
 import { RunPersonPanel } from "./run-person"
 
 type Filter = { q: string; show: string }
@@ -49,6 +50,7 @@ export function PayrollRunView({ orgSlug, month, superAdmin, periodId, inputsOpe
       </section>
       {r?.changed && !running && <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">An input, a salary or a setting changed after the calculation. Calculate again.</p>}
       {r && !running && <ApprovalBox orgSlug={orgSlug} run={r} inputsOpen={inputsOpen} superAdmin={superAdmin} blocking={blocking.length} warnings={warnings.length} />}
+      {r && ["LOCKED", "PAID"].includes(issues.status ?? "") && <PublishBox orgSlug={orgSlug} runId={r.id} payslips={r.payslips} />}
       <RunMessage message={message} onlyErrors />
 
       {!running && issues.status && (

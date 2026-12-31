@@ -14,7 +14,7 @@ const pay = (basic: number | string, hra: number | string = 0, special: number |
 const person = (more: Partial<PersonInput> = {}): PersonInput => ({
   month: "2026-11", dayBasis: "CALENDAR_DAYS", joined: "2020-01-01", left: null, salaries: [{ from: "2026-04-01", to: null, lines: pay(75000, 37500, 37500) }],
   unpaid: [], extras: [], recoveries: [], pfOption: "UP_TO_CEILING", pensionMember: true, esi: { coveredInPeriod: false, disability: false }, state: "MH", gender: "Male",
-  birthDate: "1990-05-10", hasPan: true, tax: { regime: "NEW", exemptions: "0", paidBefore: "0", taxBefore: "0" }, ...more,
+  birthDate: "1990-05-10", hasPan: true, tax: { regime: "NEW", paidBefore: "0", taxBefore: "0" }, ...more,
 })
 const earning = (basic: number | string) => ({ salaries: [{ from: "2020-01-01", to: null, lines: pay(basic) }] })
 const run = (more: Partial<PersonInput> = {}, rows = checked) => calculate(person(more), rows)
@@ -24,7 +24,7 @@ const codes = (r: ReturnType<typeof run>) => r.issues.map((x) => x.code)
 // The expected amounts are worked out by hand from the approved design. They become final when the payroll adviser confirms them.
 describe("golden cases", () => {
   it("two unpaid days of 30, with 1,50,000 a month", () => {
-    const r = run({ unpaid: [{ date: "2026-11-10", days: "1" }, { date: "2026-11-11", days: "1" }], tax: { regime: "NEW", exemptions: "0", paidBefore: "1050000", taxBefore: "87969" } })
+    const r = run({ unpaid: [{ date: "2026-11-10", days: "1" }, { date: "2026-11-11", days: "1" }], tax: { regime: "NEW", paidBefore: "1050000", taxBefore: "87969" } })
     expect(r.issues).toEqual([])
     expect(Object.fromEntries(r.lines.map((l) => [l.code, l.amount.toFixed(2)]))).toEqual({
       BASIC: "70000.00", HRA: "35000.00", SPECIAL: "35000.00", PF_EMPLOYEE: "3000.00", PENSION_EMPLOYER: "2083.00", PF_EMPLOYER: "917.00", PF_INSURANCE: "125.00", PF_ADMIN: "125.00",
@@ -101,9 +101,9 @@ describe("problems that stop the calculation", () => {
     expect(blocked({ left: "2026-10-31" })).toEqual(["NOT_EMPLOYED"])
     expect(blocked({ state: null })).toEqual(["NO_STATE"])
     for (const gender of [null, "", "Other", "Prefer not to say"]) expect(blocked({ gender })).toEqual(["PT_GENDER"])
-    expect(blocked({ hasPan: false, tax: { regime: "NEW", exemptions: "0", paidBefore: "1050000", taxBefore: "0" } })).toEqual(["NO_PAN"])
+    expect(blocked({ hasPan: false, tax: { regime: "NEW", paidBefore: "1050000", taxBefore: "0" } })).toEqual(["NO_PAN"])
     expect(run({ hasPan: false, ...earning(30000) }).ok).toBe(true) // no tax to deduct
-    const old = { regime: "OLD" as const, exemptions: "0", paidBefore: "0", taxBefore: "0" }
+    const old = { regime: "OLD" as const, paidBefore: "0", taxBefore: "0" }
     expect(blocked({ tax: old, birthDate: "1967-03-31" })).toEqual(["OLD_REGIME_AGE"])
     expect(blocked({ tax: old, birthDate: null })).toEqual(["OLD_REGIME_AGE"])
     expect(run({ tax: old, birthDate: "1967-04-01" }).ok).toBe(true)
@@ -129,21 +129,31 @@ describe("one-time items and tax", () => {
     expect([r.net.toString(), line(r, "ROUNDING")]).toEqual(["34034", "0.40"])
   })
   it("counts only the months until the person leaves", () => {
-    const r = run({ left: "2026-12-31", tax: { regime: "NEW", exemptions: "0", paidBefore: "1050000", taxBefore: "0" } })
+    const r = run({ left: "2026-12-31", tax: { regime: "NEW", paidBefore: "1050000", taxBefore: "0" } })
     // 9 months x 1,50,000 - 75,000 = 12,75,000: 71,250 and 4% cess, over 2 months
     expect(r.lines.find((l) => l.code === "INCOME_TAX")!.trace).toMatchObject({ income: "1275000.00", monthsLeft: 2, taxOfYear: "74100.00" })
     expect(line(r, "INCOME_TAX")).toBe("37050.00")
   })
   it("deducts no more tax than there is salary", () => {
-    const r = run({ left: "2026-11-02", tax: { regime: "NEW", exemptions: "0", paidBefore: "3000000", taxBefore: "0" } })
+    const r = run({ left: "2026-11-02", tax: { regime: "NEW", paidBefore: "3000000", taxBefore: "0" } })
     expect([codes(r), r.net.toString()]).toEqual([["TAX_NOT_COVERED"], "0"])
   })
   it("never gives tax back", () => {
-    expect(line(run({ ...earning(30000), tax: { regime: "NEW", exemptions: "0", paidBefore: "0", taxBefore: "50000" } }), "INCOME_TAX")).toBe("0.00")
+    expect(line(run({ ...earning(30000), tax: { regime: "NEW", paidBefore: "0", taxBefore: "50000" } }), "INCOME_TAX")).toBe("0.00")
   })
-  it("uses exemptions only in the old regime", () => {
-    const income = (regime: "NEW" | "OLD") => run({ month: "2026-04", tax: { regime, exemptions: "200000", paidBefore: "0", taxBefore: "0" } }).lines.find((l) => l.code === "INCOME_TAX")!.trace.income
-    expect([income("NEW"), income("OLD")]).toEqual(["1725000.00", "1550000.00"])
+  it("uses tax savings only in the old regime", () => {
+    const savings = { claims: [{ section: "INVESTMENT" as const, amount: "100000" }, { section: "HEALTH_PARENTS" as const, amount: "40000", senior: true }], rent: [{ month: "2026-04", rent: "30000", metro: true }], earlier: [], otherPf: "0" }
+    const of = (regime: "NEW" | "OLD") => run({ month: "2026-04", tax: { regime, savings, paidBefore: "0", taxBefore: "0" } })
+    // Old: 18,00,000 - 50,000. Own PF 1,800 a month until September, because April has the old ceiling: 21,600.
+    // Investments 1,21,600, parents 40,000, rent 30,000 - 7,500 = 22,500
+    expect(of("NEW").year).toMatchObject({ savings: D(0), income: D(1725000) })
+    expect([of("OLD").year!.savings.toString(), of("OLD").year!.income.toString()]).toEqual(["184100", "1565900"])
+    expect(of("OLD").lines.find((l) => l.code === "INCOME_TAX")!.trace.savings).toEqual({ INVESTMENT: "121600.00", HEALTH_PARENTS: "40000.00", RENT: "22500.00" })
+  })
+  it("stops the old regime without a confirmed rule for savings, and only that", () => {
+    const rows = checked.map((r) => ({ ...r, checked: r.code !== "SAVINGS" })), tax = (regime: "NEW" | "OLD") => ({ tax: { regime, paidBefore: "0", taxBefore: "0" } })
+    expect(codes(run(tax("OLD"), rows))).toEqual(["RULE_NOT_CHECKED"])
+    expect(run(tax("NEW"), rows).ok).toBe(true)
   })
 })
 
@@ -164,7 +174,7 @@ describe("always true", () => {
         unpaid: next(2) ? [] : [{ date: day(28), days: next(2) ? "1" : "0.5" }], unpaidAdjustment: String(next(5) - 2),
         extras: next(2) ? [] : [{ inputId: "x", component: part("BONUS"), amount: `${next(50000)}.55` }],
         recoveries: next(2) ? [] : [{ loanInstalmentId: "l", code: "LOAN", name: "Loan", amount: `${next(60000)}.25` }],
-        gender: next(2) ? "Male" : "Female", pfOption: next(2) ? "UP_TO_CEILING" : "FULL_WAGES", tax: { regime: next(2) ? "NEW" : "OLD", exemptions: String(next(200000)), paidBefore: String(next(3000000)), taxBefore: String(next(200000)) },
+        gender: next(2) ? "Male" : "Female", pfOption: next(2) ? "UP_TO_CEILING" : "FULL_WAGES", tax: { regime: next(2) ? "NEW" : "OLD", ...(next(2) ? { savings: { claims: [{ section: "INVESTMENT" as const, amount: String(next(200000)) }], rent: [{ month, rent: String(next(60000)), metro: !!next(2) }], earlier: [], otherPf: "0" } } : {}), paidBefore: String(next(3000000)), taxBefore: String(next(200000)) },
       })
       const r = calculate(p, checked)
       expect(r.ok, JSON.stringify(r.issues)).toBe(true)

@@ -68,3 +68,13 @@ export async function notifyUser(n: Omit<Notice, "employeeId"> & { userId: strin
     // ignore
   }
 }
+
+/** The same notice for many people at once. Only for a kind that nobody can switch off. Best effort. */
+export async function notifyPeople(n: Omit<Notice, "employeeId"> & { employeeIds: string[] }) {
+  try {
+    const people = await unscopedPrisma.employee.findMany({ where: { orgId: n.orgId, id: { in: n.employeeIds } }, select: { userId: true } })
+    await unscopedPrisma.notification.createMany({ data: people.map((e) => ({ orgId: n.orgId, userId: e.userId, title: n.title.slice(0, 120), body: n.body.slice(0, 500), type: n.type, link: safeLink(n.link) })) })
+  } catch {
+    // ignore
+  }
+}
