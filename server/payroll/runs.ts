@@ -133,6 +133,7 @@ async function changesSince(tx: PayrollTx, orgId: string, periodId: string, at: 
     tx.payrollInput.count({ where: { orgId, periodId, ...since } }), tx.salaryAssignment.count({ where: { orgId, status: "APPROVED", decidedAt: { gt: at } } }),
     tx.employeePayrollProfile.count({ where: { orgId, ...since } }), tx.payrollSetting.count({ where: { orgId, ...since } }),
     tx.taxDeclaration.count({ where: { orgId, ...since } }), tx.taxDeclarationItem.count({ where: { orgId, ...since } }), tx.previousEmployerIncome.count({ where: { orgId, ...since } }),
+    tx.employeeLoan.count({ where: { orgId, status: { in: ["ACTIVE", "PAUSED", "CLOSED"] }, ...since } }),
   ])
   return all.some((n) => n > 0)
 }

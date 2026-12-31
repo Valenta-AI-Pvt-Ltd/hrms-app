@@ -167,19 +167,20 @@ function Editor({ orgSlug, structure, components, today, onClose }: { orgSlug: s
 }
 
 function ComponentForm({ orgSlug, item, onClose }: { orgSlug: string; item?: Component; onClose: () => void }) {
-  const [c, setC] = useState({ code: "", name: "", kind: "EARNING", taxable: true, wageClass: "WAGE", reducedByLop: true, onPayslip: true, active: true, ...item })
+  const [c, setC] = useState({ code: "", name: "", kind: "EARNING", taxable: true, wageClass: "WAGE", reducedByLop: true, onPayslip: true, active: true, claimLimit: null as string | null, ...item })
   const { pending, message, run } = useRun()
   const tick = (k: "taxable" | "reducedByLop" | "onPayslip" | "active", label: string) => <label className="flex items-center gap-2.5 text-sm"><input type="checkbox" checked={c[k]} onChange={(e) => setC({ ...c, [k]: e.target.checked })} />{label}</label>
   const code = item ? c.code : c.code || c.name.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^[^A-Z]+|_+$/g, "").slice(0, 30)
   return (
     <Panel title={item ? `Edit ${item.name}` : "Add component"} busy={pending} onClose={onClose}>
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); run(() => savePayComponent(orgSlug, { id: item?.id, code, name: c.name, kind: c.kind, taxable: c.taxable, wageClass: c.wageClass, reducedByLop: c.reducedByLop, onPayslip: c.onPayslip, active: c.active }), onClose) }}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); run(() => savePayComponent(orgSlug, { id: item?.id, code, name: c.name, kind: c.kind, taxable: c.taxable, wageClass: c.wageClass, reducedByLop: c.reducedByLop, onPayslip: c.onPayslip, active: c.active, claimLimit: (c.kind === "REIMBURSEMENT" && c.claimLimit?.replace(/[₹,\s]/g, "")) || null }), onClose) }}>
         <Field label="Name"><input required minLength={2} maxLength={60} value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} placeholder="Meal allowance" className={fieldCls} /></Field>
         <Field label="Code"><input value={item ? c.code : c.code || code} disabled={!!item} onChange={(e) => setC({ ...c, code: e.target.value.toUpperCase() })} className={fieldCls} /></Field>
         <Field label="Type"><select value={c.kind} disabled={item?.used} onChange={(e) => setC({ ...c, kind: e.target.value })} className={fieldCls}>{Object.entries(KINDS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
         <Field label="Counts as wages for PF and ESI">
           <select value={c.wageClass} onChange={(e) => setC({ ...c, wageClass: e.target.value })} className={fieldCls}><option value="WAGE">Yes, such as basic</option><option value="EXCLUDED">Only the part above half of the pay, such as HRA</option><option value="OUTSIDE">No, such as a reimbursement</option></select>
         </Field>
+        {c.kind === "REIMBURSEMENT" && <Field label="Most that one person can claim in a month (₹)"><input inputMode="decimal" value={c.claimLimit ?? ""} onChange={(e) => setC({ ...c, claimLimit: e.target.value })} placeholder="Empty: no limit" className={fieldCls} /></Field>}
         <p className="text-xs text-muted">Ask your payroll adviser when you are not sure. This changes PF and ESI in the next payroll.</p>
         <div className="space-y-2">{tick("taxable", "Income tax applies")}{tick("reducedByLop", "Less for unpaid days")}{tick("onPayslip", "Show on the payslip")}{item && tick("active", "Can be used in structures")}</div>
         <RunMessage message={message} />

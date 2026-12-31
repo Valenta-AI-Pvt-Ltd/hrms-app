@@ -88,9 +88,12 @@ All people are made up and work in Maharashtra.
 23. From which rent do we need the PAN of the landlord? We only ask for a proof now.
 24. Pay from an earlier employer: we use the taxable pay before the standard deduction, the tax and the Provident Fund. Is that right?
 
+25. Claims against a bill (phone, books, travel) are paid without tax and without PF or ESI. Is that right for each kind?
+26. A loan without interest, or with low interest, can be a taxable benefit. From which amount, and how is it calculated? We do not tax it now, and show no warning.
+
 **Company choices to confirm**
 
-16. Is there a legal limit on all deductions from one salary? We only make sure that the net salary is not below zero.
+16. Is there a legal limit on all deductions from one salary? We only make sure that the net salary is not below zero, so a loan instalment can take the whole salary.
 17. How long must payroll records be kept?
 
 ## 4. Confirmation

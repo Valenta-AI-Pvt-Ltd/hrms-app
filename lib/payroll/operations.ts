@@ -99,6 +99,8 @@ export const OPERATIONS = {
   // Claims
   listClaims: { kind: "read", all: ADMIN, team: M, own: true },
   submitClaim: { kind: "action", all: [], own: true },
+  withdrawClaim: { kind: "action", all: [], own: true },
+  openBill: { kind: "http", all: ADMIN, team: M, own: true, audited: "others" },
   decideClaim: { kind: "action", all: ADMIN, team: M, notOwn: true },
   sendToPayroll: { kind: "action", all: ADMIN, notOwn: true },
   // Loans and advances
@@ -106,6 +108,7 @@ export const OPERATIONS = {
   requestLoan: { kind: "action", all: [], own: true },
   decideLoan: { kind: "action", all: ADMIN, notOwn: true },
   changeLoan: { kind: "action", all: ADMIN, notOwn: true },
+  withdrawLoan: { kind: "action", all: [], own: true },
   requestAdvance: { kind: "action", all: [], own: true },
   decideAdvance: { kind: "action", all: ADMIN, notOwn: true },
   // Arrears

@@ -93,6 +93,7 @@ export type TravelExpenseRow = {
   mayDecide: boolean
   mayPay: boolean // Finance may mark it as paid
   paidText: string | null
+  inPayroll: boolean // it is paid with a salary, so Finance must not pay it
   receipts: TravelReceipt[]
   added: string
   version: string
@@ -171,7 +172,7 @@ async function load(actor: Actor, f: TravelFilters, tab: TravelTab) {
       parts: { tickets: e.tickets, lodging: e.lodging, incidentals: e.incidentals, localConveyance: e.localConveyance, misc: e.misc },
       status, statusText: statusLabel(status, "expenses"), rejectionNote: e.rejectionNote, draft: status === "DRAFT",
       may: mayChange(e.employeeId, status, e.createdById), mayDecide: mayDecideOn(e.employeeId, status),
-      mayPay: canPay(status) && isFinance(actor) && e.employeeId !== actor.employeeId, paidText: e.paidAt ? show.on(e.paidAt) : null,
+      mayPay: canPay(status) && !e.payrollInputId && isFinance(actor) && e.employeeId !== actor.employeeId, paidText: e.paidAt ? show.on(e.paidAt) : null, inPayroll: !!e.payrollInputId,
       receipts: e.receipts.map((r) => ({ id: r.id, name: r.name, contentType: r.contentType, size: r.fileSize })),
       added: `${show.on(e.createdAt)} by ${by(e.createdById)}`, version: e.updatedAt.toISOString(),
     }
@@ -507,12 +508,15 @@ export const decideTravelExpense = (actor: Actor, id: string, decision: Decision
 export async function markPaidExpense(actor: Actor, id: string): Promise<string> {
   if (!isFinance(actor)) throw new UserError("Only a Finance admin can mark a claim as paid")
   const out = await unscopedPrisma.$transaction(async (tx) => {
-    const row = await tx.travelExpense.findFirst({ where: { id, orgId: actor.orgId }, select: { employeeId: true, status: true, number: true } })
+    const row = await tx.travelExpense.findFirst({ where: { id, orgId: actor.orgId }, select: { employeeId: true, status: true, number: true, payrollInputId: true } })
     if (!row) throw new UserError("This claim was already removed. Reload the page.")
     // Nobody pays their own claim, even a Finance admin: another Finance admin must.
     if (row.employeeId === actor.employeeId) throw new UserError("You cannot pay your own claim. Another Finance admin must.")
     if (!canPay(row.status as TravelStatus)) throw new UserError("Only an approved claim can be marked as paid.")
-    await tx.travelExpense.update({ where: { id }, data: { status: "PAID", paidById: actor.userId, paidAt: new Date() } })
+    if (row.payrollInputId) throw new UserError("This claim is paid with the salary. Remove it from the payroll month first.")
+    // The conditions again: somebody else, or payroll, may take it at the same moment
+    const { count } = await tx.travelExpense.updateMany({ where: { id, orgId: actor.orgId, status: "APPROVED", payrollInputId: null }, data: { status: "PAID", paidById: actor.userId, paidAt: new Date() } })
+    if (!count) throw new UserError("Somebody has just changed this claim. Reload the page.")
     await audit(tx, actor, { action: AUDIT_ACTIONS.travelDecided, entity: "travel_expense", entityId: id, after: { decision: "paid" } })
     return row
   })

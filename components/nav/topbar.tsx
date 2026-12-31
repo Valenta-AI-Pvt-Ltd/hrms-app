@@ -45,6 +45,8 @@ const SUB_LABELS: Record<string, string> = {
   run: "Calculated salaries",
   structures: "Salary structures",
   tax: "Income tax",
+  claims: "Claims",
+  loans: "Loans and advances",
   settings: "Settings",
   "org-chart": "Org chart",
   approvals: "Approvals",

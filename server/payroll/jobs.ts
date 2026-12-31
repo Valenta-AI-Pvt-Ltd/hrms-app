@@ -77,7 +77,7 @@ function result(p: Read, rules: Awaited<ReturnType<typeof ruleRows>>, changePct:
 
 /** The lines of a result as they are stored, and the fingerprints that show a change. */
 function stored(p: Read, r: Result) {
-  const own = r.lines.map((l, position) => ({ componentCode: l.code, name: l.name, kind: l.kind, amount: text(l.amount), forMonth: toDay(l.forMonth), trace: l.trace as Prisma.InputJsonObject, ruleId: l.ruleId ?? null, inputId: l.inputId ?? null, position }))
+  const own = r.lines.map((l, position) => ({ componentCode: l.code, name: l.name, kind: l.kind, amount: text(l.amount), forMonth: toDay(l.forMonth), trace: l.trace as Prisma.InputJsonObject, ruleId: l.ruleId ?? null, inputId: l.inputId ?? null, ...(l.loanInstalmentId ? { loanInstalmentId: l.loanInstalmentId } : {}), position }))
   return { own, inputHash: hash([p.person.joined, p.input]), resultHash: r.ok ? hash(own) : null }
 }
 

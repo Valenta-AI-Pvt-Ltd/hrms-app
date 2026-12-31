@@ -5,11 +5,12 @@ import type { PersonInput } from "@/lib/payroll/calculate"
 import { claimsOf, metroCity, onlyAccepted, type DeclaredItem, type Savings } from "@/lib/payroll/savings"
 import { RULE_VALUES } from "@/lib/payroll/rules"
 import { addMonths, firstDay, lastDay, monthNumber, monthOf, taxYearEnd, taxYearOf } from "@/lib/payroll/dates"
+import { ADVANCE_CODE, dueIn, LOAN_CODE, openPart } from "@/lib/payroll/loans"
 import { sum, text } from "@/lib/payroll/money"
 import type { Component, Salary } from "@/lib/payroll/salary"
 import type { unpaidDaysFor } from "@/server/loss-of-pay"
 import { openPayment } from "@/server/payment-details"
-import { worksIn } from "@/server/payroll/months"
+import { monthName, worksIn } from "@/server/payroll/months"
 import type { PayrollTx } from "@/server/payroll/db"
 import { NEW_PROFILE, toDay } from "@/server/payroll/structures"
 
@@ -45,6 +46,7 @@ export async function readPeople(tx: PayrollTx, orgId: string, period: { id: str
         department: { select: { name: true } }, location: { select: { state: true } }, employeePayrollProfile: true, payment: true,
         salaryAssignment: { where: { status: "APPROVED", effectiveFrom: { lte: last }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: toDay(firstDay(yearStart)) } }] }, orderBy: { effectiveFrom: "asc" }, include: { lines: { include: { component: true }, orderBy: { component: { code: "asc" } } } } },
         taxLedger: { where: { taxYear: taxYearOf(month), month: { lt: first } } }, previousEmployerIncome: { where: { taxYear: taxYearOf(month) } },
+        employeeLoan: { where: { status: { in: ["ACTIVE", "PAUSED"] } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: { instalments: true } },
         taxDeclaration: { where: { taxYear: taxYearOf(month) }, include: { items: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] } } },
       },
     }),
@@ -68,6 +70,7 @@ export async function readPeople(tx: PayrollTx, orgId: string, period: { id: str
     try { payment = openPayment("saved", orgId, e.id, e.payment?.sealed) } catch { problems.push({ level: "BLOCKING", code: "DETAILS_LOCKED", message: "The bank and tax details cannot be opened. Check PROFILE_ENCRYPTION_KEY on the server" }) }
     if (!payment.accountNumber && !problems.length) warn("NO_BANK_ACCOUNT", "There is no bank account to pay to")
     if (left && left <= lastDay(month)) warn("LEAVER", `Leaves on ${left}. This pays the salary until that day, not a final settlement`)
+    if (left && left <= lastDay(month) && e.employeeLoan.length) warn("LOAN_OPEN", "A loan or advance is not fully paid back, and this person leaves")
     const history = [...e.taxLedger, ...e.previousEmployerIncome], started = monthOf(joined)
     // Without the earlier months the income tax of the year is wrong
     if (month > yearStart && !history.length) {
@@ -102,7 +105,10 @@ export async function readPeople(tx: PayrollTx, orgId: string, period: { id: str
         ...(group.payGroup.dayBasis === "WORKING_DAYS" ? { workingDates: lop?.working ?? [] } : {}),
         unpaid: (lop?.unpaid ?? []).map((u) => ({ date: u.date, days: String(u.days) })), unpaidAdjustment: String(lop?.adjusted ?? 0),
         extras: inputs.filter((i) => i.employeeId === e.id).map((i) => ({ inputId: i.id, component: component(i.component), ...(i.units ? { hours: i.units.toString() } : { amount: text(i.amount!) }) })),
-        recoveries: [], // loans and advances come with phase 11
+        recoveries: e.employeeLoan.filter((l) => l.status === "ACTIVE").flatMap((l) => {
+          const what = l.kind === "LOAN" ? "Loan" : "Salary advance", list = l.instalments.map((i) => ({ ...i, month: monthOf(isoDay(i.dueMonth)) }))
+          return dueIn(list, month).map((i) => ({ loanInstalmentId: i.id, code: l.kind === "LOAN" ? LOAN_CODE : ADVANCE_CODE, name: i.month === month ? what : `${what}, rest of ${monthName(i.month)}`, amount: text(openPart(i)) }))
+        }),
         ...(setting?.overtimeHours && setting.overtimeTimes ? { overtime: { hoursPerDay: setting.overtimeHours.toString(), times: setting.overtimeTimes.toString() } } : {}),
         pfOption: profile?.pfOption ?? NEW_PROFILE.pfOption, pensionMember: profile?.pensionMember ?? true,
         esi: { coveredInPeriod: !!profile?.esiCovered || hadEsi.has(e.id), disability: !!profile?.hasDisability },

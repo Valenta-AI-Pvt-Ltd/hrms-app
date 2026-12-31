@@ -82,7 +82,7 @@ async function perform<T>(orgSlug: string, op: Operation, work: (c: PayrollConte
   }, timeout ? { timeout } : undefined)
 }
 
-function parse<T>(schema: z.ZodType<T>, input: unknown): T {
+export function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const r = schema.safeParse(input)
   if (r.success) return r.data
   const fieldErrors: Record<string, string> = {}

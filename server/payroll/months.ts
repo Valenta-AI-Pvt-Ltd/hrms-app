@@ -6,6 +6,8 @@ import type { LopLine } from "@/lib/loss-of-pay"
 import { addMonths, firstDay, lastDay, monthOf } from "@/lib/payroll/dates"
 import { D, sum, text } from "@/lib/payroll/money"
 import { FIRST_MONTH, MONTHS_AHEAD, stateOf, usualDates, wrongDates } from "@/lib/payroll/months"
+import { TRAVEL_CODE } from "@/lib/payroll/claims"
+import { releaseClaims } from "@/server/payroll/claims"
 import { notFound, PayrollError, type PayrollContext } from "@/server/payroll/guard"
 import { withPayroll, type PayrollTx } from "@/server/payroll/db"
 import { nameOf, PAID_HERE, payGroup, today } from "@/server/payroll/salaries"
@@ -101,8 +103,10 @@ export async function checkLossOfPayOpen(orgId: string, month: string) {
 
 // ---- One-time pay and deductions
 
+const TYPED = { in: ["MANUAL" as const, "IMPORT" as const] }
+export const FROM_CLAIM = { in: ["CLAIM" as const, "TRAVEL_EXPENSE" as const] }
 /** Components of a salary structure are paid each month already, so they are not in this list. */
-const ONE_TIME = { active: true, kind: { not: "EMPLOYER_CONTRIBUTION" }, lines: { none: {} } } satisfies Prisma.SalaryComponentWhereInput
+const ONE_TIME = { active: true, kind: { not: "EMPLOYER_CONTRIBUTION" }, code: { not: TRAVEL_CODE }, lines: { none: {} } } satisfies Prisma.SalaryComponentWhereInput
 const USUAL = [
   { code: "BONUS", name: "Bonus", kind: "EARNING", wageClass: "EXCLUDED" }, { code: "INCENTIVE", name: "Incentive", kind: "EARNING", wageClass: "WAGE" },
   { code: OVERTIME, name: "Overtime", kind: "EARNING", wageClass: "EXCLUDED" }, { code: "OTHER_DEDUCTION", name: "Other deduction", kind: "DEDUCTION", wageClass: "OUTSIDE", taxable: false },
@@ -121,7 +125,7 @@ export const worksIn = (month: string): Prisma.EmployeeWhereInput => ({
 })
 type Value = { amount?: string; hours?: string }
 
-async function openMonth(tx: PayrollTx, orgId: string, id: string) {
+export async function openMonth(tx: PayrollTx, orgId: string, id: string) {
   const p = await period(tx, orgId, id), month = monthOf(isoDay(p.month)), cutoff = isoDay(p.cutoffDate), state = stateOf(p.status, cutoff, await today(orgId))
   if (state === "PAST_CUTOFF") throw new PayrollError(`The cut-off date of ${monthName(month)} is over. Enter it in the next month, or move the cut-off date`, 409)
   if (state !== "OPEN") throw new PayrollError(`Inputs of ${monthName(month)} are closed. Enter it in the next month, or open the month again`, 409)
@@ -169,7 +173,8 @@ export async function removeInput({ tx, actor, allow, log }: PayrollContext, d: 
   if (!i) throw notFound()
   await allow({ employeeId: i.employeeId })
   await openMonth(tx, orgId, i.periodId)
-  const { count } = await tx.payrollInput.updateMany({ where: { id: i.id, orgId, status: "ACTIVE", source: { in: ["MANUAL", "IMPORT"] } }, data: { status: "CANCELLED", cancelReason: d.reason } })
+  const claim = FROM_CLAIM.in.some((s) => s === i.source) // it can then be paid in another month, or by Finance
+  const count = claim ? await releaseClaims(tx, orgId, { id: i.id }, d.reason) : (await tx.payrollInput.updateMany({ where: { id: i.id, orgId, status: "ACTIVE", source: TYPED }, data: { status: "CANCELLED", cancelReason: d.reason } })).count
   if (!count) throw new PayrollError("This was already removed or paid. Reload the page.", 409)
   await log({ entity: "payroll_input", entityId: i.id, before: { employeeId: i.employeeId, component: i.component.code, ...shown(i) }, after: { status: "CANCELLED", reason: d.reason } })
   return { message: `${i.component.name} of ${nameOf(i.employee)} removed` }
@@ -259,6 +264,7 @@ export async function listInputs({ tx, actor, amounts, people }: PayrollContext,
         id: i.id, componentId: i.componentId, name: i.component.name, kind: i.component.kind, hours: i.units?.toString() ?? null, amount: amounts && i.amount ? text(i.amount) : null,
         note: amounts ? i.note : null, // people write amounts in it
         editable: i.status === "ACTIVE" && (i.source === "MANUAL" || i.source === "IMPORT"),
+        fromClaim: i.status === "ACTIVE" && FROM_CLAIM.in.some((s) => s === i.source),
       })),
     }
   })

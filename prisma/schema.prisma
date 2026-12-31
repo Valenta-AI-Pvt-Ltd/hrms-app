@@ -2102,6 +2102,7 @@ model TravelExpense {
   approvedAt      DateTime?
   paidById        String? // user id of the Finance admin who marked it paid
   paidAt          DateTime?
+  payrollInputId  String?         @unique // set while payroll pays it. The database then refuses every other change
   rejectionNote   String?
   createdById     String // user id
   createdAt       DateTime        @default(now())
@@ -2937,6 +2938,7 @@ model SalaryComponent {
   reducedByLop Boolean                @default(true)
   onPayslip    Boolean                @default(true)
   active       Boolean                @default(true)
+  claimLimit   Decimal?               @db.Decimal(14, 2) // only for a claim type: the most for one person in a month
   createdAt    DateTime               @default(now())
   updatedAt    DateTime               @updatedAt
   org          Organization           @relation(fields: [orgId], references: [id], onDelete: Restrict)
@@ -3420,12 +3422,14 @@ model ReimbursementClaim {
   id           String      @id @default(cuid())
   orgId        String
   employeeId   String
-  type         String
+  type         String // the code of a component of the kind REIMBURSEMENT
   spentOn      DateTime    @db.Date
   amount       Decimal     @db.Decimal(14, 2)
   approved     Decimal?    @db.Decimal(14, 2)
   note         String?
   billUrl      String? // a reference of lib/storage
+  billName     String?
+  billType     String?
   status       ClaimStatus @default(PENDING)
   decidedById  String?
   decidedAt    DateTime?

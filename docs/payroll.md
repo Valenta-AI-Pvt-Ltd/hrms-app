@@ -15,8 +15,9 @@ The full design, with the greytHR research, the legal sources and the open quest
 | 8 | Jobs and calculation of a month | Done |
 | 9 | Review, approval, lock | Done |
 | 10 | Payslips, tax declarations, "My pay" | Done |
-| 11 | Claims, loans, advances | Next |
-| 12 to 14 | Arrears and leavers, bank file and reports, full test | Not started |
+| 11 | Claims, loans, advances | Done |
+| 12 | Arrears and leavers | Next |
+| 13, 14 | Bank file and reports, full test | Not started |
 
 The screens are Payroll > Months, Salaries, Structures, Tax and Settings, for Super Admin and HR Admin. An HR manager sees only Months, without amounts and reasons. Everybody with an employee record has My pay. Nothing pays a salary yet.
 
@@ -77,7 +78,7 @@ The scheduler route comes with phase 8. It has no signed-in person, so it is not
 - One person has a component once in a month, entered by hand or from a file. The database checks it too, so importing a file twice does not pay twice.
 - Nobody can enter an input for themselves. A removed input stays in the table with its reason.
 - Loss of pay is not stored here. The page reads it live from `server/loss-of-pay.ts` (leave and attendance), so there is one source. While the inputs are closed, HR cannot change loss of pay corrections of that month. Approved leave and attendance can still change the days, so phase 8 must keep the days it used in the run.
-- `syncInputs` has no work yet. Travel costs, claims and loans come with phase 11, and the HRMS has no overtime hours to copy.
+- `syncInputs` has no work. An admin chooses which claims go to a month (`sendToPayroll`), the calculation reads loans itself, and the HRMS has no overtime hours to copy.
 
 ## Calculation of a month
 
@@ -91,7 +92,7 @@ The scheduler route comes with phase 8. It has no signed-in person, so it is not
 - **What is kept.** Each result has a copy of its inputs, the lines with the way they were calculated, and a fingerprint. The PAN and the bank account are not in the copy.
 - **The month before** must be locked first.
 
-Not there yet: only regular payrolls, no loans or advances (phase 11). April 2027 cannot be calculated until the rule of income tax for 2027-28 is added.
+Not there yet: only regular payrolls. April 2027 cannot be calculated until the rule of income tax for 2027-28 is added.
 
 ## Approval and lock
 
@@ -132,9 +133,35 @@ Not there yet: only regular payrolls, no loans or advances (phase 11). April 202
 
 Not there: the Professional Tax as a deduction in the old regime, the employer's NPS, the old regime from 60 years, and a check of the landlord's PAN.
 
+## Claims
+
+`My pay > Claims` for the person and for the manager's team, `Payroll > Claims` for admins. The code is in `server/payroll/claims.ts`.
+
+- **Kinds.** A kind of claim is a component of the type "reimbursement" that no structure uses. Its limit is for one person in one month (the month of the bill).
+- **Decision.** The manager or an admin, never the person. They may approve less, with a reason. An admin can correct a decision until the claim is in payroll.
+- **Payment.** An admin sends approved claims, and approved travel claims, to an open month. They become inputs. A lock marks them as paid, an unlock takes that back.
+- **Once only.** `travel_expenses.payrollInputId` says that payroll has a travel claim. The trigger `travel_expenses_payroll_guard` then refuses every change from outside payroll, so Finance cannot pay it too. A second active input for one claim is refused by `payroll_inputs_source_once`.
+- **Taken out.** An input that is removed, or a person without a salary in that month, makes the claim "approved" again.
+- Claims are not taxed and do not count as wages. Travel claims need rupees as the currency of the company.
+- Bills are PDF, JPG or PNG up to 10 MB, not older than a year.
+
+## Loans and advances
+
+`My pay > Loans` and `Payroll > Loans`. The code is in `server/payroll/loans.ts`, the plan in `lib/payroll/loans.ts`. An advance is a loan with one instalment and no interest.
+
+- **Payroll does not pay the loan out.** An admin pays it from the bank after the approval. Payroll only takes it back.
+- **Plan.** Up to 60 equal instalments, with interest on the balance that is left. The last instalment takes the rounding.
+- **Low salary.** Only what is left of the salary is taken. The rest stays on its instalment and is taken first in the next month, without more interest. Claims are never used for an instalment.
+- **Lock** writes what was taken and the balance, and closes a loan that is paid back. **Unlock** takes that back.
+- **Changes.** Pause, start again, money that was paid back outside the salary, new terms. Not while a payroll with this loan waits for approval or lock. If payments are skipped, the interest that the old plan had for those months is added to the first new instalment.
+- One open loan and one open advance for each person. Nobody decides for themselves.
+- A leaver with an open loan gives a warning. The final settlement comes with phase 12.
+
+Not there: a larger loan on top of an open one, tax on a loan with low interest, and a legal limit on all deductions.
+
 ## Rules in the database
 
-These are in `prisma/migrations/20270117090000_payroll/migration.sql`. Prisma does not know them, so do not lose them in a later migration.
+These are in `prisma/migrations/20270117090000_payroll/migration.sql`, and for travel claims in `20270122090000_payroll_claims_loans`. Prisma does not know them, so do not lose them in a later migration.
 
 - A run follows fixed states. The preparer cannot approve it.
 - Results cannot change after a run is sent for approval.

@@ -15,6 +15,7 @@ export const componentInput = z.object({
   name: z.string().trim().min(2, "Enter a name").max(60),
   kind: z.enum(["EARNING", "DEDUCTION", "EMPLOYER_CONTRIBUTION", "REIMBURSEMENT"]),
   taxable: z.boolean(), wageClass: z.enum(["WAGE", "EXCLUDED", "OUTSIDE"]), reducedByLop: z.boolean(), onPayslip: z.boolean(), active: z.boolean(),
+  claimLimit: ctc.nullable().optional(),
 })
 const line = z.object({
   componentId: id, method: z.enum(["FIXED", "PERCENT_OF_COMPONENT", "PERCENT_OF_CTC", "REMAINDER"]),
@@ -96,3 +97,28 @@ export const previousIncomeInput = z.object({
   id: id.optional(), remove: z.boolean().optional(), employeeId: id, taxYear, employerName: z.string().trim().min(2, "Enter the name of the employer").max(120),
   taxableIncome: money, taxDeducted: money, providentFund: money, professionalTax: money,
 })
+
+// ---- Claims, loans and advances
+
+const ids = z.array(id).max(200, "Choose up to 200 claims")
+const note = z.string().trim().max(300).optional()
+export const claimInput = z.object({ type: z.string().min(1, "Choose the kind of claim").max(30), spentOn: date, amount, note: z.string().trim().min(3, "Write what it was for").max(300) })
+export const claimIdInput = z.object({ claimId: id })
+export const decideClaimInput = z.object({ claimId: id, approve: z.boolean(), amount: amount.optional(), note })
+  .refine((d) => d.approve || (d.note ?? "").length >= 3, { message: "Write why you reject it", path: ["note"] })
+export const sendClaimsInput = z.object({ periodId: id, claimIds: ids, travelIds: ids }).refine((d) => d.claimIds.length + d.travelIds.length > 0, "Choose a claim")
+const count = z.number().int().min(1, "At least 1 month").max(60, "Up to 60 months")
+const rate = z.string().trim().regex(/^\d{1,2}(\.\d{1,2})?$/, "Enter a percentage, such as 9 or 7.5")
+export const loanInput = z.object({ amount, instalments: count, reason })
+export const advanceInput = z.object({ amount, month, reason })
+export const loanIdInput = z.object({ loanId: id })
+export const decideLoanInput = z.discriminatedUnion("approve", [
+  z.object({ approve: z.literal(true), loanId: id, amount, instalments: count, rate, start: month, note }),
+  z.object({ approve: z.literal(false), loanId: id, note: reason }),
+])
+export const changeLoanInput = z.discriminatedUnion("change", [
+  z.object({ change: z.literal("PAUSE"), loanId: id, reason }),
+  z.object({ change: z.literal("RESUME"), loanId: id, start: month, reason }),
+  z.object({ change: z.literal("REPAY"), loanId: id, amount, reason }),
+  z.object({ change: z.literal("NEW_TERMS"), loanId: id, instalments: count, rate, start: month, reason }),
+])

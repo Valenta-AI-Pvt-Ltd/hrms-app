@@ -9,15 +9,18 @@ import { cn } from "@/lib/utils"
 import type { MyPayslips, PayslipData } from "@/server/payroll/payslips"
 import { slipUrl } from "./payslip-view"
 
-export function MyPayHeader({ orgSlug, page }: { orgSlug: string; page: "payslips" | "tax" }) {
+const MY_PAGES = [["payslips", "Payslips", "", "Payslips"], ["claims", "Claims", "/claims", "Claims"], ["loans", "Loans", "/loans", "Loans and advances"], ["tax", "Income tax", "/tax", "Income tax"]] as const
+type MyPayPage = (typeof MY_PAGES)[number][0]
+
+export function MyPayHeader({ orgSlug, page }: { orgSlug: string; page: MyPayPage }) {
   return (
     <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 items-center gap-3">
         <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-ink text-white" aria-hidden><ReceiptText className="h-6 w-6" /></span>
-        <div><p className="text-[13px] text-muted">My pay</p><h1 className="text-xl font-semibold leading-tight text-ink sm:text-2xl">{page === "tax" ? "Income tax" : "Payslips"}</h1><p className="mt-0.5 text-[13px] text-muted">Only you and the payroll admins can see this</p></div>
+        <div><p className="text-[13px] text-muted">My pay</p><h1 className="text-xl font-semibold leading-tight text-ink sm:text-2xl">{MY_PAGES.find((p) => p[0] === page)![3]}</h1><p className="mt-0.5 text-[13px] text-muted">{page === "claims" ? "Only you, your manager and the payroll admins can see your claims" : "Only you and the payroll admins can see this"}</p></div>
       </div>
-      <nav aria-label="My pay" className="self-start rounded-2xl border border-line bg-white p-1 sm:self-center">
-        <ul className="flex">{([["payslips", "Payslips", ""], ["tax", "Income tax", "/tax"]] as const).map(([k, label, path]) => (
+      <nav aria-label="My pay" className="max-w-full self-start overflow-x-auto rounded-2xl border border-line bg-white p-1 [scrollbar-width:none] sm:self-center">
+        <ul className="flex">{MY_PAGES.map(([k, label, path]) => (
           <li key={k}><Link href={`/${orgSlug}/my-pay${path}`} aria-current={k === page ? "page" : undefined} className={cn("block whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-semibold", k === page ? "bg-ink text-white" : "text-muted hover:bg-page hover:text-ink")}>{label}</Link></li>
         ))}</ul>
       </nav>

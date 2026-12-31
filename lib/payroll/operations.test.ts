@@ -9,9 +9,9 @@ const EXPECTED: Record<string, string> = {
   "AA---": "getSettings setWindow getDashboard listStructures saveComponent saveStructureVersion previewStructure retireStructure listSalaries assignSalary importRevisions decideSalary savePayrollProfile saveInput savePreviousIncome importInputs syncInputs removeInput openPeriod closeInputs createRun calculateRun getRunProgress getRun getRunPerson acceptWarning submitRun decideRun lockRun listRules saveRegistration listFilings downloadFiling markFiled listDeclarations decideItem publishPayslips sendToPayroll decideLoan changeLoan decideAdvance previewArrears createArrears cancelArrears listSettlements prepareSettlement submitSettlement createBatch releaseBatch downloadBankFile recordResult holdSalary getReport exportReport saveMapping createJournal downloadJournal",
   "AAA--": "listInputs listPeriods listIssues",
   "AAOOO": "getSalaryHistory openProof downloadPayslip listLoans",
-  "AAOTO": "listClaims",
+  "AAOTO": "listClaims openBill",
   "AA-T-": "decideClaim",
-  "OOOOO": "getMyDeclaration saveMyDeclaration uploadProof listMyPayslips submitClaim requestLoan requestAdvance",
+  "OOOOO": "getMyDeclaration saveMyDeclaration uploadProof listMyPayslips submitClaim withdrawClaim requestLoan withdrawLoan requestAdvance",
 }
 const ROLES: Role[] = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"]
 const ops = Object.keys(OPERATIONS) as Operation[]

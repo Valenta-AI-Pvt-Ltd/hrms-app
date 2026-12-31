@@ -26,11 +26,11 @@ export function checked<T>(work: () => T): T {
 
 // ---- Components
 
-export type ComponentInput = { id?: string; code: string; name: string; kind: SalaryComponentKind; taxable: boolean; wageClass: WageClass; reducedByLop: boolean; onPayslip: boolean; active: boolean }
+export type ComponentInput = { id?: string; code: string; name: string; kind: SalaryComponentKind; taxable: boolean; wageClass: WageClass; reducedByLop: boolean; onPayslip: boolean; active: boolean; claimLimit?: string | null }
 
 export async function saveComponent({ tx, actor, log }: PayrollContext, d: ComponentInput) {
-  const orgId = actor.orgId, { id, code, ...values } = d
-  const pick = (c: SalaryComponent) => ({ code: c.code, name: c.name, kind: c.kind, taxable: c.taxable, wageClass: c.wageClass, reducedByLop: c.reducedByLop, onPayslip: c.onPayslip, active: c.active })
+  const orgId = actor.orgId, { id, code, claimLimit, ...rest } = d, values = { ...rest, claimLimit: d.kind === "REIMBURSEMENT" ? claimLimit ?? null : null }
+  const pick = (c: SalaryComponent) => ({ code: c.code, name: c.name, kind: c.kind, taxable: c.taxable, wageClass: c.wageClass, reducedByLop: c.reducedByLop, onPayslip: c.onPayslip, active: c.active, claimLimit: c.claimLimit && text(c.claimLimit) })
   if (!id) {
     if ((RESERVED_CODES as readonly string[]).includes(code)) throw new PayrollError("Payroll makes this line itself. Choose another code", 422, { code: "Choose another code" })
     if (await tx.salaryComponent.findFirst({ where: { orgId, code } })) throw new PayrollError("This code is already used", 422, { code: "This code is already used" })
@@ -126,7 +126,7 @@ export async function listStructures({ tx, actor }: PayrollContext) {
     tx.salaryAssignment.groupBy({ by: ["versionId"], where: { orgId, status: "APPROVED", effectiveTo: null }, _count: true }),
   ])
   return {
-    components: components.map((c) => ({ id: c.id, code: c.code, name: c.name, kind: c.kind, taxable: c.taxable, wageClass: c.wageClass, reducedByLop: c.reducedByLop, onPayslip: c.onPayslip, active: c.active, used: c._count.lines + c._count.inputs > 0 })),
+    components: components.map((c) => ({ id: c.id, code: c.code, name: c.name, kind: c.kind, taxable: c.taxable, wageClass: c.wageClass, reducedByLop: c.reducedByLop, onPayslip: c.onPayslip, active: c.active, claimLimit: c.claimLimit && text(c.claimLimit), used: c._count.lines + c._count.inputs > 0 })),
     structures: structures.map((s) => ({
       id: s.id, name: s.name, retired: !!s.retiredAt,
       versions: s.versions.map((v) => ({

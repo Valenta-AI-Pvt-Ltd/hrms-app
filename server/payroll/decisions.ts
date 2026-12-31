@@ -5,6 +5,8 @@ import { taxableOf } from "@/lib/payroll/calculate"
 import { addMonths, firstDay, monthOf, taxYearOf } from "@/lib/payroll/dates"
 import { D, sum, text } from "@/lib/payroll/money"
 import type { unpaidDaysFor } from "@/server/loss-of-pay"
+import { releaseClaims, settleClaims } from "@/server/payroll/claims"
+import { settleLoans } from "@/server/payroll/loans"
 import { notFound, PayrollError, sameRevision, type PayrollContext } from "@/server/payroll/guard"
 import type { PayrollTx } from "@/server/payroll/db"
 import { changedPeople } from "@/server/payroll/jobs"
@@ -128,6 +130,10 @@ export async function lockRun(c: PayrollContext, d: Step): Promise<Done> {
     })),
   })
   await markInputs(tx, orgId, run.id, true)
+  await settleClaims(tx, orgId, run.id, actor.userId)
+  // Somebody without a salary in this month: the claim can go to a later month
+  await releaseClaims(tx, orgId, { periodId: p.id }, "Not paid in this month")
+  await settleLoans(tx, orgId, run.id, true)
   return { message: `${monthName(month)} is locked`, data: { month, preparedById: run.preparedById } }
 }
 
@@ -142,7 +148,9 @@ export async function unlockRun(c: PayrollContext, d: Step & { reason: string })
   await move(c, run, "REVIEW", BACK, { month, reason: d.reason, payslipsTakenBack: await tx.payslip.count({ where: { orgId, runEmployee: { runId: run.id } } }) })
   await tx.payrollPeriod.update({ where: { id: p.id }, data: { status: "INPUTS_CLOSED" } })
   await tx.taxLedger.deleteMany({ where: { orgId, source: "RUN", runEmployee: { runId: run.id } } })
+  await settleClaims(tx, orgId, run.id, null)
   await markInputs(tx, orgId, run.id, false)
+  await settleLoans(tx, orgId, run.id, false)
   // The salary may change, so nobody keeps a payslip of it
   const { count } = await tx.payslip.deleteMany({ where: { orgId, runEmployee: { runId: run.id } } })
   return { message: `${monthName(month)} is unlocked${count ? `, and ${count} ${count === 1 ? "payslip is" : "payslips are"} taken back` : ""}. Send it for approval again when it is right`, data: { month, preparedById: run.preparedById } }

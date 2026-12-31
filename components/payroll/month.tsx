@@ -35,7 +35,7 @@ export function PayrollMonth({ orgSlug, data, filter, admin }: { orgSlug: string
   const remove = (r: MonthRow, i: Entry) => { const reason = window.prompt(`Why do you remove ${i.name} of ${r.name}?`, ""); if (reason !== null) run(() => removePayrollInput(orgSlug, { inputId: i.id, reason }), done) }
   const facts: [string, string, string?][] = [
     ["People", String(t.people)],
-    ...(t.earnings !== null ? [["One-time pay", rupees(t.earnings), t.hours !== "0" ? `and ${t.hours} hours of overtime` : undefined] as [string, string, string?], ["Deductions", rupees(t.deductions!)] as [string, string]] : [["Inputs", String(t.inputs)] as [string, string]]),
+    ...(t.earnings !== null ? [["One-time pay", rupees(t.earnings), t.hours !== "0" ? `and ${t.hours} hours of overtime` : undefined] as [string, string, string?], ["Deductions", rupees(t.deductions!)] as [string, string], ...(t.reimbursements !== "0.00" ? [["Costs paid back", rupees(t.reimbursements!)] as [string, string]] : [])] : [["Inputs", String(t.inputs)] as [string, string]]),
     ["Loss of pay", days(t.unpaidDays), t.unpaidPeople ? `for ${t.unpaidPeople} ${t.unpaidPeople === 1 ? "person" : "people"}` : undefined],
     ["To solve", String(t.problems), t.problems ? "before the payroll" : undefined],
   ]
@@ -88,6 +88,7 @@ export function PayrollMonth({ orgSlug, data, filter, admin }: { orgSlug: string
                       <li key={i.id}>
                         <p className="text-ink">{i.name} {i.hours ? <b className="tabular-nums">{i.hours} hours</b> : i.amount && <b className={cn("tabular-nums", i.kind === "DEDUCTION" && "text-red-700")}>{i.kind === "DEDUCTION" ? "− " : ""}{rupees(i.amount)}</b>}</p>
                         {i.note && <p className="text-xs text-muted">{i.note}</p>}
+                        {may && !r.self && i.fromClaim && <p className="text-[13px] font-semibold"><button type="button" disabled={pending} className="text-muted hover:underline disabled:opacity-60" aria-label={`Take ${i.name} of ${r.name} out of this month`} onClick={() => remove(r, i)}>Take out of this month</button></p>}
                         {may && !r.self && i.editable && <p className="flex gap-3 text-[13px] font-semibold"><button type="button" className="text-brand hover:underline" aria-label={`Change ${i.name} of ${r.name}`} onClick={() => setEditing({ person: r, entry: i })}>Change</button><button type="button" disabled={pending} className="text-muted hover:underline disabled:opacity-60" aria-label={`Remove ${i.name} of ${r.name}`} onClick={() => remove(r, i)}>Remove</button></p>}
                       </li>
                     ))}
