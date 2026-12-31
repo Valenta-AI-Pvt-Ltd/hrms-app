@@ -68,7 +68,7 @@ export function Choice({ label, name, value, options, first }: { label: string; 
 }
 
 /** A short choice as buttons side by side, kept in the address like Choice. */
-export function Segments({ label, name, value, options, more, note }: { label: string; name: string; value: string; options: { value: string; label: string; off?: boolean; hint?: string }[]; more?: { value: string; label: string }[]; note?: string }) {
+export function Segments({ label, name, value, options, custom, note }: { label: string; name: string; value: string; options: { value: string; label: string; off?: boolean; hint?: string }[]; custom?: boolean; note?: string }) {
   const path = usePathname(), sp = useSearchParams(), router = useRouter()
   const pick = (v: string) => {
     const next = new URLSearchParams(sp.toString())
@@ -86,21 +86,36 @@ export function Segments({ label, name, value, options, more, note }: { label: s
             {o.label}
           </button>
         ))}
-        {more && more.length > 0 && (() => {
-          const custom = !options.some((o) => o.value === value)
-          return (
-            <span className="relative h-8">
-              <select aria-label={`${label}: choose the end`} value={custom ? value : ""} onChange={(e) => e.target.value && pick(e.target.value)}
-                className={`h-full cursor-pointer appearance-none rounded-lg pl-3 pr-8 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-brand/30 ${custom ? "bg-brand text-white shadow-sm" : "bg-transparent text-[#374151] hover:bg-page"}`}>
-                <option value="" disabled>Custom…</option>
-                {more.map((o) => <option key={o.value} value={o.value} className="bg-white text-ink">{o.label}</option>)}
-              </select>
-              <ChevronDown aria-hidden className={`pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 ${custom ? "text-white" : "text-muted"}`} />
-            </span>
-          )
-        })()}
+        {custom && <button type="button" role="radio" aria-checked={value === "custom"} onClick={() => pick("custom")}
+          className={`h-8 rounded-lg px-3 text-sm font-semibold transition-colors ${value === "custom" ? "bg-brand text-white shadow-sm" : "text-[#374151] hover:bg-page"}`}>Custom range</button>}
       </div>
       {note && <p className="mt-1.5 text-xs font-normal text-muted">{note}</p>}
+    </div>
+  )
+}
+
+/** From and to inside the forecast, kept in the address. A start after the end moves the end along. */
+export function RangePick({ options, from, to }: { options: { value: string; label: string }[]; from: string; to: string }) {
+  const path = usePathname(), sp = useSearchParams(), router = useRouter()
+  const set = (f: string, t: string) => {
+    const next = new URLSearchParams(sp.toString())
+    next.set("ahead", "custom"); next.set("from", f); next.set("to", t < f ? f : t)
+    router.push(`${path}?${next}`, { scroll: false })
+  }
+  const box = "block h-10 max-w-full cursor-pointer appearance-none rounded-xl border border-gray-300 bg-white pl-3.5 pr-11 text-sm font-normal text-ink hover:border-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+  const pickOne = (label: string, value: string, change: (v: string) => void, list: { value: string; label: string }[]) => (
+    <label className="text-xs font-semibold text-muted">{label}
+      <span className="relative mt-1 block w-fit max-w-full">
+        <select value={value} onChange={(e) => change(e.target.value)} className={box}>{list.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+        <ChevronDown aria-hidden className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+      </span>
+    </label>
+  )
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      {pickOne("From", from, (v) => set(v, to), options)}
+      <span aria-hidden className="pb-2.5 text-muted">→</span>
+      {pickOne("To", to, (v) => set(from, v), options.filter((o) => o.value >= from))}
     </div>
   )
 }

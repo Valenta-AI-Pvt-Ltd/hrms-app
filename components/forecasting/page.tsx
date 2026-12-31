@@ -3,12 +3,12 @@ import { notFound } from "next/navigation"
 import { ArrowLeft, ArrowRight, CalendarCheck2, Plane, UserMinus, Users, type LucideIcon } from "lucide-react"
 import { ChartCard } from "@/components/analytics/chart-card"
 import { ForecastChart, GREEN } from "@/components/forecasting/forecast-chart"
-import { Choice, ForecastHeader, Segments } from "@/components/forecasting/frame"
+import { Choice, ForecastHeader, RangePick, Segments } from "@/components/forecasting/frame"
 import { AccuracyBadge, card, Delta, Locked, Methods, NoForecast, Notice, Progress, Risk, RISK, Spark, Waiting, Why } from "@/components/forecasting/parts"
 import { Scenarios } from "@/components/forecasting/scenarios"
 import { isServiceError, requireActor } from "@/lib/access"
 import { METRICS, type Accuracy, type Ahead, type Metric, type Point, type StoredForecast } from "@/lib/forecast/types"
-import { aheadCounts, aheadName, chosenAhead, cut, inShort, offBy, progressOf, reaches, say } from "@/lib/forecast/words"
+import { aheadName, chosenAhead, cut, inShort, offBy, progressOf, reaches, say } from "@/lib/forecast/words"
 import { cn } from "@/lib/utils"
 import { may, mayPayroll, NotAllowed } from "@/server/analytics/scope"
 import { accuracy, history, lastRuns, loadWho, metricPage, metricsOf, overview, PAGE, scenarios, type Checked, type RunInfo, type Shown, type Who } from "@/server/forecasting/load"
@@ -197,8 +197,21 @@ function MetricView({ c, metric, page }: { c: Ctx; metric: Metric; page: Of<"met
   const { forecast: f, past } = page, r = f?.result, show = c.w.s.show
   const day = (d: string) => show.day(d)
   const step = METRICS[metric].step
-  const count = chosenAhead(metric, r?.ahead ?? [], one(c.asked.ahead))
-  const ahead = r ? cut(metric, r.ahead, count) : []
+  // A preset counts from the next step; a custom range has its own start and end (weeks for attendance)
+  const keyOf = (d: string) => (metric === "attendance" ? mondayOfDay(d) : d)
+  const marks = r ? [...new Set(r.ahead.map((a) => keyOf(a.day)))] : []
+  const custom = !past && one(c.asked.ahead) === "custom" && marks.length > 0
+  let count = chosenAhead(metric, r?.ahead ?? [], one(c.asked.ahead)), ahead = r ? cut(metric, r.ahead, count) : []
+  let from = marks[0] ?? "", to = marks.at(-1) ?? ""
+  if (custom && r) {
+    const f0 = one(c.asked.from), t0 = one(c.asked.to)
+    from = f0 && marks.includes(f0) ? f0 : marks[0]
+    to = t0 && marks.includes(t0) && t0 >= from ? t0 : marks.at(-1)!
+    ahead = r.ahead.filter((a) => keyOf(a.day) >= from && keyOf(a.day) <= to)
+    count = r.ahead.indexOf(ahead.at(-1)!) + 1
+  }
+  const longDay = (d: string) => show.day(d, step === "month" ? { month: "long", year: "numeric" } : { day: "numeric", month: "short", year: "numeric" })
+  const period = custom && ahead.length ? `from ${longDay(ahead[0].day)} to ${longDay(ahead.at(-1)!.day)}` : undefined
   const planned = ahead.length ? (r?.planned ?? []).filter((p) => p.day >= ahead[0].day && p.day <= ahead.at(-1)!.day) : []
   const inRange = page.later.filter((l) => { const a = r?.ahead.find((x) => x.day === l.day); return a && l.value >= a.low80 && l.value <= a.high80 }).length
   const dayName = (d: string) => show.day(d, step === "month" ? { month: "long", year: "numeric" } : step === "week" ? { day: "numeric", month: "short", year: "numeric" } : { weekday: "short", day: "numeric", month: "short", year: "numeric" })
@@ -217,10 +230,15 @@ function MetricView({ c, metric, page }: { c: Ctx; metric: Metric; page: Of<"met
           {r && (() => {
             // Each choice says where it ends, so nobody has to count months
             const endOf = (n: number) => { const e = cut(metric, r.ahead, n).at(-1)?.day; return e ? show.day(e, step === "month" ? { month: "short", year: "numeric" } : { day: "numeric", month: "short", year: "numeric" }) : "" }
-            return <Segments label="How far ahead" name="ahead" value={String(count)}
-              options={METRICS[metric].ahead.map((n) => { const ok = reaches(metric, r.ahead, n); return { value: String(n), label: aheadName(metric, n), off: !ok, hint: ok ? `Until ${endOf(n)}` : "Needs more history" } })}
-              more={aheadCounts(metric, r.ahead).map((n) => ({ value: String(n), label: `Until ${endOf(n)} (${aheadName(metric, n)})` }))}
-              note={ahead.length ? `Showing ${show.day(ahead[0].day, step === "month" ? { month: "long", year: "numeric" } : { day: "numeric", month: "short", year: "numeric" })} to ${show.day(ahead.at(-1)!.day, step === "month" ? { month: "long", year: "numeric" } : { day: "numeric", month: "short", year: "numeric" })}` : undefined} />
+            const markName = (k: string) => (metric === "attendance" ? `Week of ${show.day(k, { day: "numeric", month: "short", year: "numeric" })}` : longDay(k))
+            return (
+              <>
+                <Segments label="How far ahead" name="ahead" value={custom ? "custom" : String(count)} custom
+                  options={METRICS[metric].ahead.map((n) => { const ok = reaches(metric, r.ahead, n); return { value: String(n), label: aheadName(metric, n), off: !ok, hint: ok ? `Until ${endOf(n)}` : "Needs more history" } })}
+                  note={ahead.length ? `Showing ${longDay(ahead[0].day)} to ${longDay(ahead.at(-1)!.day)}` : undefined} />
+                {custom && <RangePick options={marks.map((k) => ({ value: k, label: markName(k) }))} from={from} to={to} />}
+              </>
+            )
           })()}
         </div>
       )}
@@ -233,7 +251,7 @@ function MetricView({ c, metric, page }: { c: Ctx; metric: Metric; page: Of<"met
             metric={metric} kicker={`${WHAT[metric].title} forecast. ${people}`} actual={r.actual} shown={past ? r.ahead : ahead} tried={r.tried[0]} accuracy={f.accuracy}
             head={past && page.later.length ? `In ${inRange} of ${page.later.length} ${step}s, the real value was inside the likely range.` : past ? inShort(metric, ahead, day).replace(/\.$/, "") : null}
             sub={`Forecast made ${show.on(f.madeOn)}. ${metric === "attendance" ? "Holidays already in the calendar are included." : "Read the range, not only the number."}`}
-            day={(d) => show.day(d, { day: "numeric", month: "short", year: "numeric" })}
+            day={(d) => show.day(d, { day: "numeric", month: "short", year: "numeric" })} period={period} upto={count}
           />
           {metric === "attendance" && !past ? (() => {
             // Day by day the weekday pattern hides the trend: the chart shows weeks, a second one the usual week
@@ -410,19 +428,19 @@ const HowToRead = () => (
 
 /** Where it is now, where it is likely to be, and how sure that is: one picture to read left to right. */
 /** The answer in pieces: the number, what it is about, and its range. */
-function headParts(metric: Metric, fig: NonNullable<ReturnType<typeof figure>>, shown: Ahead[], day: (d: string) => string): { main: string; when: string } {
+function headParts(metric: Metric, fig: NonNullable<ReturnType<typeof figure>>, shown: Ahead[], day: (d: string) => string, period?: string): { main: string; when: string } {
   const n = shown.length
   if (metric === "headcount") return { main: `About ${fig.value} people`, when: `by ${day(shown.at(-1)!.day)}` }
-  if (metric === "attrition") return { main: `About ${fig.value} leaving`, when: `per month, over the next ${n} months` }
-  if (metric === "attendance") return { main: `About ${fig.value} at work`, when: `on a usual working day, next ${aheadName(metric, Math.max(1, Math.round(n / 5)))}` }
-  return { main: `About ${fig.value} days of leave`, when: `per week, next ${aheadName(metric, n)}` }
+  if (metric === "attrition") return { main: `About ${fig.value} leaving`, when: `per month, ${period ?? `over the next ${n} months`}` }
+  if (metric === "attendance") return { main: `About ${fig.value} at work`, when: `on a usual working day, ${period ?? `next ${aheadName(metric, Math.max(1, Math.round(n / 5)))}`}` }
+  return { main: `About ${fig.value} days of leave`, when: `per week, ${period ?? `next ${aheadName(metric, n)}`}` }
 }
 
-function Summary({ metric, kicker, head, sub, actual, shown, tried, accuracy, day }: { metric: Metric; kicker: string; head: string | null; sub: string; actual: Point[]; shown: Ahead[]; tried?: StoredForecast["tried"][number]; accuracy: Accuracy | null; day: (d: string) => string }) {
+function Summary({ metric, kicker, head, sub, actual, shown, tried, accuracy, day, period, upto }: { metric: Metric; kicker: string; head: string | null; sub: string; actual: Point[]; shown: Ahead[]; tried?: StoredForecast["tried"][number]; accuracy: Accuracy | null; day: (d: string) => string; period?: string; upto?: number }) {
   const fig = figure(metric, shown), vs = versusNow(metric, actual, shown), Icon = ICON[metric], last = actual.at(-1), end = shown.at(-1)
   const heads = metric === "headcount"
-  const steps = shown.length, unit = METRICS[metric].step
-  const span = heads ? `in ${steps} ${steps === 1 ? "month" : "months"}` : `over the next ${aheadName(metric, metric === "attendance" ? Math.max(1, Math.round(steps / 5)) : steps)}`
+  const steps = heads ? upto ?? shown.length : shown.length, unit = METRICS[metric].step
+  const span = heads ? `in ${steps} ${steps === 1 ? "month" : "months"}` : period ?? `over the next ${aheadName(metric, metric === "attendance" ? Math.max(1, Math.round(steps / 5)) : steps)}`
   return (
     <section aria-label="In short" className="rounded-2xl border border-line bg-white p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
@@ -431,7 +449,7 @@ function Summary({ metric, kicker, head, sub, actual, shown, tried, accuracy, da
           <div className="min-w-0">
             <p className="text-[13px] font-semibold text-muted">{kicker}</p>
             {head || !fig ? <h2 className="text-lg font-bold leading-snug tracking-tight text-ink sm:text-xl">{head}</h2> : (() => {
-              const p = headParts(metric, fig, shown, day)
+              const p = headParts(metric, fig, shown, day, period)
               return (
                 <h2 className="mt-0.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-1.5">
                   <span className="text-2xl font-bold tracking-tight text-ink sm:text-[28px]">{p.main}</span>
