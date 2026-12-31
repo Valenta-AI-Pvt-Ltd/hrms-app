@@ -63,3 +63,27 @@ export function Choice({ label, name, value, options, first }: { label: string; 
     </label>
   )
 }
+
+/** A short choice as buttons side by side, kept in the address like Choice. */
+export function Segments({ label, name, value, options }: { label: string; name: string; value: string; options: { value: string; label: string; off?: boolean; hint?: string }[] }) {
+  const path = usePathname(), sp = useSearchParams(), router = useRouter()
+  const pick = (v: string) => {
+    const next = new URLSearchParams(sp.toString())
+    for (const k of ["id", "page"]) next.delete(k)
+    next.set(name, v)
+    router.push(`${path}?${next}`, { scroll: false })
+  }
+  return (
+    <div className="text-xs font-semibold text-muted">
+      <span id={`seg-${name}`}>{label}</span>
+      <div role="radiogroup" aria-labelledby={`seg-${name}`} className="mt-1 flex h-10 flex-wrap items-center gap-1 rounded-xl border border-gray-300 bg-white p-1">
+        {options.map((o) => (
+          <button key={o.value} type="button" role="radio" aria-checked={o.value === value} disabled={o.off} title={o.hint} onClick={() => pick(o.value)}
+            className={`h-full rounded-lg px-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:text-gray-300 ${o.value === value ? "bg-brand text-white shadow-sm" : "text-[#374151] hover:bg-page"}`}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}

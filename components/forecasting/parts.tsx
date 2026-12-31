@@ -1,6 +1,6 @@
 import Link from "next/link"
-import { ChartSpline, CheckCircle2, CircleAlert, Clock3, Hourglass, TriangleAlert } from "lucide-react"
-import type { Accuracy, StoredForecast, Tried } from "@/lib/forecast/types"
+import { ArrowDownRight, ArrowRight, ArrowUpRight, CalendarCheck2, ChartSpline, CheckCircle2, CircleAlert, Clock3, Eye, History, Hourglass, Repeat, Sparkles, Target, Trophy, TriangleAlert, type LucideIcon } from "lucide-react"
+import type { Accuracy, Ahead, Point, StoredForecast, Tried } from "@/lib/forecast/types"
 import { cn } from "@/lib/utils"
 
 /* Small parts of the forecasting pages that need no browser code. */
@@ -32,12 +32,61 @@ export function NoForecast({ title, children, href, action, waiting = false }: {
 
 export const RISK = "What can go wrong?"
 
-/** Each question beside its answer. What can go wrong has a card of its own. */
+const ASKED: Record<string, LucideIcon> = {
+  "How was this made?": Sparkles, "Why this method?": Trophy, "What did it see?": Eye, "Is there a pattern that repeats?": Repeat,
+  "What does it know already?": CalendarCheck2, "How sure is it?": Target, "How good was it before?": History,
+}
+/** Each question with its answer. What the app knows already stands out, because it moved the numbers. */
 export const Why = ({ explain }: { explain: StoredForecast["explain"] }) => (
   <section className={card}>
-    <h2 className="mb-2 text-base font-bold text-ink">Why this forecast</h2>
-    <dl className="text-sm">{explain.filter((e) => e.question !== RISK).map((e) => <div key={e.question} className="grid grid-cols-1 gap-1 border-t border-[#f1f3f5] py-2.5 sm:grid-cols-[minmax(110px,34%)_minmax(0,1fr)] sm:gap-3"><dt className="font-semibold text-muted">{e.question}</dt><dd className="text-[#1f2937]">{e.answer}</dd></div>)}</dl>
+    <h2 className="text-base font-bold text-ink">Why this forecast</h2>
+    <p className="mt-0.5 text-xs text-muted">How it was made, in plain words</p>
+    <ul className="mt-3 space-y-1">{explain.filter((e) => e.question !== RISK).map((e) => {
+      const Icon = ASKED[e.question] ?? Sparkles, known = e.question === "What does it know already?"
+      return (
+        <li key={e.question} className={cn("flex gap-3 rounded-xl px-2.5 py-2.5", known && "bg-[#eef6f1]")}>
+          <span aria-hidden className={cn("flex h-8 w-8 flex-none items-center justify-center rounded-lg", known ? "bg-white text-[#006045]" : "bg-page text-[#2e4a75]")}><Icon className="h-4 w-4" /></span>
+          <div className="min-w-0 text-sm"><p className="font-semibold text-ink">{e.question}</p><p className="mt-0.5 leading-relaxed text-[#374151]">{e.answer}</p></div>
+        </li>
+      )
+    })}</ul>
   </section>
+)
+
+/** A small picture of the past and the forecast, with the likely range. No numbers: the card beside it has them. */
+export function Spark({ actual, ahead, className }: { actual: Point[]; ahead: Ahead[]; className?: string }) {
+  const past = actual.slice(-Math.max(8, ahead.length * 2))
+  if (past.length < 2 || !ahead.length) return null
+  const all = [...past.map((p) => p.value), ...ahead.flatMap((a) => [a.low80, a.high80])]
+  const lo = Math.min(...all), hi = Math.max(...all), n = past.length + ahead.length - 1
+  const x = (i: number) => (i / n) * 100, y = (v: number) => 30 - ((v - lo) / (hi - lo || 1)) * 28
+  const pts = (l: [number, number][]) => l.map(([i, v]) => `${x(i).toFixed(2)},${y(v).toFixed(2)}`).join(" ")
+  const k = past.length - 1, last = past[k].value
+  const band = [[k, last], ...ahead.map((a, i) => [k + 1 + i, a.high80]), ...ahead.map((a, i) => [k + 1 + i, a.low80]).reverse()] as [number, number][]
+  return (
+    <svg aria-hidden viewBox="0 0 100 32" preserveAspectRatio="none" className={cn("block h-14 w-full overflow-visible", className)}>
+      <line x1={x(k)} x2={x(k)} y1="0" y2="32" stroke="#d6dce3" strokeDasharray="2 2" vectorEffect="non-scaling-stroke" />
+      <polygon points={pts(band)} fill="#3a6fb5" fillOpacity="0.16" />
+      <polyline points={pts(past.map((p, i) => [i, p.value]))} fill="none" stroke="#1f2937" strokeWidth="1.75" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+      <polyline points={pts([[k, last], ...ahead.map((a, i) => [k + 1 + i, a.value] as [number, number])])} fill="none" stroke="#3a6fb5" strokeWidth="1.75" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+    </svg>
+  )
+}
+
+/** How the forecast compares with now: up, down or about the same, in words a person reads at a glance. */
+export function Delta({ text, dir }: { text: string; dir: "up" | "down" | "same" }) {
+  const Icon = dir === "up" ? ArrowUpRight : dir === "down" ? ArrowDownRight : ArrowRight
+  return <span className="inline-flex items-center gap-1 rounded-full bg-[#eef2f7] px-2.5 py-1 text-xs font-semibold text-[#2e4a75]"><Icon className="h-3.5 w-3.5" aria-hidden />{text}</span>
+}
+
+/** One figure of the summary row. */
+export const Stat = ({ label, value, note, children }: { label: string; value?: string; note?: string; children?: React.ReactNode }) => (
+  <div className="min-w-0 rounded-xl bg-page/70 px-4 py-3">
+    <p className="text-xs font-semibold text-muted">{label}</p>
+    {value && <p className="mt-1 truncate text-xl font-bold tabular-nums tracking-tight text-ink">{value}</p>}
+    {children && <div className="mt-1.5">{children}</div>}
+    {note && <p className="mt-0.5 text-xs text-muted">{note}</p>}
+  </div>
 )
 
 export const Risk = ({ children }: { children: React.ReactNode }) => (
@@ -89,12 +138,16 @@ export const Locked = ({ title, children }: { title: string; children: React.Rea
 )
 
 const one = (v: number | null, end = "") => (v === null ? "–" : `${v.toLocaleString("en-IN", { maximumFractionDigits: 1 })}${end}`)
-export const Methods = ({ tried, unit }: { tried: Tried[]; unit: string }) => (
+/** Every method that was tried, with a bar for how far off it was: the shortest bar is the best. */
+export const Methods = ({ tried, unit }: { tried: Tried[]; unit: string }) => {
+  const most = Math.max(...tried.map((t) => t.mae), 0.0001)
+  return (
   <div>
     <table className="w-full text-[13px] text-ink">
       <caption className="sr-only">Methods that were tried</caption>
       <thead><tr className="border-b border-line text-xs text-muted"><th scope="col" className="py-1.5 pr-3 text-left font-semibold">Method</th><th scope="col" className="px-2 py-1.5 text-right font-semibold" title="Mean absolute error: how far off it was on average">Off by ({unit})</th><th scope="col" className="hidden px-2 py-1.5 text-right font-semibold sm:table-cell" title="Root mean square error: large misses count more">Large misses</th><th scope="col" className="px-2 py-1.5 text-right font-semibold" title="Weighted absolute percentage error: the error as a share of the real numbers">In percent</th></tr></thead>
-      <tbody>{tried.map((t) => <tr key={t.method} className="border-b border-line last:border-0"><th scope="row" className={cn("py-2 pr-3 text-left", t.used ? "font-semibold" : "font-normal")}>{t.method}{t.used && <span className="ml-2 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">Used</span>}{t.baseline && <span className="ml-2 text-[11px] font-normal text-muted">simple</span>}</th><td className="px-2 py-2 text-right tabular-nums">{one(t.mae)}</td><td className="hidden px-2 py-2 text-right tabular-nums sm:table-cell">{one(t.rmse)}</td><td className="px-2 py-2 text-right tabular-nums">{one(t.wape, "%")}</td></tr>)}</tbody>
+      <tbody>{tried.map((t) => <tr key={t.method} className="border-b border-line last:border-0"><th scope="row" className={cn("py-2 pr-3 text-left", t.used ? "font-semibold" : "font-normal")}>{t.method}{t.used && <span className="ml-2 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">Used</span>}{t.baseline && <span className="ml-2 text-[11px] font-normal text-muted">simple</span>}</th><td className="px-2 py-2 text-right tabular-nums"><span className="inline-flex items-center justify-end gap-2"><span aria-hidden className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-[#eef1f4] sm:block"><span className={cn("block h-full rounded-full", t.used ? "bg-[#1a7f5a]" : "bg-[#9fb3cc]")} style={{ width: `${Math.max(3, (t.mae / most) * 100)}%` }} /></span>{one(t.mae)}</span></td><td className="hidden px-2 py-2 text-right tabular-nums sm:table-cell">{one(t.rmse)}</td><td className="px-2 py-2 text-right tabular-nums">{one(t.wape, "%")}</td></tr>)}</tbody>
     </table>
   </div>
-)
+  )
+}

@@ -41,7 +41,7 @@ export function headcountKnown(ahead: number[], last: number, usualLeft: number[
   if (Math.round(Math.abs(sum)) < 1 && Math.round(more) < 1 && Math.round(fewer) < 1) return null
   const end = Math.round(shift.at(-1)!), booked = moves.slice(0, ahead.length)
   const facts = [booked.some((m) => m.joining) && `${people(booked.reduce((n, m) => n + m.joining, 0))} joining`, booked.some((m) => m.leaving) && `${people(booked.reduce((n, m) => n + m.leaving, 0))} leaving`].filter(Boolean).join(" and ")
-  return { shift, note: `The app already knows of ${facts} in these months, counting the days of this month that have passed. Where that is more than a usual month brings, the difference is counted: ${end > 0 ? "+" : ""}${end} by ${monthName(ends[ahead.length - 1])}.` }
+  return { shift, note: `The app already knows of ${facts} in these months, counting the days of this month that have passed. ${end ? `Where that is more than a usual month brings, the difference is counted: ${end > 0 ? "+" : ""}${end} by ${monthName(ends[ahead.length - 1])}.` : "Some months bring more joiners or leavers than usual. Over the whole period they balance out, so the forecast ends where it would anyway."}` }
 }
 
 /** No month is forecast below the people already known to leave in it. */

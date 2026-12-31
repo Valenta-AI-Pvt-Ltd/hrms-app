@@ -1,13 +1,13 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { ArrowLeft, ArrowRight } from "lucide-react"
+import { ArrowLeft, ArrowRight, CalendarCheck2, Plane, UserMinus, Users, type LucideIcon } from "lucide-react"
 import { ChartCard } from "@/components/analytics/chart-card"
 import { ForecastChart, GREEN } from "@/components/forecasting/forecast-chart"
-import { Choice, ForecastHeader } from "@/components/forecasting/frame"
-import { AccuracyBadge, card, Headline, Locked, Methods, NoForecast, Notice, Progress, Risk, RISK, Waiting, Why } from "@/components/forecasting/parts"
+import { Choice, ForecastHeader, Segments } from "@/components/forecasting/frame"
+import { AccuracyBadge, card, Delta, Locked, Methods, NoForecast, Notice, Progress, Risk, RISK, Spark, Stat, Waiting, Why } from "@/components/forecasting/parts"
 import { Scenarios } from "@/components/forecasting/scenarios"
 import { isServiceError, requireActor } from "@/lib/access"
-import { METRICS, type Ahead, type Metric, type StoredForecast } from "@/lib/forecast/types"
+import { METRICS, type Accuracy, type Ahead, type Metric, type Point, type StoredForecast } from "@/lib/forecast/types"
 import { aheadName, chosenAhead, cut, inShort, offBy, progressOf, reaches, say } from "@/lib/forecast/words"
 import { cn } from "@/lib/utils"
 import { may, mayPayroll, NotAllowed } from "@/server/analytics/scope"
@@ -124,6 +124,21 @@ function figure(metric: Metric, shown: Ahead[]): { value: string; low: string; h
   const at = (x: number) => ((x - min + pad) / span) * 100
   return { value: say(metric, v), low: say(metric, lo), high: say(metric, hi), at: at(v), from: at(lo), to: at(hi) }
 }
+const ICON: Record<Metric, LucideIcon> = { headcount: Users, attrition: UserMinus, attendance: CalendarCheck2, leave: Plane }
+
+/** The forecast against what is true now: the last headcount, or the average of as many recent steps as are forecast. */
+function versusNow(metric: Metric, actual: Point[], shown: Ahead[]): { now: string; text: string; dir: "up" | "down" | "same"; since: string } | null {
+  if (!actual.length || !shown.length) return null
+  const steps = metric === "headcount" ? 1 : metric === "attrition" ? 12 : shown.length
+  const back = actual.slice(-steps), now = avg(back.map((p) => p.value))
+  const ahead = metric === "headcount" ? shown.at(-1)!.value : avg(shown.map((p) => p.value)), diff = ahead - now
+  const since = metric === "headcount" ? "now" : metric === "attrition" ? `the last ${back.length} months` : metric === "attendance" ? `the last ${back.length} working days` : `the last ${back.length} weeks`
+  const size = metric === "attendance" ? `${(Math.round(Math.abs(diff) * 10) / 10).toLocaleString("en-IN")} points` : say(metric, Math.abs(diff))
+  // Within a twentieth (or half a point of attendance), it reads as the same
+  const same = metric === "attendance" ? Math.abs(diff) < 0.5 : Math.abs(diff) < Math.max(metric === "headcount" ? 1 : 0.1, Math.abs(now) * 0.05)
+  return { now: say(metric, now), since, dir: same ? "same" : diff > 0 ? "up" : "down", text: same ? `About the same as ${since}` : `${diff > 0 ? "+" : "−"}${size} vs ${since}` }
+}
+
 function cardTitle(metric: Metric, shown: Ahead[], day: (d: string) => string): string {
   const last = shown.at(-1)
   if (metric === "headcount") return last ? `Headcount by ${day(last.day)}` : "Headcount"
@@ -171,7 +186,7 @@ function MetricView({ c, metric, page }: { c: Ctx; metric: Metric; page: Of<"met
       {!past && (
         <div className="flex flex-wrap gap-3">
           {c.w.groups.length > 1 && <Department c={c} />}
-          {r && <Choice label="How far ahead" name="ahead" value={String(count)} options={METRICS[metric].ahead.map((n) => { const ok = reaches(metric, r.ahead, n); return { value: String(n), label: ok ? aheadName(metric, n) : `${aheadName(metric, n)} (needs more history)`, off: !ok } })} />}
+          {r && <Segments label="How far ahead" name="ahead" value={String(count)} options={METRICS[metric].ahead.map((n) => { const ok = reaches(metric, r.ahead, n); return { value: String(n), label: aheadName(metric, n), off: !ok, hint: ok ? undefined : "Needs more history" } })} />}
         </div>
       )}
       {metric === "attrition" && <p className="text-[13px] text-muted">This is about groups. It does not say who will leave. Reasons for leaving and length of service are in <Link href={`/${c.orgSlug}/analytics/workforce`} className="font-semibold text-brand hover:underline">Analytics, Workforce</Link>.</p>}
@@ -179,11 +194,11 @@ function MetricView({ c, metric, page }: { c: Ctx; metric: Metric; page: Of<"met
         <>
           {!past && <Old forecast={f} />}
           {f.accuracy === "low" && <Low />}
-          <Headline
-            kicker={`${WHAT[metric].title} forecast. ${people}`}
+          <Summary
+            metric={metric} kicker={`${WHAT[metric].title} forecast. ${people}`} actual={r.actual} shown={past ? r.ahead : ahead} tried={r.tried[0]} accuracy={f.accuracy}
             head={past && page.later.length ? `In ${inRange} of ${page.later.length} ${step}s, the real value was inside the likely range.` : inShort(metric, ahead, day).replace(/\.$/, "")}
             sub={`Forecast made ${show.on(f.madeOn)}. ${metric === "attendance" ? "Holidays already in the calendar are included." : "Read the range, not only the number."}`}
-            accuracy={f.accuracy}
+            day={(d) => show.day(d, { day: "numeric", month: "short", year: "numeric" })}
           />
           <ForecastChart metric={metric} title={WHAT[metric].title} sub={WHAT[metric].sub} actual={r.actual.slice(-WHAT[metric].back)} ahead={past ? r.ahead : ahead} planned={planned} extra={past && page.later.length ? [{ name: "What really happened", color: GREEN, points: page.later }] : []} />
           {!past && page.charts.length > 0 && <div className="grid grid-cols-1 gap-5">{page.charts.map((ch) => <ChartCard key={ch.id} chart={ch.id === "FC-MOVE" ? { ...ch, rows: ch.rows.slice(0, count) } : ch} />)}</div>}
@@ -272,22 +287,28 @@ function Overview({ c, page }: { c: Ctx; page: Of<"overview"> }) {
   return (
     <>
       {main && <Old forecast={main} />}
-      {main?.result && <ForecastChart metric="headcount" title={w.s.company ? "Headcount, the past and the next months" : "Team size, the past and the next months"} sub="Solid: what happened. Dashed: forecast. Shaded: likely range" actual={main.result.actual.slice(-18)} ahead={mainAhead} planned={main.result.planned} />}
       {!page.some((p) => p.forecast) && <Missing c={c} forecast={null} />}
+      {made.some((p) => p.forecast?.result) && <HowToRead />}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {page.map(({ metric, forecast: f, tooSmall }) => {
           const r = f?.result, ahead = r ? cut(metric, r.ahead, chosenAhead(metric, r.ahead)) : [], fig = figure(metric, ahead)
           const wait = f?.status === "NOT_ENOUGH" ? waitText(f.message) : null
+          const vs = r ? versusNow(metric, r.actual, ahead) : null, Icon = ICON[metric]
           return (
-            <Link key={metric} href={linkTo(c, metric)} className="flex min-h-[170px] flex-col gap-3 rounded-2xl border border-line bg-white p-5 hover:border-brand">
-              <span className="flex items-start justify-between gap-2.5"><span className="text-sm font-semibold text-[#374151]">{r ? cardTitle(metric, ahead, day) : METRICS[metric].title}</span>
+            <Link key={metric} href={linkTo(c, metric)} className="group flex min-h-[170px] flex-col gap-3 rounded-2xl border border-line bg-white p-5 transition-shadow hover:border-brand hover:shadow-[0_6px_24px_-12px_rgba(30,58,99,0.35)]">
+              <span className="flex items-start justify-between gap-2.5">
+                <span className="flex min-w-0 items-center gap-2.5"><span aria-hidden className="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-brand-tint text-brand"><Icon className="h-[18px] w-[18px]" /></span><span className="min-w-0"><span className="block text-sm font-bold text-ink">{METRICS[metric].title}</span>{r && <span className="block text-xs text-muted">{cardTitle(metric, ahead, day).replace(/^(Headcount|People leaving|Attendance|Leave),? ?/, "") || "Next months"}</span>}</span></span>
                 {f?.accuracy ? <AccuracyBadge level={f.accuracy} /> : <span className={cn(BADGE, "bg-[#f1f3f5] text-[#374151]")}>{tooSmall ? "Too small a group" : wait ? "Waiting for data" : c.active ? "Being made" : "No forecast yet"}</span>}
               </span>
               {r && fig ? (
                 <>
-                  <span className="space-y-1"><b className="block text-[30px] font-bold leading-tight tracking-tight text-ink">About {fig.value}</b><span className="block text-sm text-[#374151]">likely {fig.low} to {fig.high}</span></span>
-                  <span aria-hidden className="relative block h-2.5 overflow-hidden rounded-full bg-[#eef1f4]"><span className="absolute inset-y-0 rounded-full bg-[#3a6fb5]/30" style={{ left: `${fig.from}%`, width: `${Math.max(2, fig.to - fig.from)}%` }} /><span className="absolute inset-y-0 w-[3px] bg-[#3a6fb5]" style={{ left: `${fig.at}%` }} /></span>
-                  {r.tried[0] && <span className="text-[13px] text-muted">Usually off by about {offBy(metric, r.tried[0].mae)}</span>}
+                  <span className="flex flex-wrap items-end justify-between gap-2"><b className="text-[30px] font-bold leading-none tracking-tight text-ink">About {fig.value}</b>{vs && <Delta dir={vs.dir} text={vs.text} />}</span>
+                  <Spark actual={r.actual} ahead={ahead} />
+                  <span className="space-y-1">
+                    <span aria-hidden className="relative block h-2 overflow-hidden rounded-full bg-[#eef1f4]"><span className="absolute inset-y-0 rounded-full bg-[#3a6fb5]/30" style={{ left: `${fig.from}%`, width: `${Math.max(2, fig.to - fig.from)}%` }} /><span className="absolute inset-y-0 w-[3px] bg-[#3a6fb5]" style={{ left: `${fig.at}%` }} /></span>
+                    <span className="flex justify-between text-xs text-muted"><span>Likely from <b className="font-semibold text-ink">{fig.low}</b></span><span>to <b className="font-semibold text-ink">{fig.high}</b></span></span>
+                  </span>
+                  <span className="mt-auto flex items-center justify-between gap-2 border-t border-[#f1f3f5] pt-3 text-[13px] text-muted">{r.tried[0] ? <span>Usually off by about {offBy(metric, r.tried[0].mae)}</span> : <span />}<span className="inline-flex items-center gap-1 font-semibold text-brand">Open <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden /></span></span>
                 </>
               ) : wait ? (
                 <><b className="text-[15px] font-semibold text-ink">Not enough data yet</b>{wait.share !== null && <Progress share={wait.share} label="History collected so far" />}<span className="text-[13px] leading-relaxed text-muted">{wait.text}</span></>
@@ -298,6 +319,7 @@ function Overview({ c, page }: { c: Ctx; page: Of<"overview"> }) {
         {may(w.actor, "forecasting.recruitment.view") && <Later title="Recruitment">Not available. It needs past job openings and hires, which the app does not record.</Later>}
         {mayPayroll(w.actor, w.s.settings) && <Later title="Payroll">Not available. It needs pay data, and only people with payroll access will see it.</Later>}
       </div>
+      {main?.result && <ForecastChart metric="headcount" title={w.s.company ? "Headcount, the past and the next months" : "Team size, the past and the next months"} sub="Solid: what happened. Dashed: forecast. Shaded: likely range" actual={main.result.actual.slice(-18)} ahead={mainAhead} planned={main.result.planned} />}
       {w.s.company ? (
         <section className="overflow-hidden rounded-2xl border border-line bg-white">
           <header className="flex flex-wrap items-end justify-between gap-3 px-5 pb-2.5 pt-[18px]">
@@ -331,6 +353,41 @@ function Overview({ c, page }: { c: Ctx; page: Of<"overview"> }) {
     </>
   )
 }
+/** Three marks, read once: they mean the same on every chart of these pages. */
+const HowToRead = () => (
+  <section aria-label="How to read a forecast" className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-line bg-white px-4 py-3 text-[13px] text-[#374151]">
+    <b className="font-semibold text-ink">How to read it</b>
+    <span className="inline-flex items-center gap-2"><svg aria-hidden width="22" height="8"><line x1="0" x2="22" y1="4" y2="4" stroke="#1f2937" strokeWidth="2" /></svg>What happened</span>
+    <span className="inline-flex items-center gap-2"><svg aria-hidden width="22" height="8"><line x1="0" x2="22" y1="4" y2="4" stroke="#3a6fb5" strokeWidth="2" strokeDasharray="4 3" /></svg>Forecast</span>
+    <span className="inline-flex items-center gap-2"><span aria-hidden className="h-3 w-5 rounded-sm bg-[#3a6fb5]/25" />Likely range: right about 8 times in 10</span>
+    <span className="inline-flex items-center gap-2"><span aria-hidden className="h-2 w-2 rounded-full bg-emerald-600" />Accuracy: how close it was when tested on your past</span>
+  </section>
+)
+
+/** The answer in one sentence, then the figures behind it side by side. */
+function Summary({ metric, kicker, head, sub, actual, shown, tried, accuracy, day }: { metric: Metric; kicker: string; head: string; sub: string; actual: Point[]; shown: Ahead[]; tried?: StoredForecast["tried"][number]; accuracy: Accuracy | null; day: (d: string) => string }) {
+  const fig = figure(metric, shown), vs = versusNow(metric, actual, shown), Icon = ICON[metric], last = actual.at(-1)
+  return (
+    <section aria-label="In short" className="rounded-2xl border border-line bg-white p-5 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
+        <div className="flex min-w-0 max-w-3xl gap-3.5">
+          <span aria-hidden className="mt-0.5 hidden h-11 w-11 flex-none items-center justify-center rounded-xl bg-brand-tint text-brand sm:flex"><Icon className="h-5 w-5" /></span>
+          <div className="min-w-0 space-y-1.5"><p className="text-[13px] font-semibold text-muted">{kicker}</p><h2 className="text-xl font-bold leading-snug tracking-tight text-ink sm:text-[24px]">{head}</h2><p className="text-sm text-[#374151]">{sub}</p></div>
+        </div>
+        {accuracy && <AccuracyBadge level={accuracy} />}
+      </div>
+      {fig && (
+        <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Stat label={metric === "headcount" ? "Now" : "Recently"} value={vs?.now ?? "–"} note={metric === "headcount" && last ? `On ${day(last.day)}` : vs ? `Average of ${vs.since}` : undefined} />
+          <Stat label={metric === "headcount" ? `By ${day(shown.at(-1)!.day)}` : "Forecast, on average"} value={`About ${fig.value}`}>{vs && <Delta dir={vs.dir} text={vs.text} />}</Stat>
+          <Stat label="Likely range" value={`${fig.low} to ${fig.high}`} note="Right about 8 times in 10" />
+          <Stat label="Usually off by" value={tried ? offBy(metric, tried.mae) : "–"} note="When tested on your own past" />
+        </div>
+      )}
+    </section>
+  )
+}
+
 const Later = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <div className="flex min-h-[170px] flex-col gap-3 rounded-2xl border border-dashed border-line bg-[#f8fafb] p-5">
     <span className="flex items-start justify-between gap-2.5"><b className="text-sm font-semibold text-[#374151]">{title}</b><span className={cn(BADGE, "bg-[#f1f3f5] text-muted")}>Not available</span></span>
