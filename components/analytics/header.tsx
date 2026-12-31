@@ -27,7 +27,7 @@ export function AnalyticsHeader({ orgSlug, role, scope, tabs, view, canExport, c
       tabs={all.map((t) => {
         const href = t.id === "overview" ? base : `${base}/${t.id}`
         // Settings counts figures for everyone: the filters of a page do not go with it
-        return { href: query && t.id !== "settings" ? `${href}?${query}` : href, label: t.label, on: path === href }
+        return { href: query && t.id !== "settings" ? `${href}?${query}` : href, label: t.label, on: path === href, ...(t.id === "payroll" ? { off: "Payroll analytics is not available yet. It needs pay runs." } : {}) }
       })}
     />
   )

@@ -8,7 +8,7 @@ import { isoDay, orgToday } from "@/lib/dates"
 import { unscopedPrisma } from "@/lib/prisma"
 import { ROLE_LABELS, type Role } from "@/lib/rbac"
 import { getOrgSettings } from "@/lib/settings"
-import { may, mayPayroll } from "@/server/analytics/scope"
+import { may } from "@/server/analytics/scope"
 
 export const metadata = { title: "Analytics settings" }
 
@@ -25,7 +25,7 @@ export default async function AnalyticsSettingsPage({ params }: { params: Promis
     <div className="space-y-5">
       <AnalyticsHeader
         orgSlug={orgSlug} role={actor.role} view="settings" scope="Whole company. These change how figures are counted for everyone."
-        tabs={TABS.filter((t) => (t.id === "payroll" ? mayPayroll(actor, s) : may(actor, t.permission))).map(({ id, label }) => ({ id, label }))} canExport={false} canConfigure hasOwn={!!actor.employeeId}
+        tabs={TABS.filter((t) => t.id === "payroll" || may(actor, t.permission)).map(({ id, label }) => ({ id, label }))} canExport={false} canConfigure hasOwn={!!actor.employeeId}
       />
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
         <div>
