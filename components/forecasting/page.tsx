@@ -196,7 +196,7 @@ function MetricView({ c, metric, page }: { c: Ctx; metric: Metric; page: Of<"met
           {f.accuracy === "low" && <Low />}
           <Summary
             metric={metric} kicker={`${WHAT[metric].title} forecast. ${people}`} actual={r.actual} shown={past ? r.ahead : ahead} tried={r.tried[0]} accuracy={f.accuracy}
-            head={past && page.later.length ? `In ${inRange} of ${page.later.length} ${step}s, the real value was inside the likely range.` : inShort(metric, ahead, day).replace(/\.$/, "")}
+            head={past && page.later.length ? `In ${inRange} of ${page.later.length} ${step}s, the real value was inside the likely range.` : past ? inShort(metric, ahead, day).replace(/\.$/, "") : null}
             sub={`Forecast made ${show.on(f.madeOn)}. ${metric === "attendance" ? "Holidays already in the calendar are included." : "Read the range, not only the number."}`}
             day={(d) => show.day(d, { day: "numeric", month: "short", year: "numeric" })}
           />
@@ -365,7 +365,16 @@ const HowToRead = () => (
 )
 
 /** Where it is now, where it is likely to be, and how sure that is: one picture to read left to right. */
-function Summary({ metric, kicker, head, sub, actual, shown, tried, accuracy, day }: { metric: Metric; kicker: string; head: string; sub: string; actual: Point[]; shown: Ahead[]; tried?: StoredForecast["tried"][number]; accuracy: Accuracy | null; day: (d: string) => string }) {
+/** The answer in pieces: the number, what it is about, and its range. */
+function headParts(metric: Metric, fig: NonNullable<ReturnType<typeof figure>>, shown: Ahead[], day: (d: string) => string): { main: string; when: string } {
+  const n = shown.length
+  if (metric === "headcount") return { main: `About ${fig.value} people`, when: `by ${day(shown.at(-1)!.day)}` }
+  if (metric === "attrition") return { main: `About ${fig.value} leaving`, when: `per month, over the next ${n} months` }
+  if (metric === "attendance") return { main: `About ${fig.value} at work`, when: `on a usual working day, next ${aheadName(metric, Math.max(1, Math.round(n / 5)))}` }
+  return { main: `About ${fig.value} days of leave`, when: `per week, next ${aheadName(metric, n)}` }
+}
+
+function Summary({ metric, kicker, head, sub, actual, shown, tried, accuracy, day }: { metric: Metric; kicker: string; head: string | null; sub: string; actual: Point[]; shown: Ahead[]; tried?: StoredForecast["tried"][number]; accuracy: Accuracy | null; day: (d: string) => string }) {
   const fig = figure(metric, shown), vs = versusNow(metric, actual, shown), Icon = ICON[metric], last = actual.at(-1), end = shown.at(-1)
   const heads = metric === "headcount"
   const steps = shown.length, unit = METRICS[metric].step
@@ -375,7 +384,19 @@ function Summary({ metric, kicker, head, sub, actual, shown, tried, accuracy, da
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
         <div className="flex min-w-0 items-center gap-3">
           <span aria-hidden className="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-brand-tint text-brand"><Icon className="h-5 w-5" /></span>
-          <div className="min-w-0"><p className="text-[13px] font-semibold text-muted">{kicker}</p><h2 className="text-lg font-bold leading-snug tracking-tight text-ink sm:text-xl">{head}</h2></div>
+          <div className="min-w-0">
+            <p className="text-[13px] font-semibold text-muted">{kicker}</p>
+            {head || !fig ? <h2 className="text-lg font-bold leading-snug tracking-tight text-ink sm:text-xl">{head}</h2> : (() => {
+              const p = headParts(metric, fig, shown, day)
+              return (
+                <h2 className="mt-0.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-1.5">
+                  <span className="text-2xl font-bold tracking-tight text-ink sm:text-[28px]">{p.main}</span>
+                  <span className="text-base font-semibold text-[#4b5563]">{p.when}</span>
+                  <span className="inline-flex items-center gap-1.5 self-center rounded-full border border-[#c9d6ea] bg-brand-tint px-2.5 py-0.5 text-[13px] font-semibold text-[#2e4a75]"><span aria-hidden className="h-2 w-3 rounded-sm bg-[#3a6fb5]/40" />Likely {fig.low} – {fig.high}</span>
+                </h2>
+              )
+            })()}
+          </div>
         </div>
         {accuracy && <AccuracyBadge level={accuracy} />}
       </div>
