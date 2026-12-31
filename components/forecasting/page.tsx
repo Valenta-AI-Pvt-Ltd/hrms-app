@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, CalendarCheck2, Plane, UserMinus, Users, type Lu
 import { ChartCard } from "@/components/analytics/chart-card"
 import { ForecastChart, GREEN } from "@/components/forecasting/forecast-chart"
 import { Choice, ForecastHeader, Segments } from "@/components/forecasting/frame"
-import { AccuracyBadge, card, Delta, Locked, Methods, NoForecast, Notice, Progress, Risk, RISK, Spark, Stat, Waiting, Why } from "@/components/forecasting/parts"
+import { AccuracyBadge, card, Delta, Locked, Methods, NoForecast, Notice, Progress, Risk, RISK, Spark, Waiting, Why } from "@/components/forecasting/parts"
 import { Scenarios } from "@/components/forecasting/scenarios"
 import { isServiceError, requireActor } from "@/lib/access"
 import { METRICS, type Accuracy, type Ahead, type Metric, type Point, type StoredForecast } from "@/lib/forecast/types"
@@ -364,26 +364,60 @@ const HowToRead = () => (
   </section>
 )
 
-/** The answer in one sentence, then the figures behind it side by side. */
+/** Where it is now, where it is likely to be, and how sure that is: one picture to read left to right. */
 function Summary({ metric, kicker, head, sub, actual, shown, tried, accuracy, day }: { metric: Metric; kicker: string; head: string; sub: string; actual: Point[]; shown: Ahead[]; tried?: StoredForecast["tried"][number]; accuracy: Accuracy | null; day: (d: string) => string }) {
-  const fig = figure(metric, shown), vs = versusNow(metric, actual, shown), Icon = ICON[metric], last = actual.at(-1)
+  const fig = figure(metric, shown), vs = versusNow(metric, actual, shown), Icon = ICON[metric], last = actual.at(-1), end = shown.at(-1)
+  const heads = metric === "headcount"
+  const steps = shown.length, unit = METRICS[metric].step
+  const span = heads ? `in ${steps} ${steps === 1 ? "month" : "months"}` : `over the next ${aheadName(metric, metric === "attendance" ? Math.max(1, Math.round(steps / 5)) : steps)}`
   return (
     <section aria-label="In short" className="rounded-2xl border border-line bg-white p-5 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
-        <div className="flex min-w-0 max-w-3xl gap-3.5">
-          <span aria-hidden className="mt-0.5 hidden h-11 w-11 flex-none items-center justify-center rounded-xl bg-brand-tint text-brand sm:flex"><Icon className="h-5 w-5" /></span>
-          <div className="min-w-0 space-y-1.5"><p className="text-[13px] font-semibold text-muted">{kicker}</p><h2 className="text-xl font-bold leading-snug tracking-tight text-ink sm:text-[24px]">{head}</h2><p className="text-sm text-[#374151]">{sub}</p></div>
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+        <div className="flex min-w-0 items-center gap-3">
+          <span aria-hidden className="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-brand-tint text-brand"><Icon className="h-5 w-5" /></span>
+          <div className="min-w-0"><p className="text-[13px] font-semibold text-muted">{kicker}</p><h2 className="text-lg font-bold leading-snug tracking-tight text-ink sm:text-xl">{head}</h2></div>
         </div>
         {accuracy && <AccuracyBadge level={accuracy} />}
       </div>
-      {fig && (
-        <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label={metric === "headcount" ? "Now" : "Recently"} value={vs?.now ?? "–"} note={metric === "headcount" && last ? `On ${day(last.day)}` : vs ? `Average of ${vs.since}` : undefined} />
-          <Stat label={metric === "headcount" ? `By ${day(shown.at(-1)!.day)}` : "Forecast, on average"} value={`About ${fig.value}`}>{vs && <Delta dir={vs.dir} text={vs.text} />}</Stat>
-          <Stat label="Likely range" value={`${fig.low} to ${fig.high}`} note="Right about 8 times in 10" />
-          <Stat label="Usually off by" value={tried ? offBy(metric, tried.mae) : "–"} note="When tested on your own past" />
+      {fig && vs && end && (
+        <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+          {/* From now to the forecast */}
+          <div className="flex items-stretch gap-2 rounded-xl bg-page/70 p-4">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-muted">{heads ? "Last month end" : "Recently"}</p>
+              <p className="mt-1 text-[28px] font-bold leading-none tabular-nums tracking-tight text-ink">{vs.now}</p>
+              <p className="mt-1.5 text-xs text-muted">{heads && last ? day(last.day) : `Average of ${vs.since}`}</p>
+            </div>
+            <div className="flex flex-none flex-col items-center justify-center gap-1 px-1">
+              <Delta dir={vs.dir} text={vs.dir === "same" ? "No big change" : vs.text.replace(/ vs .*/, "")} />
+              <span aria-hidden className="flex w-full min-w-16 items-center text-[#9fb3cc]"><span className="h-px flex-1 bg-current" /><ArrowRight className="-ml-1 h-4 w-4" /></span>
+              <span className="text-[11px] text-muted">{span}</span>
+            </div>
+            <div className="min-w-0 flex-1 text-right">
+              <p className="text-xs font-semibold text-muted">{heads ? `By ${day(end.day)}` : `Expected per ${unit}`}</p>
+              <p className="mt-1 text-[28px] font-bold leading-none tabular-nums tracking-tight text-brand">{fig.value}</p>
+              <p className="mt-1.5 text-xs text-muted">{heads ? "Forecast" : "Forecast, on average"}</p>
+            </div>
+          </div>
+          {/* How sure: the likely range on a scale */}
+          <div className="rounded-xl bg-page/70 p-4">
+            <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3"><p className="text-xs font-semibold text-muted">How sure is it</p><p className="text-xs text-muted">8 in 10 chance it lands in the blue band</p></div>
+            <div className="relative mt-7 h-3 rounded-full bg-[#e3e8ee]">
+              <span className="absolute inset-y-0 rounded-full bg-[#3a6fb5]/35" style={{ left: `${fig.from}%`, width: `${Math.max(2, fig.to - fig.from)}%` }} />
+              <span className="absolute -top-1.5 h-6 w-1 -translate-x-1/2 rounded-full bg-brand" style={{ left: `${fig.at}%` }} />
+              <span className="absolute -top-7 -translate-x-1/2 whitespace-nowrap text-xs font-bold text-brand" style={{ left: `${fig.at}%` }}>{fig.value}</span>
+            </div>
+            <div className="relative mt-1.5 h-9 text-xs">
+              <span className="absolute -translate-x-1/2 text-center" style={{ left: `${fig.from}%` }}><b className="block font-bold tabular-nums text-ink">{fig.low}</b><span className="text-muted">low</span></span>
+              <span className="absolute -translate-x-1/2 text-center" style={{ left: `${fig.to}%` }}><b className="block font-bold tabular-nums text-ink">{fig.high}</b><span className="text-muted">high</span></span>
+            </div>
+          </div>
         </div>
       )}
+      <p className="mt-4 flex flex-wrap gap-x-2 gap-y-1 border-t border-[#f1f3f5] pt-3 text-[13px] text-muted">
+        {tried && <span>When tested on your own past, it was usually off by <b className="font-semibold text-ink">{offBy(metric, tried.mae)}</b>.</span>}
+        <span>{sub}</span>
+      </p>
     </section>
   )
 }
