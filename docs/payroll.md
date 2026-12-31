@@ -9,8 +9,9 @@ The full design, with the greytHR research, the legal sources and the open quest
 | 1, 2 | Research and design | Done |
 | 3 | Tables and database rules | Done |
 | 4 | Permissions, guards, audit events, first actions | Done |
-| 5 | Engines, legal rules, golden cases | Next |
-| 6 to 14 | Screens, runs, tax, payment | Not started |
+| 5 | Engines, legal rules, golden cases | Built. Open until the payroll adviser has confirmed the rules and the examples |
+| 6 | Components, structures, salaries, revisions | Next |
+| 7 to 14 | Runs, tax declarations, payment | Not started |
 
 There is no payroll screen yet. Nothing calculates or pays a salary.
 
@@ -68,7 +69,25 @@ These are in `prisma/migrations/20270117090000_payroll/migration.sql`. Prisma do
 
 ## Legal rules
 
-`statutory_rules` is empty. The rates come with phase 5, each with its source. A company can use one only after its adviser has checked it (`statutory_rule_checks`).
+The rows are in `lib/payroll/rule-data.ts` and in the migration `payroll_rules`. A test checks that both are the same. A company can use a rule only after its adviser has confirmed it (`statutory_rule_checks`, `confirmPayrollRule`). [payroll-adviser-check.md](payroll-adviser-check.md) is the list for the adviser.
+
+- A new rate is a new row in a new migration. Give the old row its last day. Never change a value that was used.
+- Labour welfare fund for Maharashtra has no row, because the amounts are not confirmed. June and December stop with a message until it exists.
+- Income tax ends in March 2027. **The first payroll month, April 2027, cannot be calculated before the rule for 2027-28 is added.**
+- A rule that changes during a month stops the calculation. For PF this is September 2026.
+- A state without a Professional Tax rule stops the calculation, also when that state has no such tax. Add a row with the amount 0 then.
+
+## Calculation
+
+`calculate(input, rules)` in `lib/payroll/calculate.ts` makes the salary of one person for one month. It does not read the database. Its parts are `salary.ts` (CTC, days, earnings), `statutory.ts` (wages, PF, ESI, Professional Tax, welfare fund) and `tax.ts`. Nothing calls it yet: phase 8 reads the data and stores the result.
+
+- A blocking problem gives no lines. All problems are listed together where possible.
+- Every line has a trace with the formula and the values, and the id of its legal rule.
+- Lines are rounded to the paisa. PF, tax and the net salary are rounded to the rupee, ESI to the next rupee. The line `ROUNDING` keeps the total exact.
+- The CTC is split into the components of the structure. An `EMPLOYER_CONTRIBUTION` line keeps a part of the CTC free for the employer's share. Without it, the employer's share comes on top of the CTC.
+- Income tax spreads the tax of the year over the months left, also for a bonus.
+
+A lint rule forbids `Number`, `Math` and `toNumber` in `lib/payroll`.
 
 ## Deployment
 

@@ -1,0 +1,87 @@
+# Payroll rules to check
+
+For the payroll or tax adviser. Rules read on 31 December 2026.
+
+We are building payroll for one company in India. All people work in Maharashtra. The first salary month is April 2027. Please check the values, the examples and the questions below. The software does not use a rule before you confirm it.
+
+"Official" means that we read the value on a government page. "Not official" means that it comes from other websites.
+
+## 1. Values
+
+| Rule | Value in the software | Source |
+|---|---|---|
+| PF wage ceiling | ₹15,000 until 16 September 2026, ₹25,000 from 17 September 2026 | Gazette S.O. 5109(E), read in a copy on a private website |
+| PF, employee | 12% | Not official |
+| PF, employer | 12%. Of this, 8.33% of wages up to the ceiling goes to the pension scheme | Not official |
+| PF insurance and administration | 0.5% and 0.5%, paid by the employer | Not official |
+| ESI | Employee 0.75%, employer 3.25%, rounded up to the next rupee | Rates official, rounding not official |
+| ESI, low wages | No employee share up to ₹176 a day on average | Official, page of April 2025 |
+| ESI wage limit | ₹21,000 a month, ₹25,000 for a person with a disability | Not official |
+| Professional Tax, men | Up to ₹7,500 nil, up to ₹10,000 ₹175, above ₹200, and ₹300 in February | Official |
+| Professional Tax, women | Up to ₹25,000 nil, above ₹200, and ₹300 in February | Official |
+| Income tax 2026-27, new regime | Up to 4 lakh nil, to 8 lakh 5%, to 12 lakh 10%, to 16 lakh 15%, to 20 lakh 20%, to 24 lakh 25%, above 30% | Official page of the year before |
+| Income tax 2026-27, old regime, under 60 years | Up to 2.5 lakh nil, to 5 lakh 5%, to 10 lakh 20%, above 30% | Official page of the year before |
+| Standard deduction | ₹75,000 new regime, ₹50,000 old regime | Not official |
+| Rebate | New regime: no tax up to 12 lakh. Old regime: no tax up to 5 lakh | Official page of the year before |
+| Surcharge | 10% above 50 lakh, 15% above 1 crore, 25% above 2 crore. Old regime: 37% above 5 crore | Official page of the year before |
+| Cess | 4% | Official page of the year before |
+
+## 2. Examples
+
+All people are made up and work in Maharashtra.
+
+| Case | Our result | Correct? |
+|---|---|---|
+| Basic 75,000, HRA 37,500, special allowance 37,500. November 2026, 2 of 30 days unpaid. New regime. 10,50,000 paid and 87,969 tax deducted since April | Gross 1,40,000. PF 3,000, Professional Tax 200, income tax 12,150. **Net 1,24,650** | |
+| The same person, employer share | Pension 2,083, PF 917, insurance 125, administration 125 | |
+| Basic 30,000, joined on 16 November | 15 of 30 days, 15,000 | |
+| Wages 25,000 and wages 40,000, November 2026 | Employee PF 3,000 for both | |
+| Wages 40,000, August 2026 | Employee PF 1,800 | |
+| Wages 40,000, PF on full wages by choice | Employee 4,800. Employer: pension 2,083, PF 2,717 | |
+| Wages 20,000 | ESI 150 employee, 650 employer | |
+| Wages rise from 20,000 to 22,000 in November | ESI continues until 31 March, on 22,000: 165 and 715 | |
+| Woman, 25,000 and 25,001 | Professional Tax 0 and 200 | |
+| Man, 50,000, February | Professional Tax 300 | |
+| Taxable income 12,00,000, new regime | Tax 0 | |
+| Taxable income 12,10,000, new regime | Tax 10,400 with cess | |
+| Taxable income 50,10,000, new regime | Tax 11,33,600 with cess. The surcharge is limited just above 50 lakh | |
+| Taxable income 10,00,000, old regime | Tax 1,17,000 with cess | |
+| Total pay 76,000: basic 20,000, allowances 40,000, other 16,000 | Statutory wages 22,000 | |
+| Loan instalment 5,000, salary left 4,000 | 4,000 deducted, 1,000 moves to the next month | |
+
+## 3. Questions
+
+**Needed before the first salary**
+
+1. What are the income tax values for 2027-28? We need them for April 2027.
+2. What are the labour welfare fund amounts in Maharashtra, for employee and employer? We deduct in June and December. Is that right?
+3. Which Professional Tax table applies to a person who is not recorded as a man or a woman? Which people are exempt?
+4. Special allowance: does it count as wages for PF and ESI? We count it.
+5. Does the employer's PF share count in the total when we check if allowances are more than half of the pay? We do not count it.
+6. People with wages of ₹15,001 to ₹25,000 who were outside PF: must they join now?
+7. Who is not a member of the pension scheme, for example because of age or wages at joining? For them we put the whole employer share in PF.
+8. Is there a minimum monthly charge for PF administration?
+9. Is the ESI wage limit still ₹21,000? We saw a mention of a change in November 2026 and could not check it.
+10. Does overtime count for the ESI contribution? We count it, but not for the wage limit.
+
+**Income tax method**
+
+11. We divide the tax that is left by the months that are left in the tax year. A bonus is spread in the same way. Is that acceptable?
+12. The surcharge just above a limit is reduced so that the tax does not grow more than the income. We did this from general knowledge, without a source. Is it right?
+13. A person without a PAN: we stop the salary if tax is due. Which higher rate applies instead?
+14. For the 50% HRA exemption, which cities count? One source adds Pune, Bengaluru, Hyderabad and Ahmedabad.
+15. When is the employer's share to PF and other funds taxable for the employee? We do not tax it now.
+
+**Company choices to confirm**
+
+16. Is there a legal limit on all deductions from one salary? We only make sure that the net salary is not below zero.
+17. How long must payroll records be kept?
+
+## 4. Confirmation
+
+| | |
+|---|---|
+| Name and firm | |
+| Date | |
+| Rules confirmed | |
+| Rules to correct | |
