@@ -8,7 +8,7 @@ import { AccuracyBadge, card, Delta, Locked, Methods, NoForecast, Notice, Progre
 import { Scenarios } from "@/components/forecasting/scenarios"
 import { isServiceError, requireActor } from "@/lib/access"
 import { METRICS, type Accuracy, type Ahead, type Metric, type Point, type StoredForecast } from "@/lib/forecast/types"
-import { aheadName, chosenAhead, cut, inShort, offBy, progressOf, reaches, say } from "@/lib/forecast/words"
+import { aheadCounts, aheadName, chosenAhead, cut, inShort, offBy, progressOf, reaches, say } from "@/lib/forecast/words"
 import { cn } from "@/lib/utils"
 import { may, mayPayroll, NotAllowed } from "@/server/analytics/scope"
 import { accuracy, history, lastRuns, loadWho, metricPage, metricsOf, overview, PAGE, scenarios, type Checked, type RunInfo, type Shown, type Who } from "@/server/forecasting/load"
@@ -163,6 +163,34 @@ function plannedFacts(metric: Metric, planned: StoredForecast["planned"]): { n: 
   return [{ n: days.toLocaleString("en-IN"), t: `${days === 1 ? "day" : "days"} of approved leave in the next ${planned.length} ${planned.length === 1 ? "week" : "weeks"} with leave` }]
 }
 
+/* ---------------- Attendance: weeks and the usual week ---------------- */
+
+const mondayOfDay = (day: string) => { const d = new Date(`${day}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10) }
+/** The average of each week, for actual values and forecasts alike. */
+function byWeek<T extends Point>(list: T[]): T[] {
+  const weeks = new Map<string, T[]>()
+  for (const p of list) { const k = mondayOfDay(p.day); weeks.set(k, [...(weeks.get(k) ?? []), p]) }
+  return [...weeks].map(([day, ps]) => {
+    const out = { ...ps[0], day } as Record<string, unknown>
+    for (const k of Object.keys(ps[0])) if (typeof ps[0][k as keyof T] === "number") out[k] = avg(ps.map((p) => p[k as keyof T] as number))
+    return out as T
+  })
+}
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+/** Each working day of the week: how it went in the last eight weeks, and what is expected. */
+function usualWeek(actual: Point[], ahead: Ahead[]): import("@/lib/analytics/view").Chart {
+  const recent = actual.slice(-40)
+  const days = [...new Set([...recent, ...ahead].map((p) => new Date(`${p.day}T00:00:00Z`).getUTCDay()))].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7))
+  const on = (l: Point[], d: number) => { const v = l.filter((p) => new Date(`${p.day}T00:00:00Z`).getUTCDay() === d).map((p) => p.value); return v.length ? Math.round(avg(v) * 10) / 10 : null }
+  const rows = days.map((d) => ({ label: WEEKDAYS[d], recent: on(recent, d), expected: on(ahead, d) }))
+  const low = Math.min(...rows.flatMap((r) => [r.recent ?? 100, r.expected ?? 100]))
+  return {
+    id: "FC-WEEK", title: "A usual week", sub: "Attendance on each working day: the last eight weeks, and what is expected", kind: "bars", unit: "percent",
+    series: [{ key: "recent", name: "Last 8 weeks" }, { key: "expected", name: "Expected" }], rows, scale: [Math.max(0, Math.floor((low - 5) / 5) * 5), 100],
+    note: "A day that is clearly lower every week, such as a Friday, is a pattern, not a drop.",
+  }
+}
+
 /* ---------------- One forecast ---------------- */
 
 function MetricView({ c, metric, page }: { c: Ctx; metric: Metric; page: Of<"metric"> }) {
@@ -186,7 +214,14 @@ function MetricView({ c, metric, page }: { c: Ctx; metric: Metric; page: Of<"met
       {!past && (
         <div className="flex flex-wrap gap-3">
           {c.w.groups.length > 1 && <Department c={c} />}
-          {r && <Segments label="How far ahead" name="ahead" value={String(count)} options={METRICS[metric].ahead.map((n) => { const ok = reaches(metric, r.ahead, n); return { value: String(n), label: aheadName(metric, n), off: !ok, hint: ok ? undefined : "Needs more history" } })} />}
+          {r && (() => {
+            // Each choice says where it ends, so nobody has to count months
+            const endOf = (n: number) => { const e = cut(metric, r.ahead, n).at(-1)?.day; return e ? show.day(e, step === "month" ? { month: "short", year: "numeric" } : { day: "numeric", month: "short", year: "numeric" }) : "" }
+            return <Segments label="How far ahead" name="ahead" value={String(count)}
+              options={METRICS[metric].ahead.map((n) => { const ok = reaches(metric, r.ahead, n); return { value: String(n), label: aheadName(metric, n), off: !ok, hint: ok ? `Until ${endOf(n)}` : "Needs more history" } })}
+              more={aheadCounts(metric, r.ahead).map((n) => ({ value: String(n), label: `Until ${endOf(n)} (${aheadName(metric, n)})` }))}
+              note={ahead.length ? `Showing ${show.day(ahead[0].day, step === "month" ? { month: "long", year: "numeric" } : { day: "numeric", month: "short", year: "numeric" })} to ${show.day(ahead.at(-1)!.day, step === "month" ? { month: "long", year: "numeric" } : { day: "numeric", month: "short", year: "numeric" })}` : undefined} />
+          })()}
         </div>
       )}
       {metric === "attrition" && <p className="text-[13px] text-muted">This is about groups. It does not say who will leave. Reasons for leaving and length of service are in <Link href={`/${c.orgSlug}/analytics/workforce`} className="font-semibold text-brand hover:underline">Analytics, Workforce</Link>.</p>}
@@ -200,7 +235,16 @@ function MetricView({ c, metric, page }: { c: Ctx; metric: Metric; page: Of<"met
             sub={`Forecast made ${show.on(f.madeOn)}. ${metric === "attendance" ? "Holidays already in the calendar are included." : "Read the range, not only the number."}`}
             day={(d) => show.day(d, { day: "numeric", month: "short", year: "numeric" })}
           />
-          <ForecastChart metric={metric} title={WHAT[metric].title} sub={WHAT[metric].sub} actual={r.actual.slice(-WHAT[metric].back)} ahead={past ? r.ahead : ahead} planned={planned} extra={past && page.later.length ? [{ name: "What really happened", color: GREEN, points: page.later }] : []} />
+          {metric === "attendance" && !past ? (() => {
+            // Day by day the weekday pattern hides the trend: the chart shows weeks, a second one the usual week
+            const weeks = byWeek(r.actual.slice(-130)), lastWeek = weeks.at(-1)?.day
+            return (
+              <>
+                <ForecastChart metric={metric} title="Attendance, week by week" sub="Average of the working days in each week. Every single day is in the table at the end of the page" actual={weeks} ahead={byWeek(ahead).filter((a) => !lastWeek || a.day > lastWeek)} planned={[]} />
+                <ChartCard chart={usualWeek(r.actual, ahead)} />
+              </>
+            )
+          })() : <ForecastChart metric={metric} title={WHAT[metric].title} sub={WHAT[metric].sub} actual={r.actual.slice(-WHAT[metric].back)} ahead={past ? r.ahead : ahead} planned={planned} extra={past && page.later.length ? [{ name: "What really happened", color: GREEN, points: page.later }] : []} />}
           {!past && page.charts.length > 0 && <div className="grid grid-cols-1 gap-5">{page.charts.map((ch) => <ChartCard key={ch.id} chart={ch.id === "FC-MOVE" ? { ...ch, rows: ch.rows.slice(0, count) } : ch} />)}</div>}
           <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
             <Why explain={r.explain} />

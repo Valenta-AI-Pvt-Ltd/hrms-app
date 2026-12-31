@@ -74,14 +74,14 @@ function Trend({ chart, onPick }: Props) {
 }
 
 function Columns({ chart, onPick }: Props) {
-  const { series, rows, unit } = chart
+  const { series, rows, unit, scale } = chart
   const stacked = chart.kind === "stacked"
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={plotted(rows)} margin={{ top: 8, right: 12, bottom: 4, left: 0 }} barGap={2} className={onPick && "cursor-pointer"} onClick={onPick && ((s) => { const r = rows[Number(s.activeTooltipIndex)]; if (r?.ref) onPick(r) })}>
         <CartesianGrid vertical={false} stroke="#e5e7eb" />
         <XAxis dataKey="label" tick={axis} {...plain} minTickGap={8} dy={6} />
-        <YAxis tick={axis} {...plain} width={44} allowDecimals={false} tickFormatter={(v: number) => tick(v, unit)} />
+        <YAxis tick={axis} {...plain} width={44} allowDecimals={false} {...(scale ? { domain: scale, allowDataOverflow: true } : {})} tickFormatter={(v: number) => tick(v, unit)} />
         <Tooltip content={(p) => <Tip {...p} unit={unit} />} cursor={{ fill: "#f4f6f8" }} />
         {series.map((s, i) => <Bar key={s.key} dataKey={s.key} name={s.name} fill={barColor(chart, s.key, i)} stackId={stacked ? "all" : undefined} maxBarSize={40} radius={!stacked || i === series.length - 1 ? [4, 4, 0, 0] : 0} stroke={stacked ? "#ffffff" : undefined} strokeWidth={stacked ? 1 : 0} isAnimationActive={false} />)}
       </BarChart>

@@ -68,7 +68,7 @@ export function Choice({ label, name, value, options, first }: { label: string; 
 }
 
 /** A short choice as buttons side by side, kept in the address like Choice. */
-export function Segments({ label, name, value, options }: { label: string; name: string; value: string; options: { value: string; label: string; off?: boolean; hint?: string }[] }) {
+export function Segments({ label, name, value, options, more, note }: { label: string; name: string; value: string; options: { value: string; label: string; off?: boolean; hint?: string }[]; more?: { value: string; label: string }[]; note?: string }) {
   const path = usePathname(), sp = useSearchParams(), router = useRouter()
   const pick = (v: string) => {
     const next = new URLSearchParams(sp.toString())
@@ -79,14 +79,28 @@ export function Segments({ label, name, value, options }: { label: string; name:
   return (
     <div className="text-xs font-semibold text-muted">
       <span id={`seg-${name}`}>{label}</span>
-      <div role="radiogroup" aria-labelledby={`seg-${name}`} className="mt-1 flex h-10 flex-wrap items-center gap-1 rounded-xl border border-gray-300 bg-white p-1">
+      <div role="radiogroup" aria-labelledby={`seg-${name}`} className="mt-1 flex min-h-10 flex-wrap items-center gap-1 rounded-xl border border-gray-300 bg-white p-1">
         {options.map((o) => (
           <button key={o.value} type="button" role="radio" aria-checked={o.value === value} disabled={o.off} title={o.hint} onClick={() => pick(o.value)}
-            className={`h-full rounded-lg px-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:text-gray-300 ${o.value === value ? "bg-brand text-white shadow-sm" : "text-[#374151] hover:bg-page"}`}>
+            className={`h-8 rounded-lg px-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:text-gray-300 ${o.value === value ? "bg-brand text-white shadow-sm" : "text-[#374151] hover:bg-page"}`}>
             {o.label}
           </button>
         ))}
+        {more && more.length > 0 && (() => {
+          const custom = !options.some((o) => o.value === value)
+          return (
+            <span className="relative h-8">
+              <select aria-label={`${label}: choose the end`} value={custom ? value : ""} onChange={(e) => e.target.value && pick(e.target.value)}
+                className={`h-full cursor-pointer appearance-none rounded-lg pl-3 pr-8 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-brand/30 ${custom ? "bg-brand text-white shadow-sm" : "bg-transparent text-[#374151] hover:bg-page"}`}>
+                <option value="" disabled>Custom…</option>
+                {more.map((o) => <option key={o.value} value={o.value} className="bg-white text-ink">{o.label}</option>)}
+              </select>
+              <ChevronDown aria-hidden className={`pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 ${custom ? "text-white" : "text-muted"}`} />
+            </span>
+          )
+        })()}
       </div>
+      {note && <p className="mt-1.5 text-xs font-normal text-muted">{note}</p>}
     </div>
   )
 }

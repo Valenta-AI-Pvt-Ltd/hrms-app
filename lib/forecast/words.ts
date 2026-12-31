@@ -21,13 +21,16 @@ export function reaches(metric: Metric, list: Point[], count: number): boolean {
   if (METRICS[metric].step !== "day") return list.length >= count
   return list.length > 0 && Date.parse(list.at(-1)!.day) >= Date.parse(list[0].day) + (count * 7 - 10) * DAY
 }
-/** The choice asked for when the forecast reaches it, otherwise the longest one up to the second. */
+/** The choice asked for when the forecast reaches it (a preset or any other count), otherwise the longest one up to the second. */
 export function chosenAhead(metric: Metric, list: Point[], asked?: string): number {
   const open = METRICS[metric].ahead.filter((c) => reaches(metric, list, c)) as number[]
-  if (open.includes(Number(asked))) return Number(asked)
+  const n = Number(asked)
+  if (Number.isInteger(n) && n >= 1 && reaches(metric, list, n)) return n
   return open.length ? open[Math.min(1, open.length - 1)] : METRICS[metric].ahead[0]
 }
-export const aheadName = (metric: Metric, count: number) => `${count} ${METRICS[metric].step === "month" ? "months" : "weeks"}`
+export const aheadName = (metric: Metric, count: number) => `${count} ${METRICS[metric].step === "month" ? "month" : "week"}${count === 1 ? "" : "s"}`
+/** Every count the forecast reaches, for a choice of its own: each month or week up to the end. */
+export const aheadCounts = (metric: Metric, list: Point[]) => Array.from({ length: METRICS[metric].step === "day" ? 12 : list.length }, (_, i) => i + 1).filter((n) => reaches(metric, list, n))
 
 export function inShort(metric: Metric, shown: Ahead[], date: (day: string) => string): string {
   const last = shown.at(-1)
