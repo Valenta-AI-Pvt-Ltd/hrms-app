@@ -7,7 +7,7 @@ import { notFound, PayrollError, type PayrollContext } from "@/server/payroll/gu
 import type { PayrollTx } from "@/server/payroll/db"
 import { FINISHED, finishedBefore, makersOf } from "@/server/payroll/decisions"
 import { JOB_SIZE } from "@/server/payroll/jobs"
-import { monthName, period, worksIn } from "@/server/payroll/months"
+import { monthName, paidMonthly, period } from "@/server/payroll/months"
 import type { InputCopy } from "@/server/payroll/person-input"
 import { lock, toDay } from "@/server/payroll/structures"
 
@@ -21,7 +21,7 @@ export async function startCalculation({ tx, actor, log }: PayrollContext, d: { 
   let run = await tx.payrollRun.findFirst({ where: { orgId, periodId: p.id, ...REGULAR } })
   if (run?.status === "CALCULATING") throw new PayrollError("The calculation is already running", 409)
   if (run && !["DRAFT", "FAILED", "REVIEW"].includes(run.status)) throw new PayrollError("This payroll was already sent for approval", 409)
-  const staff = (await tx.employee.findMany({ where: { orgId, ...worksIn(month) }, select: { id: true }, orderBy: { id: "asc" } })).map((e) => e.id)
+  const staff = (await tx.employee.findMany({ where: { orgId, ...paidMonthly(month) }, select: { id: true }, orderBy: { id: "asc" } })).map((e) => e.id)
   if (!staff.length) throw new PayrollError(`Nobody works in ${monthName(month)}`)
   if (d.employeeIds) {
     if (run?.status !== "REVIEW") throw new PayrollError("First calculate everybody")
@@ -113,7 +113,7 @@ export async function getRun({ tx, actor }: PayrollContext, month: string, f: Ru
 export type Run = NonNullable<Awaited<ReturnType<typeof getRun>>["run"]>
 
 /** Who did what, and what this person may do now. */
-async function approvalOf(tx: PayrollTx, userId: string, run: PayrollRun) {
+export async function approvalOf(tx: PayrollTx, userId: string, run: PayrollRun) {
   const orgId = run.orgId
   const [events, makers, setting] = await Promise.all([
     tx.payrollRunEvent.findMany({ where: { orgId, runId: run.id, toStatus: { notIn: ["DRAFT", "CALCULATING"] } }, orderBy: { revision: "desc" }, take: 30 }), makersOf(tx, run), tx.payrollSetting.findUnique({ where: { orgId } }),
@@ -161,11 +161,12 @@ export async function getRunPerson({ tx, actor, allow, log }: PayrollContext, d:
   await log({ entity: "payroll_run", entityId: r.runId, after: { employeeId: d.employeeId, month } })
   const slip = r.resultHash && FINISHED.in.some((s) => s === r.run.status) ? { id: r.id, published: !!(await tx.payslip.count({ where: { orgId, runEmployeeId: r.id } })) } : null
   const { person } = r.inputCopy as unknown as InputCopy, before = (code: string) => old?.lines.filter((l) => l.componentCode === code).reduce((a, l) => a.plus(l.amount), D(0))
-  const lines = r.lines.map((l) => ({ code: l.componentCode, name: l.name, kind: l.kind, amount: text(l.amount), before: old ? text(before(l.componentCode)!) : null, trace: l.trace as Record<string, unknown> }))
+  const same = (l: { forMonth: Date }) => r.run.type === "REGULAR" && +l.forMonth === +r.run.period.month
+  const lines = r.lines.map((l) => ({ code: l.componentCode, name: l.name, kind: l.kind, amount: text(l.amount), before: old && same(l) ? text(before(l.componentCode)!) : null, trace: l.trace as Record<string, unknown> }))
   return {
     message: "", data: {
-      slip, name: person.name, code: person.code, month: monthName(month), ok: !!r.resultHash, paidDays: r.paidDays.toString(), unpaidDays: r.unpaidDays.toString(), daysInMonth: r.daysInMonth.toString(),
-      gross: text(r.gross), deductions: text(r.deductions), reimbursements: text(r.reimbursements), net: text(r.net), employerCost: text(r.employerCost), netBefore: old && text(old.net), lines,
+      slip, name: person.name, code: person.code, month: r.run.type === "SETTLEMENT" ? "final settlement" : monthName(month), ok: !!r.resultHash, paidDays: r.paidDays.toString(), unpaidDays: r.unpaidDays.toString(), daysInMonth: r.daysInMonth.toString(),
+      gross: text(r.gross), deductions: text(r.deductions), reimbursements: text(r.reimbursements), net: text(r.net), employerCost: text(r.employerCost), netBefore: old && r.run.type === "REGULAR" ? text(old.net) : null, lines,
       issues: issues.map((i) => ({ id: i.id, level: i.level, message: i.message, accepted: i.acceptReason })),
     },
   }

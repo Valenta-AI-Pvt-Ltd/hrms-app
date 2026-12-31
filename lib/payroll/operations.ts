@@ -118,7 +118,8 @@ export const OPERATIONS = {
   // Leavers
   listSettlements: { kind: "read", all: ADMIN },
   prepareSettlement: { kind: "action", all: ADMIN, notOwn: true },
-  submitSettlement: { kind: "action", all: ADMIN },
+  // It is sent, approved and made final like a month: submitRun, decideRun, lockRun, unlockRun
+  cancelSettlement: { kind: "action", all: ADMIN, notOwn: true },
   // Bank payment
   createBatch: { kind: "action", all: ADMIN, realOnly: true },
   releaseBatch: { kind: "action", all: ADMIN, secondPerson: true, recent: true, realOnly: true },

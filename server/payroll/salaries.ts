@@ -173,8 +173,11 @@ export async function decideSalaries({ tx, actor, allow, log }: PayrollContext, 
     if (!count) throw new PayrollError(`Somebody has already decided the salary of ${nameOf(a.employee)}. Reload the page.`, 409)
     await log({ entity: "salary", entityId: a.employeeId, before: { status: "PENDING" }, after: { status: d.approve ? "APPROVED" : "REJECTED", ctcYear: text(a.ctcYear), from: isoDay(a.effectiveFrom), madeBy: a.createdById, onePerson, note: d.note || null } })
   }
+  const first = list.map((a) => a.effectiveFrom).sort((a, b) => +a - +b)[0]
+  // A finished month stays as it is. The difference is paid as arrears
+  const late = d.approve && !!(await tx.payrollRun.count({ where: { orgId, type: "REGULAR", status: { in: ["LOCKED", "PAID"] }, period: { month: { gte: toDay(`${isoDay(first).slice(0, 7)}-01`) } } } }))
   const n = list.length === 1 ? `Salary of ${nameOf(list[0].employee)}` : `${list.length} salaries`
-  return { message: `${n} ${d.approve ? "approved" : "rejected"}` }
+  return { message: `${n} ${d.approve ? "approved" : "rejected"}${late ? ". It starts in a month that is finished: pay the difference under Arrears" : ""}` }
 }
 
 // ---- Many revisions from a file

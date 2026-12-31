@@ -6,7 +6,7 @@ export type Component = { code: string; name: string; kind: SalaryComponentKind;
 export type MonthLine = { component: Component; amount: Money }
 
 /** Codes of the lines that the calculation makes itself. A company cannot use them for its own components. */
-export const RESERVED_CODES = ["PF_EMPLOYEE", "PF_EMPLOYER", "PENSION_EMPLOYER", "PF_INSURANCE", "PF_ADMIN", "ESI_EMPLOYEE", "ESI_EMPLOYER", "PROFESSIONAL_TAX", "LWF_EMPLOYEE", "LWF_EMPLOYER", "INCOME_TAX", "ROUNDING", "LOAN_RECOVERY", "ADVANCE_RECOVERY", "TRAVEL_CLAIM"] as const
+export const RESERVED_CODES = ["PF_EMPLOYEE", "PF_EMPLOYER", "PENSION_EMPLOYER", "PF_INSURANCE", "PF_ADMIN", "ESI_EMPLOYEE", "ESI_EMPLOYER", "PROFESSIONAL_TAX", "LWF_EMPLOYEE", "LWF_EMPLOYER", "INCOME_TAX", "ROUNDING", "LOAN_RECOVERY", "ADVANCE_RECOVERY", "TRAVEL_CLAIM", "NOTICE_PAY", "NOTICE_RECOVERY", "LEAVE_ENCASHMENT", "GRATUITY"] as const
 
 // ---- From the yearly CTC to the month
 

@@ -30,6 +30,7 @@ We are building payroll for one company in India. All people work in Maharashtra
 | Tax savings, old regime: health insurance | Up to ₹25,000 for the own family and ₹25,000 for the parents. ₹50,000 with a person of 60 years or more | Not official |
 | Tax savings, old regime: interest on a home loan | Up to ₹2,00,000, for the own home | Not official |
 | HRA, old regime | The lowest of: HRA received, rent less 10% of basic, 50% of basic in Mumbai, Delhi, Kolkata, Chennai, Bengaluru, Hyderabad, Pune and Ahmedabad or 40% elsewhere | Not official |
+| Gratuity, from 21 November 2025 | 15 / 26 of monthly wages for each year, up to ₹20,00,000. After 5 years, or 1 year for a fixed term | Not official |
 
 ## 2. Examples
 
@@ -95,6 +96,19 @@ All people are made up and work in Maharashtra.
 
 16. Is there a legal limit on all deductions from one salary? We only make sure that the net salary is not below zero, so a loan instalment can take the whole salary.
 17. How long must payroll records be kept?
+
+**Arrears and leavers**
+
+27. Gratuity: we use 15 / 26 x monthly wages x years, up to ₹20,00,000, after 5 years, after 1 year for a fixed term, and without a minimum after death or disability. A rest of more than six months counts as a year. Is each part right?
+28. Does a person with 4 years and 240 days get gratuity? We say no.
+29. Gratuity is paid without income tax. Is that right for every case?
+30. Notice pay: monthly pay / 30 for a day. Leave: wages / 26 for a day. Are these the right bases?
+31. Leave that is paid out when somebody leaves: which part has no income tax? We tax all of it now.
+32. Notice pay, paid leave and gratuity do not count for PF and ESI. Is that right?
+33. Arrears count for PF and ESI in the month in which they are paid, with the ceiling of that month. Is that right, or must the earlier month be corrected?
+34. When a finished month is corrected in a settlement, we do not change its PF, ESI or Professional Tax. What must be done?
+35. Must a settlement be paid within two working days also when somebody resigns? Which dates count?
+36. Is a yearly bonus due by law, for whom and how much? HR enters it by hand now.
 
 ## 4. Confirmation
 

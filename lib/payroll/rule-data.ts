@@ -56,4 +56,9 @@ export const RULE_DATA: Row[] = [
     },
     sourceName: "Limits: Taxmann. HRA and home loan: other private websites", sourceUrl: "https://www.taxmann.com/post/blog/deductions-under-income-tax-act",
   },
+  {
+    id: "GRATUITY:2025-11-21", code: "GRATUITY", state: null, from: "2025-11-21", to: null, official: false,
+    value: { daysPerYear: "15", monthDays: "26", minYears: 5, fixedTermYears: 1, roundUpMonths: 6, limit: "2000000" },
+    sourceName: "Private website on the labour codes. Part years: as in the earlier law, not checked", sourceUrl: "https://caakhilesh.in/blog/new-labour-codes-salary-gratuity-leave-overtime-what-changed/",
+  },
 ]

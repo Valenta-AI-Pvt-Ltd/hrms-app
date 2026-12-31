@@ -11,7 +11,7 @@ import { D, sum, text } from "@/lib/payroll/money"
 import { openFile, saveFile } from "@/lib/storage"
 import { notFound, PayrollError, type PayrollContext } from "@/server/payroll/guard"
 import type { PayrollTx } from "@/server/payroll/db"
-import { FROM_CLAIM, monthName, openMonth, worksIn } from "@/server/payroll/months"
+import { FROM_CLAIM, monthName, openMonth, takesInputs } from "@/server/payroll/months"
 import { nameOf, PAID_HERE, today } from "@/server/payroll/salaries"
 import { lock, newId, toDay } from "@/server/payroll/structures"
 
@@ -131,7 +131,7 @@ export async function decideClaim({ tx, actor, scope, allow, log }: PayrollConte
 
 export const MOST = 500
 export type ClaimFilter = { search?: string; show: "WAITING" | "READY" | "DONE" }
-const canTravel = async (tx: PayrollTx, orgId: string) => (await tx.organization.findUniqueOrThrow({ where: { id: orgId }, select: { currency: true } })).currency === "INR"
+export const canTravel = async (tx: PayrollTx, orgId: string) => (await tx.organization.findUniqueOrThrow({ where: { id: orgId }, select: { currency: true } })).currency === "INR"
 
 export async function listClaims({ tx, actor, people }: PayrollContext, f: ClaimFilter) {
   const orgId = actor.orgId, include = PERSON, types = await names(tx, orgId), now = await today(orgId), rupees = await canTravel(tx, orgId)
@@ -143,7 +143,7 @@ export async function listClaims({ tx, actor, people }: PayrollContext, f: Claim
   const [claims, travel, periods, waiting, readyClaims, readyTravel] = await Promise.all([
     tx.reimbursementClaim.findMany({ where: { orgId, status, employee }, orderBy: [{ spentOn: "desc" }, { id: "asc" }], take: MOST, include }),
     f.show === "WAITING" || !rupees ? [] : tx.travelExpense.findMany({ where: { ...(f.show === "READY" ? ready : { orgId, payrollInputId: { not: null } }), employee }, orderBy: [{ tripEndDate: "desc" }, { id: "asc" }], take: MOST, include }),
-    tx.payrollPeriod.findMany({ where: { orgId, status: "OPEN", cutoffDate: { gte: toDay(now) }, runs: { none: { status: { in: ["SUBMITTED", "APPROVED", "LOCKED", "PAID"] } } } }, orderBy: { month: "asc" } }),
+    tx.payrollPeriod.findMany({ where: { orgId, status: "OPEN", cutoffDate: { gte: toDay(now) }, runs: { none: { type: "REGULAR", status: { in: ["SUBMITTED", "APPROVED", "LOCKED", "PAID"] } } } }, orderBy: { month: "asc" } }),
     tx.reimbursementClaim.count({ where: { orgId, status: "PENDING" } }), tx.reimbursementClaim.count({ where: { orgId, status: "APPROVED" } }), rupees ? tx.travelExpense.count({ where: ready }) : 0,
   ])
   const rows: (ClaimView & { mine: boolean })[] = [
@@ -161,14 +161,18 @@ export async function listClaims({ tx, actor, people }: PayrollContext, f: Claim
 export type Claims = Awaited<ReturnType<typeof listClaims>>
 
 /** Approved claims become inputs of a month. All of them or none. */
-export async function sendToPayroll({ tx, actor, allow, log }: PayrollContext, d: z.infer<typeof sendClaimsInput>) {
-  const orgId = actor.orgId, claimIds = [...new Set(d.claimIds)].sort(), travelIds = [...new Set(d.travelIds)].sort(), p = await openMonth(tx, orgId, d.periodId)
+export async function sendToPayroll(c: PayrollContext, d: z.infer<typeof sendClaimsInput>) {
+  return addClaims(c, await openMonth(c.tx, c.actor.orgId, d.periodId), d)
+}
+/** Also for a final settlement, whose month can be finished already */
+export async function addClaims({ tx, actor, allow, log }: PayrollContext, p: { id: string; month: string }, d: { claimIds: string[]; travelIds: string[] }) {
+  const orgId = actor.orgId, claimIds = [...new Set(d.claimIds)].sort(), travelIds = [...new Set(d.travelIds)].sort()
   const claims = await tx.reimbursementClaim.findMany({ where: { orgId, id: { in: claimIds } } }), travel = await tx.travelExpense.findMany({ where: { orgId, id: { in: travelIds } } })
   if (claims.length !== claimIds.length || travel.length !== travelIds.length) throw notFound()
   if (travel.length && !(await canTravel(tx, orgId))) throw new PayrollError("Travel claims are not in rupees, so payroll cannot pay them")
   for (const employeeId of new Set([...claims, ...travel].map((c) => c.employeeId))) {
     await allow({ employeeId })
-    if (await tx.employee.count({ where: { id: employeeId, orgId, ...worksIn(p.month) } })) continue
+    if (await tx.employee.count({ where: { id: employeeId, orgId, ...takesInputs(p.month) } })) continue
     const e = await tx.employee.findFirstOrThrow({ where: { id: employeeId, orgId } })
     throw new PayrollError(`${nameOf(e)} is not paid here in ${monthName(p.month)}. Leave this claim out`)
   }
@@ -198,7 +202,7 @@ export async function sendToPayroll({ tx, actor, allow, log }: PayrollContext, d
 }
 
 /** Takes claims out of a month before they are paid. They are approved again, so they can be paid later or by Finance. */
-export async function releaseClaims(tx: PayrollTx, orgId: string, which: { id: string } | { periodId: string }, reason: string) {
+export async function releaseClaims(tx: PayrollTx, orgId: string, which: { id: string } | { periodId: string; employeeId: string | { notIn: string[] } }, reason: string) {
   const inputs = await tx.payrollInput.findMany({ where: { orgId, ...which, status: "ACTIVE", source: FROM_CLAIM } }), ids = inputs.map((i) => i.id)
   if (!ids.length) return 0
   await tx.payrollInput.updateMany({ where: { orgId, id: { in: ids } }, data: { status: "CANCELLED", cancelReason: reason } })

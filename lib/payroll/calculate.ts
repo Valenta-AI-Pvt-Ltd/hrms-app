@@ -9,12 +9,15 @@ import { monthTax, yearTax } from "./tax"
 
 /** One-time things: bonus, overtime hours, a claim, another deduction. Either an amount or hours. */
 export type Extra = { inputId: string; component: Component; amount?: string; hours?: string; forMonth?: string }
-export type Recovery = { loanInstalmentId: string; code: string; name: string; amount: string }
+/** interestLeft: interest of a coming month that a person who leaves does not pay */
+export type Recovery = { loanInstalmentId: string; code: string; name: string; amount: string; interestLeft?: string }
 
 export type PersonInput = DaysInput & {
   extras: Extra[]
   /** Loan and advance instalments, the oldest first */
   recoveries: Recovery[]
+  /** A final settlement. salaryPaid: the monthly payroll paid the last month already, so only the other parts are left */
+  settlement?: { salaryPaid: boolean }
   overtime?: { hoursPerDay: string; times: string }
   pfOption: PfOption
   pensionMember: boolean
@@ -66,7 +69,7 @@ export function calculate(i: PersonInput, rows: RuleRow[]): Result {
       return null
     }
   }
-  const days = splitMonth(i)
+  const days = splitMonth(i), rest = !!i.settlement?.salaryPaid
   const stop = (): Result => ({
     ok: false, issues, lines: [], daysInMonth: days.basis, paidDays: ZERO, unpaidDays: ZERO, gross: ZERO, deductions: ZERO, reimbursements: ZERO, net: ZERO,
     employerCost: ZERO, taxablePay: ZERO, incomeTax: ZERO, year: null, esiCovered: false, moved: [],
@@ -78,17 +81,17 @@ export function calculate(i: PersonInput, rows: RuleRow[]): Result {
   if (days.basis.lte(0)) block("NO_WORKING_DAYS", "The month has no working days")
   if (!i.state) block("NO_STATE", "The state of work is missing")
   if (days.tooManyUnpaid) warn("UNPAID_DAYS", "Some unpaid days or corrections do not fit in the days of this person")
-  const epf = i.pfOption === "NOT_COVERED" ? null : rule("EPF")
-  const esi = rule("ESI"), tds = rule("TDS")
-  const pt = i.state ? rule("PT", i.state) : null
-  const lwf = i.state && needsLwf(i.state, i.month) ? rule("LWF", i.state) : null
+  const epf = rest || i.pfOption === "NOT_COVERED" ? null : rule("EPF")
+  const esi = rest ? null : rule("ESI"), tds = rule("TDS")
+  const pt = i.state && !rest ? rule("PT", i.state) : null
+  const lwf = i.state && !rest && needsLwf(i.state, i.month) ? rule("LWF", i.state) : null
   const oldRegime = i.tax.regime === "OLD", regime = tds?.value[oldRegime ? "old" : "new"]
   const savingsRule = oldRegime ? rule("SAVINGS") : null
   const lastTaxDay = lastDay(taxYearEnd(i.month))
   if (regime?.underAge && (!i.birthDate || ageOn(i.birthDate, lastTaxDay) >= regime.underAge))
     block("OLD_REGIME_AGE", i.birthDate ? `The old tax regime is not ready for people of ${regime.underAge} years or more` : "The date of birth is missing. The old tax regime needs it")
   if (i.extras.some((x) => x.hours !== undefined) && !i.overtime) block("NO_OVERTIME_RULE", "Set the working hours of a day before you pay overtime")
-  if (issues.some((x) => x.level === "BLOCKING") || !esi || !tds || !regime || !pt) return stop()
+  if (issues.some((x) => x.level === "BLOCKING") || !tds || !regime || (!rest && (!esi || !pt))) return stop()
 
   const lines: ResultLine[] = []
   const add = (code: string, name: string, kind: SalaryComponentKind, amount: Money, trace: Trace, more: Partial<ResultLine> = {}) => {
@@ -97,7 +100,7 @@ export function calculate(i: PersonInput, rows: RuleRow[]): Result {
   const total = (kind: SalaryComponentKind) => sum(lines.filter((l) => l.kind === kind).map((l) => l.amount))
 
   // 2. Earnings of the paid days, then one-time items
-  const regular = earnedLines(days), pay: MonthLine[] = [...regular]
+  const regular = rest ? [] : earnedLines(days), pay: MonthLine[] = [...regular]
   for (const l of regular) add(l.component.code, l.component.name, l.component.kind, l.amount, l.trace)
   const current = days.parts.at(-1)!.salary.lines, full = statutoryWages(current)
   for (const x of i.extras) {
@@ -121,16 +124,17 @@ export function calculate(i: PersonInput, rows: RuleRow[]): Result {
     add("PF_INSURANCE", "PF insurance", "EMPLOYER_CONTRIBUTION", pf.insurance, { formula: "wages up to the ceiling x rate", rate: v.insuranceRate, ...base, base: text(pf.capped) }, r)
     add("PF_ADMIN", "PF administration", "EMPLOYER_CONTRIBUTION", pf.admin, { formula: "base x rate", rate: v.adminRate, ...base }, r)
   }
-  const covered = esiCovered(full.wages, i.month, esi.value, i.esi)
-  const ins = covered ? stateInsurance(w.wages, days.paid, esi.value) : null
-  if (ins) {
+  const covered = !!esi && esiCovered(full.wages, i.month, esi.value, i.esi)
+  const ins = esi && covered ? stateInsurance(w.wages, days.paid, esi.value) : null
+  if (esi && ins) {
     const t = { formula: "wages x rate", ...wages, rounding: "next rupee" }
     add("ESI_EMPLOYEE", "State insurance (ESI)", "DEDUCTION", ins.employee, { ...t, rate: esi.value.employeeRate }, { ruleId: esi.id })
     add("ESI_EMPLOYER", "Employer state insurance (ESI)", "EMPLOYER_CONTRIBUTION", ins.employer, { ...t, rate: esi.value.employerRate, ...(ins.low ? { employeeShare: "none, low daily wage" } : {}) }, { ruleId: esi.id })
   }
-  const profTax = professionalTax(gross, i.month, i.gender, pt.value)
+  if (rest && !w.wages.isZero()) warn("NO_PF_ON_ARREARS", "The payroll of this month is finished, so there is no PF and ESI on the pay for earlier months in this settlement. Ask your payroll adviser")
+  const profTax = pt ? professionalTax(gross, i.month, i.gender, pt.value) : ZERO
   if (!profTax) { block("PT_GENDER", "Professional Tax has a table for men and one for women. Ask your payroll adviser which one applies, then set it for this person"); return stop() }
-  add("PROFESSIONAL_TAX", "Professional Tax", "DEDUCTION", profTax, { formula: "table of the state", state: i.state, gross: text(gross) }, { ruleId: pt.id })
+  add("PROFESSIONAL_TAX", "Professional Tax", "DEDUCTION", profTax, { formula: "table of the state", state: i.state, gross: text(gross) }, { ruleId: pt?.id })
   const fund = lwf && welfareFund(gross, lwf.value)
   if (lwf && fund) {
     const t = { formula: "table of the state", state: i.state, gross: text(gross) }
@@ -143,7 +147,7 @@ export function calculate(i: PersonInput, rows: RuleRow[]): Result {
   const monthTaxable = sum(current.filter((l) => l.component.kind === "EARNING" && l.component.taxable).map((l) => l.amount))
   const s = i.tax.savings, by = (list: MonthLine[], code: string) => sum(list.filter((l) => l.component.code === code).map((l) => l.amount))
   const fullPf = savingsRule && epf ? providentFund(full.wages, epf.value, i.pfOption, i.pensionMember)?.employee ?? ZERO : ZERO
-  const months = [...(s?.earlier ?? []).map((m) => ({ month: m.month, basic: D(m.basic), hra: D(m.hra), pf: D(m.pf) })), { month: i.month, basic: by(pay, "BASIC"), hra: by(pay, "HRA"), pf: pf?.employee ?? ZERO }]
+  const months = [...(s?.earlier ?? []).map((m) => ({ month: m.month, basic: D(m.basic), hra: D(m.hra), pf: D(m.pf) })), ...(rest ? [] : [{ month: i.month, basic: by(pay, "BASIC"), hra: by(pay, "HRA"), pf: pf?.employee ?? ZERO }])]
   let ahead = ZERO, monthsLeft = 1
   for (let m = addMonths(i.month, 1); m <= taxYearEnd(i.month) && !(i.left && monthOf(i.left) < m); m = addMonths(m, 1)) {
     const share = i.left && monthOf(i.left) === m ? D(daysFromTo(firstDay(m), i.left)).div(daysIn(m)) : D(1)
@@ -157,9 +161,9 @@ export function calculate(i: PersonInput, rows: RuleRow[]): Result {
   const due = monthTax(year.total, D(i.tax.taxBefore), monthsLeft)
   if (due.gt(0) && !i.hasPan) { block("NO_PAN", "Income tax must be deducted, but the PAN is missing"); return stop() }
   const left = gross.minus(total("DEDUCTION"))
-  if (left.lt(0)) { block("NET_BELOW_ZERO", "The deductions are more than the salary"); return stop() }
+  if (left.lt(0)) { block("NET_BELOW_ZERO", i.settlement ? "The deductions are more than the pay. Lower them, and collect the rest outside payroll" : "The deductions are more than the salary"); return stop() }
   const incomeTax = least(due, rupeeDown(left))
-  if (incomeTax.lt(due)) warn("TAX_NOT_COVERED", "The salary is too low for the income tax of this month. The rest is spread over the next months")
+  if (incomeTax.lt(due)) warn("TAX_NOT_COVERED", i.settlement ? "The pay is too low for the income tax. This person must pay the rest of the tax" : "The salary is too low for the income tax of this month. The rest is spread over the next months")
   add("INCOME_TAX", "Income tax", "DEDUCTION", incomeTax, {
     formula: "(tax of the year - tax already deducted) / months left", regime: i.tax.regime, paidBefore: i.tax.paidBefore, thisMonth: text(taxablePay), monthsAhead: text(paisa(ahead)),
     standardDeduction: regime.standardDeduction, exemptions: text(exempt),
@@ -171,16 +175,16 @@ export function calculate(i: PersonInput, rows: RuleRow[]): Result {
   const moved: Result["moved"] = []
   for (const r of i.recoveries) {
     const wanted = D(r.amount), taken = least(wanted, most(ZERO, gross.minus(total("DEDUCTION"))))
-    add(r.code, r.name, "DEDUCTION", taken, { formula: "instalment, up to the salary that is left", instalment: r.amount }, { loanInstalmentId: r.loanInstalmentId })
+    add(r.code, r.name, "DEDUCTION", taken, { formula: "instalment, up to the salary that is left", instalment: r.amount, ...(r.interestLeft ? { interestLeft: r.interestLeft } : {}) }, { loanInstalmentId: r.loanInstalmentId })
     if (taken.lt(wanted)) moved.push({ loanInstalmentId: r.loanInstalmentId, amount: wanted.minus(taken) })
   }
-  if (moved.length) warn("RECOVERY_MOVED", "The salary is too low for all instalments. The rest moves to the next month")
+  if (moved.length) warn("RECOVERY_MOVED", i.settlement ? "The pay is too low for the whole loan or advance. Collect the rest outside payroll" : "The salary is too low for all instalments. The rest moves to the next month")
 
   // 6. Net salary in whole rupees. The difference is a line of its own, so all lines always add up
   const reimbursements = total("REIMBURSEMENT"), exact = gross.minus(total("DEDUCTION")).plus(reimbursements), net = rupee(exact)
   add("ROUNDING", "Rounding", "DEDUCTION", exact.minus(net), { formula: "net salary to the nearest rupee", before: text(exact) })
   return {
-    ok: true, issues, lines, daysInMonth: days.basis, paidDays: days.paid, unpaidDays: days.unpaid,
+    ok: true, issues, lines, daysInMonth: days.basis, paidDays: rest ? ZERO : days.paid, unpaidDays: rest ? ZERO : days.unpaid,
     gross, deductions: total("DEDUCTION"), reimbursements, net, employerCost: gross.plus(total("EMPLOYER_CONTRIBUTION")), taxablePay, incomeTax, year: { income, tax: year.total, savings: exempt }, esiCovered: covered, moved,
   }
 }

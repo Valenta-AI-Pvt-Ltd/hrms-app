@@ -7,6 +7,7 @@ import { addMonths, firstDay, lastDay, monthOf } from "@/lib/payroll/dates"
 import { D, sum, text } from "@/lib/payroll/money"
 import { FIRST_MONTH, MONTHS_AHEAD, stateOf, usualDates, wrongDates } from "@/lib/payroll/months"
 import { TRAVEL_CODE } from "@/lib/payroll/claims"
+import { SETTLEMENT_PARTS } from "@/lib/payroll/settlement"
 import { releaseClaims } from "@/server/payroll/claims"
 import { notFound, PayrollError, type PayrollContext } from "@/server/payroll/guard"
 import { withPayroll, type PayrollTx } from "@/server/payroll/db"
@@ -75,7 +76,7 @@ export async function period(tx: PayrollTx, orgId: string, id: string) {
   return p
 }
 async function notFixed(tx: PayrollTx, orgId: string, periodId: string) {
-  if (await tx.payrollRun.count({ where: { orgId, periodId, status: FIXED } })) throw new PayrollError("The payroll of this month was already sent for approval", 409)
+  if (await tx.payrollRun.count({ where: { orgId, periodId, type: "REGULAR", status: FIXED } })) throw new PayrollError("The payroll of this month was already sent for approval", 409)
 }
 
 /** No more inputs, or inputs again. After the cut-off date, opening it again needs a later date. */
@@ -106,7 +107,7 @@ export async function checkLossOfPayOpen(orgId: string, month: string) {
 const TYPED = { in: ["MANUAL" as const, "IMPORT" as const] }
 export const FROM_CLAIM = { in: ["CLAIM" as const, "TRAVEL_EXPENSE" as const] }
 /** Components of a salary structure are paid each month already, so they are not in this list. */
-const ONE_TIME = { active: true, kind: { not: "EMPLOYER_CONTRIBUTION" }, code: { not: TRAVEL_CODE }, lines: { none: {} } } satisfies Prisma.SalaryComponentWhereInput
+export const ONE_TIME = { active: true, kind: { not: "EMPLOYER_CONTRIBUTION" }, code: { notIn: [TRAVEL_CODE, ...SETTLEMENT_PARTS.map((p) => p.code)] }, lines: { none: {} } } satisfies Prisma.SalaryComponentWhereInput
 const USUAL = [
   { code: "BONUS", name: "Bonus", kind: "EARNING", wageClass: "EXCLUDED" }, { code: "INCENTIVE", name: "Incentive", kind: "EARNING", wageClass: "WAGE" },
   { code: OVERTIME, name: "Overtime", kind: "EARNING", wageClass: "EXCLUDED" }, { code: "OTHER_DEDUCTION", name: "Other deduction", kind: "DEDUCTION", wageClass: "OUTSIDE", taxable: false },
@@ -123,6 +124,13 @@ export const worksIn = (month: string): Prisma.EmployeeWhereInput => ({
   employmentType: PAID_HERE.employmentType, joinDate: { lte: toDay(lastDay(month)) },
   OR: [{ exitDate: { gte: toDay(firstDay(month)) } }, { exitDate: null, status: { not: "SEPARATED" } }],
 })
+const settledIn = (month: string, status: Prisma.EnumSettlementStatusFilter): Prisma.EmployeeWhereInput => ({ finalSettlement: { none: { lastDay: { gte: toDay(firstDay(month)), lte: toDay(lastDay(month)) }, status } } })
+/** The people of the monthly payroll: not those who get this month with their final settlement */
+export const paidMonthly = (month: string): Prisma.EmployeeWhereInput => ({ AND: [worksIn(month), settledIn(month, { not: "CANCELLED" })] })
+/** Whose month can still take one-time pay */
+export const takesInputs = (month: string): Prisma.EmployeeWhereInput => ({ AND: [worksIn(month), settledIn(month, { in: ["IN_PAYROLL", "PAID"] })] })
+export const settledPeople = async (tx: PayrollTx, orgId: string, month: string) =>
+  (await tx.finalSettlement.findMany({ where: { orgId, status: { not: "CANCELLED" }, lastDay: { gte: toDay(firstDay(month)), lte: toDay(lastDay(month)) } }, select: { employeeId: true } })).map((s) => s.employeeId)
 type Value = { amount?: string; hours?: string }
 
 export async function openMonth(tx: PayrollTx, orgId: string, id: string) {
@@ -147,7 +155,7 @@ export async function saveInput({ tx, actor, allow, log }: PayrollContext, d: Va
   await allow({ employeeId: d.employeeId })
   const p = await openMonth(tx, orgId, d.periodId)
   const [e, c, ready] = [
-    await tx.employee.findFirst({ where: { id: d.employeeId, orgId, ...worksIn(p.month) } }),
+    await tx.employee.findFirst({ where: { id: d.employeeId, orgId, ...takesInputs(p.month) } }),
     await tx.salaryComponent.findFirst({ where: { id: d.componentId, orgId, ...ONE_TIME } }), await overtimeReady(tx, orgId),
   ]
   if (!e) throw new PayrollError("This person is not paid here in this month", 422, { employeeId: "Choose another person" })
@@ -188,7 +196,7 @@ export async function importInputs({ tx, actor, allow, log }: PayrollContext, d:
   const orgId = actor.orgId, errors: { row: number; message: string }[] = [], lines: MonthImportLine[] = [], made: Prisma.PayrollInputCreateManyInput[] = []
   await allow({}) // each row is checked below, but a file can have only wrong rows
   const p = await openMonth(tx, orgId, d.periodId)
-  const people = await tx.employee.findMany({ where: { orgId, employeeCode: { in: d.rows.map((r) => r.employeecode) }, ...worksIn(p.month) } })
+  const people = await tx.employee.findMany({ where: { orgId, employeeCode: { in: d.rows.map((r) => r.employeecode) }, ...takesInputs(p.month) } })
   const components = await tx.salaryComponent.findMany({ where: { orgId, ...ONE_TIME } }), ready = await overtimeReady(tx, orgId)
   const there = await tx.payrollInput.findMany({ where: { orgId, periodId: p.id, status: "ACTIVE", source: { in: ["MANUAL", "IMPORT"] } }, select: { employeeId: true, componentId: true } })
   const seen = new Set(there.map((i) => `${i.employeeId}|${i.componentId}`))
@@ -238,6 +246,7 @@ export async function listInputs({ tx, actor, amounts, people }: PayrollContext,
       select: {
         id: true, firstName: true, lastName: true, employeeCode: true, joinDate: true, exitDate: true, department: { select: { name: true } }, location: { select: { state: true } },
         employeePayrollProfile: { select: { payrollStopped: true, stopReason: true, workState: true } },
+        finalSettlement: { where: { status: { not: "CANCELLED" }, lastDay: { gte: toDay(first), lte: toDay(last) } }, select: { id: true } },
         salaryAssignment: { where: { status: { in: ["APPROVED", "PENDING"] }, effectiveFrom: { lte: toDay(last) } }, orderBy: { effectiveFrom: "asc" }, select: { status: true, effectiveFrom: true } },
       },
     }),
@@ -257,6 +266,7 @@ export async function listInputs({ tx, actor, amounts, people }: PayrollContext,
     if (e.salaryAssignment.some((a) => a.status === "PENDING")) notes.push({ problem: false, text: "A salary waits for approval" })
     if (joined > first) notes.push({ problem: false, text: "Joined on", day: joined })
     if (left && left <= last) notes.push({ problem: false, text: "Leaves on", day: left })
+    if (e.finalSettlement.length) notes.push({ problem: false, text: "Paid with the final settlement" })
     for (const day of approved.slice(1)) if (day > start) notes.push({ problem: false, text: "New salary from", day })
     return {
       id: e.id, name: nameOf(e), code: e.employeeCode, department: e.department?.name ?? null, self: e.id === actor.employeeId, unpaid: unpaid.get(e.id) ?? 0, notes,

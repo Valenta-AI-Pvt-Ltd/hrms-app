@@ -16,8 +16,9 @@ The full design, with the greytHR research, the legal sources and the open quest
 | 9 | Review, approval, lock | Done |
 | 10 | Payslips, tax declarations, "My pay" | Done |
 | 11 | Claims, loans, advances | Done |
-| 12 | Arrears and leavers | Next |
-| 13, 14 | Bank file and reports, full test | Not started |
+| 12 | Arrears and leavers | Done |
+| 13 | Bank file, reports, returns and journal | Next |
+| 14 | Full test and parallel run | Not started |
 
 The screens are Payroll > Months, Salaries, Structures, Tax and Settings, for Super Admin and HR Admin. An HR manager sees only Months, without amounts and reasons. Everybody with an employee record has My pay. Nothing pays a salary yet.
 
@@ -67,7 +68,7 @@ The scheduler route comes with phase 8. It has no signed-in person, so it is not
 - The import first shows every change, then saves all rows or none.
 - "Employer contributions in the CTC" (`EMPLOYER_SHARE`) is the company's choice on the first screen. It is a fixed amount, ₹3,250, which is 13% of the PF ceiling. For wages below the ceiling, change it for that person. The preview says when it does not match.
 - Contractors and consultants are not in the list.
-- A backdated salary does not pay the difference yet. That is phase 12.
+- A backdated salary does not change a finished month. The difference is paid as arrears.
 
 ## Months and inputs
 
@@ -155,9 +156,39 @@ Not there: the Professional Tax as a deduction in the old regime, the employer's
 - **Lock** writes what was taken and the balance, and closes a loan that is paid back. **Unlock** takes that back.
 - **Changes.** Pause, start again, money that was paid back outside the salary, new terms. Not while a payroll with this loan waits for approval or lock. If payments are skipped, the interest that the old plan had for those months is added to the first new instalment.
 - One open loan and one open advance for each person. Nobody decides for themselves.
-- A leaver with an open loan gives a warning. The final settlement comes with phase 12.
+- A leaver with an open loan gives a warning in the monthly payroll. The final settlement takes the whole loan back.
 
 Not there: a larger loan on top of an open one, tax on a loan with low interest, and a legal limit on all deductions.
+
+## Arrears
+
+Code: `server/payroll/arrears.ts`, `lib/payroll/arrears.ts`. Page: Payroll > Arrears.
+
+- A finished month never changes. For each month and component we pay: the right amount now, less what was paid. "What was paid" includes earlier arrears for the same month, so nothing is paid twice.
+- The amounts come from the same code as the salary (`splitMonth`, `earnedLines`), with today's salaries, unpaid days and last day.
+- The difference can be below zero. Then the line is a negative earning, and it is taken back.
+- An `ArrearBatch` belongs to one person. Each `ArrearLine` has one input with the source `ARREARS`. The line on the payslip names the earlier month.
+- PF, ESI and income tax are calculated in the month of the payment, not for the earlier month.
+- One person: up to 12 finished months. Everybody: up to 3.
+- A month with arrears cannot be unlocked before the arrears are removed.
+- Somebody who already has a final settlement cannot get arrears. Unlock the settlement and calculate it again, or pay outside payroll.
+
+## Leavers
+
+Code: `server/payroll/settlements.ts`, `lib/payroll/settlement.ts`. Page: Payroll > Leavers. People appear when their last day (`exitDate`) is set.
+
+- A final settlement is a payroll run of the type `SETTLEMENT` with one person, in the month of the last day. That month must be open under Months or finished, and the month before must be finished. It can be made final on any day.
+- When the monthly payroll has not paid the last month, the settlement has the salary until the last day, and the monthly payroll leaves the person out (`paidMonthly`).
+- When the monthly payroll has paid that month, the settlement has only the other parts, and takes back the days after the last day (`salaryPaid`). It then has no PF, ESI or Professional Tax.
+- Notice: days x monthly pay / 30. Leave: days x wages / 26. HR can enter another pay of one day.
+- HR enters the days of leave. No leave type says yet if it is paid out, and the leave balance does not change.
+- Gratuity comes from the legal rule `GRATUITY`. Without a confirmed rule no settlement is possible.
+- Loans and advances: everything that is left is due. Interest of later months is not charged (`interestLeft`).
+- Approved claims and differences of the last 12 finished months are added automatically.
+- Assets that were not returned are not read. HR adds a deduction.
+- It is sent, approved, made final and unlocked with the same functions as a month (`decisions.ts`). Every warning needs a reason first, for example when Finance has not signed the clearance.
+- The due day is the second working day after the last day, with the holidays of the location.
+- If deductions are more than the pay, the calculation stops. The rest must be collected outside payroll.
 
 ## Rules in the database
 

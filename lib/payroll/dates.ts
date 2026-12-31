@@ -13,6 +13,7 @@ export const daysIn = (month: string) => daysFromTo(firstDay(month), lastDay(mon
 export const dayIn = (month: string, day: number) => `${month}-${String(Math.min(day, daysIn(month))).padStart(2, "0")}`
 export const monthOf = (day: string) => day.slice(0, 7)
 export const monthNumber = (month: string) => Number(month.slice(5, 7))
+export const dayNumber = (day: string) => Number(day.slice(8, 10))
 
 export function addMonths(month: string, n: number) {
   const all = Number(month.slice(0, 4)) * 12 + monthNumber(month) - 1 + n

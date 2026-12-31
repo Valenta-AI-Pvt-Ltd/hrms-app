@@ -32,6 +32,13 @@ export function ruleFacts(code: string, value: unknown): string[] {
       "All of this only in the old regime",
     ]
   }
+  if (code === "GRATUITY") {
+    const v = parsed.data as RuleValue<"GRATUITY">
+    return [
+      `${v.daysPerYear} days of wages for each year, with ${v.monthDays} days in a month, up to ${rupees(v.limit)}`, `After ${v.minYears} years, for a fixed term after ${v.fixedTermYears}, and after death or disability without a minimum`,
+      `A rest of more than ${v.roundUpMonths} months counts as a full year`,
+    ]
+  }
   const v = parsed.data as RuleValue<"TDS">
   const regime = (name: string, r: TaxRegimeRule) => [
     `${name}: ${tiers(r.slabs, (s) => pct(s.rate))}`,

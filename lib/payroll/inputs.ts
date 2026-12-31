@@ -122,3 +122,16 @@ export const changeLoanInput = z.discriminatedUnion("change", [
   z.object({ change: z.literal("REPAY"), loanId: id, amount, reason }),
   z.object({ change: z.literal("NEW_TERMS"), loanId: id, instalments: count, rate, start: month, reason }),
 ])
+
+// ---- Arrears and leavers
+
+export const previewArrearsInput = z.object({ periodId: id, fromMonth: month, employeeId: id.optional() })
+export const arrearsInput = z.object({ periodId: id, fromMonth: month, employeeIds: z.array(id).min(1, "Choose a person").max(200, "Choose up to 200 people"), total: z.string().regex(/^-?\d{1,12}\.\d{2}$/), reason })
+export const cancelArrearsInput = z.object({ batchId: id, reason })
+const days = (sign: string) => z.string().trim().regex(new RegExp(`^${sign}\\d{1,3}(\\.\\d{1,2})?$`), "Enter days, such as 10 or 7.5")
+const dayRate = z.preprocess(empty, money.optional())
+export const settlementInput = z.object({
+  employeeId: id, noticeDays: days("-?"), leaveDays: days(""), noticeRate: dayRate, leaveRate: dayRate, gratuity: z.enum(["USUAL", "FIXED_TERM", "DEATH_OR_DISABILITY"]),
+  extras: z.array(z.object({ componentId: id, amount, note: reason })).max(20, "Up to 20 other amounts"),
+})
+export const cancelSettlementInput = z.object({ settlementId: id, reason })

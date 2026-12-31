@@ -10,7 +10,7 @@ import { unscopedPrisma } from "@/lib/prisma"
 import { unpaidDaysFor } from "@/server/loss-of-pay"
 import { withPayroll, type PayrollTx } from "@/server/payroll/db"
 import { readPeople, type InputCopy, type Problem, type Read } from "@/server/payroll/person-input"
-import { worksIn } from "@/server/payroll/months"
+import { paidMonthly } from "@/server/payroll/months"
 import { ruleRows } from "@/server/payroll/rules"
 import { lock, newId, toDay } from "@/server/payroll/structures"
 
@@ -86,9 +86,10 @@ export async function changedPeople(tx: PayrollTx, run: PayrollRun, month: strin
   const orgId = run.orgId, rules = await ruleRows(tx, orgId)
   const old = new Map((await tx.$queryRaw<{ id: string; name: string; input: string; result: string | null }[]>`
     SELECT "employeeId" AS id, "inputCopy"->'person'->>'name' AS name, "inputCopy"->>'hash' AS input, "resultHash" AS result FROM payroll_run_employees WHERE "orgId" = ${orgId} AND "runId" = ${run.id}`).map((o) => [o.id, o]))
-  const ids = (await tx.employee.findMany({ where: { orgId, ...worksIn(month) }, select: { id: true }, orderBy: { id: "asc" } })).map((e) => e.id), changed: string[] = []
+  const settle = run.type === "SETTLEMENT", ids = settle ? [...old.keys()] : (await tx.employee.findMany({ where: { orgId, ...paidMonthly(month) }, select: { id: true }, orderBy: { id: "asc" } })).map((e) => e.id)
+  const changed: string[] = []
   for (let i = 0; i < ids.length; i += 200) {
-    for (const p of await readPeople(tx, orgId, { id: run.periodId, month }, ids.slice(i, i + 200), days)) {
+    for (const p of await readPeople(tx, orgId, { id: run.periodId, month }, ids.slice(i, i + 200), days, false, settle)) {
       const before = old.get(p.employeeId), { r } = result(p, rules, D(0)), now = r && stored(p, r)
       old.delete(p.employeeId)
       if (before?.input !== now?.inputHash || (before?.result ?? null) !== (now?.resultHash ?? null)) changed.push(p.person.name)
@@ -106,35 +107,40 @@ async function calculatePart(orgId: string, job: PayrollJob) {
     // A worker that was too slow may have lost this job to another one
     const mine = await tx.$queryRaw<unknown[]>`SELECT 1 FROM payroll_jobs WHERE id = ${job.id} AND status = 'RUNNING' AND tries = ${job.tries} FOR UPDATE`
     if (!mine.length) return
-    const people = await readPeople(tx, orgId, period, employeeIds, days), rules = await ruleRows(tx, orgId)
-    const changePct = (await tx.payrollSetting.findUnique({ where: { orgId } }))?.changeWarningPct ?? D(10)
-    const where = { orgId, runId, employeeId: { in: employeeIds } }
-    const accepted = await tx.payrollRunIssue.findMany({ where: { ...where, acceptedById: { not: null } } })
-    await tx.payrollRunIssue.deleteMany({ where })
-    await tx.payrollRunEmployee.deleteMany({ where }) // its lines go with it
-    const now = new Date(), rows: Prisma.PayrollRunEmployeeCreateManyInput[] = [], lines: Prisma.PayrollRunLineCreateManyInput[] = [], issues: Prisma.PayrollRunIssueCreateManyInput[] = []
-    for (const p of people) {
-      const { r, issues: found } = result(p, rules, changePct), id = newId()
-      for (const i of found) {
-        // The same warning again: the reason that somebody gave still counts
-        const old = accepted.find((a) => a.employeeId === p.employeeId && a.code === i.code && a.message === i.message)
-        issues.push({ orgId, runId, employeeId: p.employeeId, ...i, ...(old ? { acceptedById: old.acceptedById, acceptReason: old.acceptReason, acceptedAt: old.acceptedAt } : {}) })
-      }
-      if (!r) continue
-      const { own, inputHash, resultHash } = stored(p, r), copy: InputCopy = { hash: inputHash, person: p.person, input: p.input }
-      rows.push({
-        id, orgId, runId, employeeId: p.employeeId, inputCopy: JSON.parse(JSON.stringify(copy)), daysInMonth: r.daysInMonth, paidDays: r.paidDays, unpaidDays: r.unpaidDays,
-        gross: text(r.gross), deductions: text(r.deductions), reimbursements: text(r.reimbursements), net: text(r.net), employerCost: text(r.employerCost),
-        resultHash, calculatedAt: now,
-      })
-      lines.push(...own.map((l) => ({ ...l, orgId, runEmployeeId: id })))
-    }
-    await tx.payrollRunEmployee.createMany({ data: rows })
-    await tx.payrollRunLine.createMany({ data: lines })
-    await tx.payrollRunIssue.createMany({ data: issues })
-    await tx.payrollJob.update({ where: { id: job.id }, data: { status: "DONE", finishedAt: now, lockedUntil: null, error: null } })
+    await storePeople(tx, orgId, runId, employeeIds, await readPeople(tx, orgId, period, employeeIds, days))
+    await tx.payrollJob.update({ where: { id: job.id }, data: { status: "DONE", finishedAt: new Date(), lockedUntil: null, error: null } })
     await finishRun(tx, orgId, job)
   }, { timeout: 60_000, maxWait: 10_000 })
+}
+
+/** Calculates these people and replaces their stored results. */
+export async function storePeople(tx: PayrollTx, orgId: string, runId: string, employeeIds: string[], people: Read[]) {
+  const rules = await ruleRows(tx, orgId)
+  const changePct = (await tx.payrollSetting.findUnique({ where: { orgId } }))?.changeWarningPct ?? D(10)
+  const where = { orgId, runId, employeeId: { in: employeeIds } }
+  const accepted = await tx.payrollRunIssue.findMany({ where: { ...where, acceptedById: { not: null } } })
+  await tx.payrollRunIssue.deleteMany({ where })
+  await tx.payrollRunEmployee.deleteMany({ where }) // its lines go with it
+  const now = new Date(), rows: Prisma.PayrollRunEmployeeCreateManyInput[] = [], lines: Prisma.PayrollRunLineCreateManyInput[] = [], issues: Prisma.PayrollRunIssueCreateManyInput[] = []
+  for (const p of people) {
+    const { r, issues: found } = result(p, rules, changePct), id = newId()
+    for (const i of found) {
+      // The same warning again: the reason that somebody gave still counts
+      const old = accepted.find((a) => a.employeeId === p.employeeId && a.code === i.code && a.message === i.message)
+      issues.push({ orgId, runId, employeeId: p.employeeId, ...i, ...(old ? { acceptedById: old.acceptedById, acceptReason: old.acceptReason, acceptedAt: old.acceptedAt } : {}) })
+    }
+    if (!r) continue
+    const { own, inputHash, resultHash } = stored(p, r), copy: InputCopy = { hash: inputHash, person: p.person, input: p.input }
+    rows.push({
+      id, orgId, runId, employeeId: p.employeeId, inputCopy: JSON.parse(JSON.stringify(copy)), daysInMonth: r.daysInMonth, paidDays: r.paidDays, unpaidDays: r.unpaidDays,
+      gross: text(r.gross), deductions: text(r.deductions), reimbursements: text(r.reimbursements), net: text(r.net), employerCost: text(r.employerCost),
+      resultHash, calculatedAt: now,
+    })
+    lines.push(...own.map((l) => ({ ...l, orgId, runEmployeeId: id })))
+  }
+  await tx.payrollRunEmployee.createMany({ data: rows })
+  await tx.payrollRunLine.createMany({ data: lines })
+  await tx.payrollRunIssue.createMany({ data: issues })
 }
 
 async function failed(orgId: string, job: PayrollJob, e: unknown) {

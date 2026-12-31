@@ -22,19 +22,28 @@ const STEP: Record<Step, { title: string; button: string; reason?: true; about: 
   unlock: { title: "Unlock the month", button: "Unlock", reason: true, about: "The payroll can then be changed, and needs a new approval. Published payslips of this month are taken back. All admins get a notice." },
 }
 type Event = Run["approval"]["events"][number]
-const said = (e: Event) => e.to === "SUBMITTED" ? "sent it for approval" : e.to === "APPROVED" ? "approved it" : e.to === "LOCKED" ? "locked the month" : e.to === "PAID" ? "paid it"
-  : e.from === "LOCKED" ? "unlocked the month" : e.from === "APPROVED" ? "took the approval back" : e.reason ? "sent it back" : "took it back"
+const said = (e: Event, what: string) => e.to === "SUBMITTED" ? "sent it for approval" : e.to === "APPROVED" ? "approved it" : e.to === "LOCKED" ? `locked ${what}` : e.to === "PAID" ? "paid it"
+  : e.from === "LOCKED" ? `unlocked ${what}` : e.from === "APPROVED" ? "took the approval back" : e.reason ? "sent it back" : "took it back"
 
 /** What happens next with a calculated payroll, and what happened before. */
-export function ApprovalBox({ orgSlug, run: r, inputsOpen, superAdmin, blocking, warnings }: { orgSlug: string; run: Run; inputsOpen: boolean; superAdmin: boolean; blocking: number; warnings: number }) {
+/** What a month and a final settlement have in common */
+type Decided = Pick<Run, "id" | "status" | "changed" | "approval" | "people"> & { totals: Pick<Run["totals"], "net"> }
+const SETTLEMENT: Partial<Record<Step, Partial<(typeof STEP)[Step]>>> = {
+  approve: { title: "Approve this settlement", about: "You confirm that these amounts are right. The next step makes them final." }, sendBack: { about: STEP.sendBack.about },
+  lock: { title: "Make it final", button: "Make it final", about: "The amounts become final. Only a Super Admin can unlock them again." }, withdraw: { about: "The settlement can then be changed, and needs a new approval." },
+  unlock: { title: "Unlock the settlement", about: "It can then be changed, and needs a new approval. A published payslip of it is taken back. All admins get a notice." },
+}
+
+/** settlement: of one person, not a whole month. Then every warning needs a reason first. */
+export function ApprovalBox({ orgSlug, run: r, inputsOpen, superAdmin, blocking, warnings, settlement = false }: { orgSlug: string; settlement?: boolean; run: Decided; inputsOpen: boolean; superAdmin: boolean; blocking: number; warnings: number }) {
   const show = useDisplay(), [step, setStep] = useState<Step | null>(null), a = r.approval, s = r.status
   if (!["REVIEW", "SUBMITTED", "APPROVED", "LOCKED", "PAID"].includes(s)) return null
-  const left = [blocking ? "Solve the problems below" : "", inputsOpen ? "Close the inputs on page 1" : "", r.changed ? "Calculate again" : ""].filter(Boolean)
-  const text = s === "REVIEW" ? (left.length ? "Before you can send it for approval:" : "Everything is ready. Check the salaries, then send them for approval.")
+  const left = [blocking ? "Solve the problems below" : "", inputsOpen ? "Close the inputs on page 1" : "", settlement && warnings ? "Write a reason for each warning above" : "", r.changed ? "Calculate again" : ""].filter(Boolean)
+  const text = s === "REVIEW" ? (left.length ? "Before you can send it for approval:" : `Everything is ready. Check the ${settlement ? "amounts" : "salaries"}, then send them for approval.`)
     : s === "SUBMITTED" ? (a.mayDecide ? `${a.preparedBy} asks for your approval.` : "Another admin must approve it, because you prepared it.")
-    : s === "APPROVED" ? (a.mayDecide ? "Approved. Lock the month to make the salaries final." : "Approved. Another admin must lock the month, because you prepared it.")
-    : s === "LOCKED" ? "The salaries of this month are final." : "The salaries of this month are paid."
-  const button = (k: Step, Icon: typeof Check, main = false, disabled = false) => <button type="button" disabled={disabled} className={main ? mainBtn : plainBtn} onClick={() => setStep(k)}><Icon aria-hidden /> {STEP[k].button}</button>
+    : s === "APPROVED" ? (a.mayDecide ? settlement ? "Approved. Now make it final." : "Approved. Lock the month to make the salaries final." : `Approved. Another admin must ${settlement ? "make it final" : "lock the month"}, because you prepared it.`)
+    : s === "LOCKED" ? settlement ? "This settlement is final." : "The salaries of this month are final." : settlement ? "This settlement is paid." : "The salaries of this month are paid."
+  const button = (k: Step, Icon: typeof Check, main = false, disabled = false) => <button type="button" disabled={disabled} className={main ? mainBtn : plainBtn} onClick={() => setStep(k)}><Icon aria-hidden /> {(settlement && SETTLEMENT[k]?.button) || STEP[k].button}</button>
   return (
     <section aria-label="Approval" className="rounded-2xl border border-line bg-white p-4 text-sm sm:p-5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -51,27 +60,27 @@ export function ApprovalBox({ orgSlug, run: r, inputsOpen, superAdmin, blocking,
           {s === "LOCKED" && superAdmin && button("unlock", LockOpen)}
         </div>
       </div>
-      {s === "REVIEW" && a.events[0]?.reason && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-amber-900">{a.events[0].by} {said(a.events[0])}: {a.events[0].reason}</p>}
+      {s === "REVIEW" && a.events[0]?.reason && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-amber-900">{a.events[0].by} {said(a.events[0], settlement ? "the settlement" : "the month")}: {a.events[0].reason}</p>}
       {a.onePerson && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-amber-900">One person prepared and approved this payroll. The payroll settings allow this.</p>}
       {a.events.length > 0 && (
         <details className="mt-3" open={a.events.length < 4}>
           <summary className="cursor-pointer font-semibold text-ink">History</summary>
-          <ol className="mt-2 space-y-1.5 text-muted">{a.events.map((e) => <li key={e.id}><span className="text-ink">{e.by} {said(e)}</span> · {show.dateTime(e.at)}{e.reason && <span className="block">Reason: {e.reason}</span>}</li>)}</ol>
+          <ol className="mt-2 space-y-1.5 text-muted">{a.events.map((e) => <li key={e.id}><span className="text-ink">{e.by} {said(e, settlement ? "the settlement" : "the month")}</span> · {show.dateTime(e.at)}{e.reason && <span className="block">Reason: {e.reason}</span>}</li>)}</ol>
         </details>
       )}
-      {step && <StepPanel key={step} orgSlug={orgSlug} run={r} step={step} warnings={warnings} onClose={() => setStep(null)} />}
+      {step && <StepPanel key={step} orgSlug={orgSlug} run={r} settlement={settlement} step={step} warnings={warnings} onClose={() => setStep(null)} />}
     </section>
   )
 }
 
-function StepPanel({ orgSlug, run: r, step, warnings, onClose }: { orgSlug: string; run: Run; step: Step; warnings: number; onClose: () => void }) {
-  const router = useRouter(), { pending, message, run } = useRun(), [reason, setReason] = useState(""), s = STEP[step], d = { runId: r.id, revision: r.approval.revision }
+function StepPanel({ orgSlug, run: r, settlement, step, warnings, onClose }: { orgSlug: string; settlement: boolean; run: Decided; step: Step; warnings: number; onClose: () => void }) {
+  const router = useRouter(), { pending, message, run } = useRun(), [reason, setReason] = useState(""), s = { ...STEP[step], ...(settlement ? SETTLEMENT[step] : {}) }, d = { runId: r.id, revision: r.approval.revision }
   const act = () => step === "submit" || step === "takeBack" ? submitPayroll(orgSlug, { ...d, submit: step === "submit" })
     : step === "lock" ? lockPayroll(orgSlug, d) : step === "unlock" ? unlockPayroll(orgSlug, { ...d, reason }) : decidePayroll(orgSlug, { ...d, approve: step === "approve", ...(s.reason ? { reason } : {}) })
   return (
     <Panel title={s.title} busy={pending} onClose={onClose}>
       <form className="space-y-4 text-sm" onSubmit={(e) => { e.preventDefault(); run(act, () => { onClose(); router.refresh() }) }}>
-        <dl className="grid grid-cols-2 gap-4 rounded-xl bg-page p-4">{[["People", String(r.people)], ["Net salary", rupees(r.totals.net)]].map(([k, v]) => <div key={k}><dt className="text-[13px] text-muted">{k}</dt><dd className="text-lg font-semibold tabular-nums text-ink">{v}</dd></div>)}</dl>
+        <dl className="grid grid-cols-2 gap-4 rounded-xl bg-page p-4">{[...(settlement ? [] : [["People", String(r.people)]]), [settlement ? "Net amount" : "Net salary", rupees(r.totals.net)]].map(([k, v]) => <div key={k}><dt className="text-[13px] text-muted">{k}</dt><dd className="text-lg font-semibold tabular-nums text-ink">{v}</dd></div>)}</dl>
         <p className="text-muted">{s.about}</p>
         {(step === "submit" || step === "approve") && warnings > 0 && <p className="rounded-xl bg-amber-50 p-3 text-amber-900">{warnings} {warnings === 1 ? "warning is" : "warnings are"} not accepted yet. Look at {warnings === 1 ? "it" : "them"} first.</p>}
         {s.reason && <label className="block text-[13px] font-semibold text-ink">Reason<textarea required minLength={3} maxLength={300} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} className={`${fieldCls} h-auto py-2`} /></label>}

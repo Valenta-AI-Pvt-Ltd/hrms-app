@@ -196,7 +196,9 @@ export async function settleLoans(tx: PayrollTx, orgId: string, runId: string, p
   const loans = [...new Set(lines.map((l) => l.loanInstalment!.loanId))]
   if (!loans.length) return
   await tx.$executeRaw`
-    UPDATE loan_instalments i SET recovered = i.recovered + CASE WHEN ${paid} THEN l.amount ELSE -l.amount END
+    UPDATE loan_instalments i SET recovered = i.recovered + CASE WHEN ${paid} THEN l.amount ELSE -l.amount END,
+      -- a person who leaves does not pay the interest of coming months
+      interest = i.interest + CASE WHEN ${paid} THEN -1 ELSE 1 END * COALESCE((l.trace->>'interestLeft')::numeric, 0)
     FROM payroll_run_lines l JOIN payroll_run_employees e ON e.id = l."runEmployeeId"
     WHERE i."orgId" = ${orgId} AND i.id = l."loanInstalmentId" AND e."orgId" = ${orgId} AND e."runId" = ${runId}`
   await tx.$executeRaw`

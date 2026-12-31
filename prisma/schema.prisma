@@ -3535,6 +3535,7 @@ model FinalSettlement {
   noticeDays  Decimal               @default(0) @db.Decimal(5, 2) // not served. Below 0: paid by the company
   leaveDays   Decimal               @default(0) @db.Decimal(5, 2) // paid out
   net         Decimal               @default(0) @db.Decimal(14, 2)
+  entered     Json                  @default("{}") // what HR filled in, to open the form again
   status      SettlementStatus      @default(DRAFT)
   createdById String
   createdAt   DateTime              @default(now())

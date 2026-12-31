@@ -39,6 +39,7 @@ export async function payslipOf({ tx, actor, scope, allow, log }: PayrollContext
   await allow({ employeeId: r.employeeId })
   const month = monthOf(isoDay(r.run.period.month)), { person, input } = r.inputCopy as unknown as InputCopy
   if (r.employeeId !== actor.employeeId) await log({ entity: "payslip", entityId: r.id, after: { employeeId: r.employeeId, month } })
+  const settlement = r.run.type === "SETTLEMENT" ? await tx.finalSettlement.findFirst({ where: { orgId, runId: r.runId } }) : null
   const org = await tx.organization.findUniqueOrThrow({ where: { id: orgId }, select: { name: true } })
   // Components that the company does not show are one line, so the lines still add up
   const hidden = new Set([...input.salaries.flatMap((s) => s.lines), ...input.extras].filter((l) => l.component.onPayslip === false).map((l) => l.component.code))
@@ -48,7 +49,7 @@ export async function payslipOf({ tx, actor, scope, allow, log }: PayrollContext
     return rest.length ? [...seen, lineOf({ name: other, amount: sum(rest.map((l) => l.amount)) })] : seen
   }
   return {
-    id: r.id, company: org.name, month, monthName: monthName(month), payDate: isoDay(r.run.period.payDate), published: !!r.payslip?.publishedAt,
+    id: r.id, company: org.name, month, monthName: `${settlement ? "Final settlement, " : ""}${monthName(month)}`, payDate: isoDay(settlement?.dueDate ?? r.run.period.payDate), published: !!r.payslip?.publishedAt,
     name: person.name, code: person.code, department: person.department, designation: person.designation, joined: person.joined,
     daysInMonth: r.daysInMonth.toString(), paidDays: r.paidDays.toString(), unpaidDays: r.unpaidDays.toString(),
     earnings: part("EARNING", "Other pay"), deductions: part("DEDUCTION", "Other deductions"), reimbursements: part("REIMBURSEMENT", "Other costs paid back"),
@@ -62,15 +63,15 @@ export type PayslipData = Awaited<ReturnType<typeof payslipOf>>
 export async function listMyPayslips({ tx, actor, people }: PayrollContext) {
   const rows = await tx.payrollRunEmployee.findMany({
     where: { orgId: actor.orgId, employee: people(), payslip: { publishedAt: { not: null } }, run: { status: FINISHED } }, orderBy: { run: { period: { month: "desc" } } },
-    select: { id: true, gross: true, deductions: true, reimbursements: true, net: true, run: { select: { period: { select: { month: true, payDate: true } } } }, lines: { where: { componentCode: { in: ["INCOME_TAX", "PF_EMPLOYEE"] } }, select: { componentCode: true, amount: true } } },
+    select: { id: true, gross: true, deductions: true, reimbursements: true, net: true, run: { select: { type: true, period: { select: { month: true, payDate: true } } } }, lines: { where: { componentCode: { in: ["INCOME_TAX", "PF_EMPLOYEE"] } }, select: { componentCode: true, amount: true } } },
   })
   const slips = rows.map((r) => ({ r, month: monthOf(isoDay(r.run.period.month)) }))
   return {
-    payslips: slips.map(({ r, month }) => ({ id: r.id, month, name: monthName(month), payDate: isoDay(r.run.period.payDate), net: text(r.net) })),
+    payslips: slips.map(({ r, month }) => ({ id: r.id, month, name: `${monthName(month)}${r.run.type === "SETTLEMENT" ? ", final settlement" : ""}`, payDate: isoDay(r.run.period.payDate), net: text(r.net) })),
     years: [...new Set(slips.map((s) => taxYearOf(s.month)))].map((year) => {
       const own = slips.filter((s) => taxYearOf(s.month) === year).map((s) => s.r), total = (f: (r: (typeof own)[number]) => Money) => text(sum(own.map(f)))
       const line = (code: string) => total((r) => sum(r.lines.filter((l) => l.componentCode === code).map((l) => D(l.amount))))
-      return { year, months: own.length, gross: total((r) => r.gross), deductions: total((r) => r.deductions), reimbursements: total((r) => r.reimbursements), net: total((r) => r.net), incomeTax: line("INCOME_TAX"), providentFund: line("PF_EMPLOYEE") }
+      return { year, months: new Set(own.map((r) => +r.run.period.month)).size, gross: total((r) => r.gross), deductions: total((r) => r.deductions), reimbursements: total((r) => r.reimbursements), net: total((r) => r.net), incomeTax: line("INCOME_TAX"), providentFund: line("PF_EMPLOYEE") }
     }),
   }
 }
