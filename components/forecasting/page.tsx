@@ -5,13 +5,14 @@ import { ChartCard } from "@/components/analytics/chart-card"
 import { ForecastChart, GREEN } from "@/components/forecasting/forecast-chart"
 import { Choice, ForecastHeader, RangePick, Segments } from "@/components/forecasting/frame"
 import { AccuracyBadge, card, Delta, Locked, Methods, NoForecast, Notice, Progress, Risk, RISK, Spark, Waiting, Why } from "@/components/forecasting/parts"
+import { HistoryList } from "@/components/forecasting/history-list"
 import { Scenarios } from "@/components/forecasting/scenarios"
 import { isServiceError, requireActor } from "@/lib/access"
 import { METRICS, type Accuracy, type Ahead, type Metric, type Point, type StoredForecast } from "@/lib/forecast/types"
 import { aheadName, chosenAhead, cut, inShort, offBy, progressOf, reaches, say } from "@/lib/forecast/words"
 import { cn } from "@/lib/utils"
 import { may, mayPayroll, NotAllowed } from "@/server/analytics/scope"
-import { accuracy, history, lastRuns, loadWho, metricPage, metricsOf, overview, PAGE, scenarios, type Checked, type RunInfo, type Shown, type Who } from "@/server/forecasting/load"
+import { accuracy, history, lastRuns, loadWho, metricPage, metricsOf, overview, scenarios, type Checked, type RunInfo, type Shown, type Who } from "@/server/forecasting/load"
 
 export type Asked = Record<string, string | string[] | undefined>
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)
@@ -40,7 +41,7 @@ async function load(orgSlug: string, name: string, asked: Asked) {
     if (Object.hasOwn(METRICS, name)) return { w, runs, data: { kind: "metric" as const, metric: name as Metric, page: await metricPage(w, name as Metric, one(asked.id)) } }
     if (name === "scenarios") return { w, runs, data: { kind: "scenarios" as const, page: await scenarios(w) } }
     if (name === "recruitment" || name === "payroll") return { w, runs, data: { kind: "later" as const, page: name as "recruitment" | "payroll" } }
-    if (name === "history") return { w, runs, data: { kind: "history" as const, page: { checked: may(actor, "forecasting.model_performance.view") ? await accuracy(w) : [], list: await history(w, { metric: one(asked.metric), status: one(asked.status), page: Math.floor(Number(one(asked.page))) || 1 }) } } }
+    if (name === "history") return { w, runs, data: { kind: "history" as const, page: { checked: may(actor, "forecasting.model_performance.view") ? await accuracy(w) : [], list: await history(w, { metric: one(asked.metric), status: one(asked.status), skip: 0 }) } } }
     return { w, runs, data: { kind: "overview" as const, page: await overview(w) } }
   } catch (e) {
     // Not allowed looks the same as not existing. A database failure goes to the error page
@@ -579,8 +580,6 @@ function Accuracy({ c, checked }: { c: Ctx; checked: Checked[] }) {
 }
 
 function HistoryView({ c, page: { checked, list: page } }: { c: Ctx; page: Of<"history"> }) {
-  const show = c.w.s.show, pages = Math.ceil(page.total / PAGE)
-  const to = (n: number) => { const q = new URLSearchParams(); for (const k of ["department", "metric", "status"]) { const v = one(c.asked[k]); if (v) q.set(k, v) } if (n > 1) q.set("page", String(n)); return `/${c.orgSlug}/forecasting/history${q.size ? `?${q}` : ""}` }
   return (
     <>
       <div className="flex flex-wrap gap-3">
@@ -588,51 +587,10 @@ function HistoryView({ c, page: { checked, list: page } }: { c: Ctx; page: Of<"h
         <Choice label="What" name="metric" value={one(c.asked.metric) ?? ""} options={[{ value: "", label: "All" }, ...metricsOf(c.w.actor).map((m) => ({ value: m, label: METRICS[m].title }))]} />
         <Choice label="State" name="status" value={one(c.asked.status) ?? ""} options={[{ value: "", label: "All" }, { value: "ready", label: "Ready" }, { value: "missing", label: "No forecast possible" }]} />
       </div>
-      {page.page === 1 && checked.length > 0 && <Accuracy c={c} checked={checked} />}
+      {checked.length > 0 && <Accuracy c={c} checked={checked} />}
       {page.rows.length === 0 ? <NoForecast title="Nothing here">There are no forecasts with these choices.</NoForecast> : (
-        <section className="overflow-hidden rounded-2xl border border-line bg-white">
-          <header className="px-5 pb-2.5 pt-[18px]"><h2 className="text-base font-bold text-ink">Forecast history</h2><p className="mt-0.5 text-[13px] text-muted">Every forecast made, newest first</p></header>
-          <div className="px-2 pb-2">
-            <table className="w-full text-sm text-ink"><caption className="sr-only">Earlier forecasts</caption>
-              {/* Few columns, each with a second line, so the table fits without sliding sideways */}
-              <thead><tr className="border-b border-line text-xs text-muted">
-                <th scope="col" className="px-3 py-2.5 text-left font-semibold">Made on</th>
-                <th scope="col" className="px-3 py-2.5 text-left font-semibold">Forecast</th>
-                <th scope="col" className="hidden px-3 py-2.5 text-left font-semibold xl:table-cell">Method</th>
-                <th scope="col" className="px-3 py-2.5 text-left font-semibold">Accuracy</th>
-                <th scope="col" className="hidden px-3 py-2.5 text-left font-semibold sm:table-cell">What really happened</th>
-              </tr></thead>
-              <tbody>{page.rows.map((r) => {
-                const ready = r.status === "READY", happened = r.seen ? `${r.inside} of ${r.seen} in the likely range` : "Not known yet"
-                return (
-                  <tr key={r.id} className="border-b border-[#f1f3f5] align-top last:border-0 hover:bg-page/60">
-                    <th scope="row" className="px-3 py-3 text-left font-semibold sm:whitespace-nowrap">
-                      {ready ? <Link href={`/${c.orgSlug}/forecasting/${r.metric}?id=${r.id}`} className="text-brand hover:underline">{show.dateTime(r.madeOn)}</Link> : show.dateTime(r.madeOn)}
-                      <span className="mt-0.5 block text-xs font-normal text-muted">{r.by}</span>
-                    </th>
-                    <td className="px-3 py-3">
-                      <span className="font-semibold">{METRICS[r.metric].title}</span>
-                      <span className="mt-0.5 block text-xs text-muted">{r.scope}{ready && r.until ? ` · until ${show.day(r.until)}` : ""}</span>
-                      {ready && <span className="mt-0.5 block text-xs text-muted xl:hidden">{r.method}</span>}
-                      {ready && <span className="mt-0.5 block text-xs text-[#374151] sm:hidden">{happened}</span>}
-                    </td>
-                    {ready ? <>
-                      <td className="hidden max-w-[16rem] px-3 py-3 text-[13px] text-[#374151] xl:table-cell">{r.method}</td>
-                      <td className="px-3 py-3">{r.accuracy && <AccuracyBadge level={r.accuracy} short />}</td>
-                      <td className="hidden px-3 py-3 text-[13px] sm:table-cell">{happened}</td>
-                    </> : <>
-                      <td colSpan={3} className="hidden px-3 py-3 text-[13px] text-muted xl:table-cell">{r.message}</td>
-                      <td colSpan={2} className="hidden px-3 py-3 text-[13px] text-muted sm:table-cell xl:hidden">{r.message}</td>
-                      <td className="px-3 py-3 text-[13px] text-muted sm:hidden">{r.message}</td>
-                    </>}
-                  </tr>
-                )
-              })}</tbody>
-            </table>
-          </div>
-        </section>
+        <HistoryList key={JSON.stringify([one(c.asked.department), one(c.asked.metric), one(c.asked.status)])} orgSlug={c.orgSlug} first={page} asked={{ department: one(c.asked.department), metric: one(c.asked.metric), status: one(c.asked.status) }} />
       )}
-      {pages > 1 && <nav aria-label="Pages" className="flex items-center justify-between text-sm">{page.page > 1 ? <Link href={to(page.page - 1)} className="font-semibold text-brand hover:underline">Newer</Link> : <span />}<span className="text-muted">Page {page.page} of {pages}</span>{page.page < pages ? <Link href={to(page.page + 1)} className="font-semibold text-brand hover:underline">Older</Link> : <span />}</nav>}
     </>
   )
 }

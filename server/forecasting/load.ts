@@ -180,9 +180,11 @@ export async function accuracy(w: Who): Promise<Checked[]> {
   }))
 }
 
-export const PAGE = 20
-export type HistoryRow = { id: string; metric: Metric; scope: string; madeOn: string; status: string; message: string | null; method: string | null; accuracy: Accuracy | null; by: string; until: string | null; seen: number; inside: number }
-export async function history(w: Who, asked: { metric?: string; status?: string; page?: number }): Promise<{ rows: HistoryRow[]; total: number; page: number }> {
+/** History comes a few runs at a time; the page asks for more when the person wants them */
+export const RUNS_AT_ONCE = 3
+export type HistoryRow = { id: string; run: string; metric: Metric; scope: string; madeOn: string; status: string; message: string | null; method: string | null; accuracy: Accuracy | null; by: string; until: string | null; seen: number; inside: number }
+export type HistoryPage = { rows: HistoryRow[]; runs: number; shown: number }
+export async function history(w: Who, asked: { metric?: string; status?: string; skip?: number }): Promise<HistoryPage> {
   need(w.actor, "forecasting.history.view")
   const metrics = metricsOf(w.actor)
   const where: Prisma.ForecastWhereInput = {
@@ -190,17 +192,22 @@ export async function history(w: Who, asked: { metric?: string; status?: string;
     ...(w.s.company ? { NOT: { scope: { startsWith: "team:" } } } : { scope: w.groups[0].key }), ...(w.group.key.startsWith("dept:") ? { scope: w.group.key } : {}),
     ...(asked.status === "ready" ? { status: "READY" } : asked.status === "missing" ? { status: { not: "READY" } } : {}),
   }
-  const total = await unscopedPrisma.forecast.count({ where })
-  const page = Math.min(Math.max(1, asked.page || 1), Math.max(1, Math.ceil(total / PAGE)))
-  const list = await unscopedPrisma.forecast.findMany({ where, orderBy: [{ createdAt: "desc" }, { scope: "asc" }, { id: "asc" }], skip: (page - 1) * PAGE, take: PAGE, include: { run: { select: { startedById: true } } } })
+  // Paged by run, so one run is never split between two loads
+  const runWhere: Prisma.ForecastRunWhereInput = { orgId: w.actor.orgId, forecasts: { some: where } }
+  const skip = Math.min(Math.max(0, Math.floor(asked.skip ?? 0)), 10_000)
+  const [runs, picked] = await Promise.all([
+    unscopedPrisma.forecastRun.count({ where: runWhere }),
+    unscopedPrisma.forecastRun.findMany({ where: runWhere, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip, take: RUNS_AT_ONCE, select: { id: true } }),
+  ])
+  const list = picked.length ? await unscopedPrisma.forecast.findMany({ where: { ...where, runId: { in: picked.map((r) => r.id) } }, orderBy: [{ createdAt: "desc" }, { scope: "asc" }, { id: "asc" }], include: { run: { select: { startedById: true } } } }) : []
   // The real values of each kind and group are in its newest forecast
   const newest = new Map((await unscopedPrisma.forecast.findMany({ where: { orgId: w.actor.orgId, status: "READY", OR: list.length ? list.map((f) => ({ metric: f.metric, scope: f.scope })) : [{ id: "" }] }, orderBy: { createdAt: "desc" }, distinct: ["metric", "scope"], select: { metric: true, scope: true, result: true } })).map((f) => [f.metric + f.scope, f.result as unknown as StoredForecast]))
   return {
-    total, page,
+    runs, shown: skip + picked.length,
     rows: list.map((f) => {
       const r = f.result as unknown as StoredForecast | null
       const real = r ? compared(r, newest.get(f.metric + f.scope)?.actual ?? []) : []
-      return { id: f.id, metric: f.metric as Metric, scope: scopeName(w, f.scope), madeOn: f.createdAt.toISOString(), status: f.status, message: f.message, method: f.method, accuracy: f.accuracy as Accuracy | null, by: f.run.startedById ? "By hand" : "Schedule", until: r?.ahead.at(-1)?.day ?? null, seen: real.length, inside: inside(real) }
+      return { id: f.id, run: f.runId, metric: f.metric as Metric, scope: scopeName(w, f.scope), madeOn: f.createdAt.toISOString(), status: f.status, message: f.message, method: f.method, accuracy: f.accuracy as Accuracy | null, by: f.run.startedById ? "By hand" : "Schedule", until: r?.ahead.at(-1)?.day ?? null, seen: real.length, inside: inside(real) }
     }),
   }
 }

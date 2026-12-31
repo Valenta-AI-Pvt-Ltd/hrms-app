@@ -1,5 +1,6 @@
 "use server"
 
+import { unstable_rethrow } from "next/navigation"
 import { after } from "next/server"
 import { Prisma } from "@prisma/client"
 import { z } from "zod"
@@ -10,7 +11,8 @@ import { UserError } from "@/lib/employee-edit"
 import { assumptionsSchema, type Assumptions } from "@/lib/forecast/scenario"
 import { unscopedPrisma } from "@/lib/prisma"
 import { need } from "@/server/analytics/scope"
-import { loadWho, openForecast } from "@/server/forecasting/load"
+import { history, loadWho, openForecast, type HistoryPage } from "@/server/forecasting/load"
+import { requireActor } from "@/lib/access"
 import { freeStuck, queueRun, workOn } from "@/server/forecasting/make"
 import { run, valid, type RunResult } from "@/server/run"
 
@@ -55,6 +57,20 @@ export async function saveScenario(orgSlug: string, input: { forecastId: string;
     await unscopedPrisma.forecastScenario.create({ data: { orgId: actor.orgId, scope: f.scope, name, assumptions, base: { days: ahead.map((a) => a.day), forecast: ahead.map((a) => a.value), left: extra?.left ?? [] }, createdById: actor.userId } })
     return "Saved"
   })
+}
+
+const moreInput = z.object({ department: z.string().max(80).optional(), metric: z.string().max(40).optional(), status: z.string().max(20).optional(), skip: z.number().int().min(0).max(10_000) })
+/** The next few runs of the forecast history, with the same choices as the page. */
+export async function moreHistory(orgSlug: string, input: { department?: string; metric?: string; status?: string; skip: number }): Promise<HistoryPage | { error: string }> {
+  const asked = moreInput.safeParse(input)
+  if (!asked.success) return { error: "Could not load more. Open the page again." }
+  try {
+    const actor = await requireActor(orgSlug)
+    return await history(await loadWho(actor, { department: asked.data.department }), asked.data)
+  } catch (e) {
+    unstable_rethrow(e)
+    return { error: "Could not load more. Try again." }
+  }
 }
 
 /** By the person who saved it, or a Super Admin. */
