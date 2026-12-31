@@ -13,18 +13,26 @@ import { savePayrollSettings } from "@/server/actions/payroll/settings"
 type Rule = { id: string; code: string; state: string | null; from: string; to: string | null; facts: string[]; source: string; url: string; readOn: string; official: boolean; check: { by: string; note: string | null; on: string } | null }
 const NAMES: Record<string, string> = { EPF: "Provident Fund", ESI: "State insurance (ESI)", PT: "Professional Tax", LWF: "Labour welfare fund", TDS: "Income tax on salary" }
 
-export function PayrollSettings({ orgSlug, superAdmin, settings, rules }: { orgSlug: string; superAdmin: boolean; settings: { onePersonApproval: boolean; changeWarningPct: string }; rules: Rule[] }) {
+export function PayrollSettings({ orgSlug, superAdmin, settings, rules }: { orgSlug: string; superAdmin: boolean; settings: { onePersonApproval: boolean; changeWarningPct: string; overtimeHours: string | null; overtimeTimes: string | null }; rules: Rule[] }) {
   const router = useRouter(), show = useDisplay(), { pending, message, run } = useRun()
   const [s, setS] = useState(settings), [confirm, setConfirm] = useState<Rule | null>(null)
   const open = rules.filter((r) => !r.check).length
   return (
     <div className="max-w-4xl space-y-6">
       <section className="rounded-2xl border border-line bg-white p-4 sm:p-5">
-        <h2 className="text-lg font-semibold text-ink">Approval</h2>
+        <h2 className="text-lg font-semibold text-ink">Approval and overtime</h2>
         {!superAdmin && <p className="text-sm text-muted">Only a Super Admin can change this.</p>}
         <form className="mt-3 space-y-4" onSubmit={(e) => { e.preventDefault(); run(() => savePayrollSettings(orgSlug, s), () => router.refresh()) }}>
           <label className="flex items-start gap-3"><input type="checkbox" className="mt-1" disabled={!superAdmin} checked={s.onePersonApproval} onChange={(e) => setS({ ...s, onePersonApproval: e.target.checked })} /><span><span className="block text-sm font-semibold">One person may prepare and approve</span><span className="block text-xs text-muted">For a company with one admin. Each salary and payroll shows it. Nobody can ever approve their own salary.</span></span></label>
           <div className="max-w-xs"><Field label="Warn when the net salary changes by more than (%)"><input required inputMode="decimal" disabled={!superAdmin} value={s.changeWarningPct} onChange={(e) => setS({ ...s, changeWarningPct: e.target.value.trim() })} className={fieldCls} /></Field></div>
+          <fieldset className="max-w-xl">
+            <legend className="text-sm font-semibold text-ink">Overtime by hours (optional)</legend>
+            <p className="text-xs text-muted">Hourly wage = monthly wages ÷ days of the month ÷ hours of a day. Ask your payroll adviser how many times the hourly wage the law wants.</p>
+            <div className="mt-2 grid gap-4 sm:grid-cols-2">
+              <Field label="Working hours of a day"><input inputMode="decimal" placeholder="8" disabled={!superAdmin} value={s.overtimeHours ?? ""} onChange={(e) => setS({ ...s, overtimeHours: e.target.value.trim() || null })} className={fieldCls} /></Field>
+              <Field label="Times the hourly wage"><input inputMode="decimal" placeholder="2" disabled={!superAdmin} value={s.overtimeTimes ?? ""} onChange={(e) => setS({ ...s, overtimeTimes: e.target.value.trim() || null })} className={fieldCls} /></Field>
+            </div>
+          </fieldset>
           <RunMessage message={message} />
           {superAdmin && <button type="submit" disabled={pending} className={mainBtn}>{pending ? "Saving…" : "Save"}</button>}
         </form>

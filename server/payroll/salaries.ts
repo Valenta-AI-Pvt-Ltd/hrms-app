@@ -11,9 +11,9 @@ import type { PayrollTx } from "@/server/payroll/db"
 import { checked, lock, newId, NEW_PROFILE, previewOf, toDay, versionOn, type Preview } from "@/server/payroll/structures"
 
 /** People who are paid here. Contractors and consultants have other tax rules. */
-const PAID_HERE: Prisma.EmployeeWhereInput = { status: { not: "SEPARATED" }, employmentType: { notIn: ["CONTRACT", "CONSULTANT"] } }
+export const PAID_HERE: Prisma.EmployeeWhereInput = { status: { not: "SEPARATED" }, employmentType: { notIn: ["CONTRACT", "CONSULTANT"] } }
 export const today = async (orgId: string) => isoDay(orgToday((await getOrgSettings(orgId)).timezone))
-const nameOf = (e: { firstName: string; lastName: string }) => `${e.firstName} ${e.lastName}`.trim()
+export const nameOf = (e: { firstName: string; lastName: string }) => `${e.firstName} ${e.lastName}`.trim()
 
 // ---- List
 
@@ -235,6 +235,10 @@ export async function importRevisions({ tx, actor, allow, log }: PayrollContext,
 
 // ---- Payroll details of a person
 
+/** The company has one group that is paid each month. It is made when it is first needed. */
+export const payGroup = async (tx: PayrollTx, orgId: string) =>
+  (await tx.payGroup.findFirst({ where: { orgId, active: true }, orderBy: { createdAt: "asc" } })) ?? (await tx.payGroup.create({ data: { orgId, name: "Monthly" } }))
+
 export type ProfileInput = { employeeId: string; pfOption: "UP_TO_CEILING" | "FULL_WAGES" | "NOT_COVERED"; pensionMember: boolean; esiCovered: boolean; hasDisability: boolean; workState: string | null; ptTable: "male" | "female" | null; payrollStopped: boolean; stopReason: string | null }
 
 export async function saveProfile({ tx, actor, allow, log }: PayrollContext, { employeeId, ...d }: ProfileInput) {
@@ -243,7 +247,7 @@ export async function saveProfile({ tx, actor, allow, log }: PayrollContext, { e
   const e = await tx.employee.findFirst({ where: { id: employeeId, orgId }, include: { employeePayrollProfile: true } })
   if (!e) throw notFound()
   if (d.workState && !INDIA_STATES[d.workState]) throw new PayrollError("Choose a state", 422, { workState: "Choose a state" })
-  const group = await tx.payGroup.findFirst({ where: { orgId, active: true }, orderBy: { createdAt: "asc" } }) ?? (await tx.payGroup.create({ data: { orgId, name: "Monthly" } }))
+  const group = await payGroup(tx, orgId)
   const values = { ...d, stopReason: d.payrollStopped ? d.stopReason : null }
   await tx.employeePayrollProfile.upsert({ where: { employeeId }, create: { employeeId, orgId, payGroupId: group.id, ...values }, update: values })
   const old = e.employeePayrollProfile

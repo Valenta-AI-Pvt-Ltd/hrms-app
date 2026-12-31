@@ -6,6 +6,7 @@ export const date = z.iso.date("Choose a date")
 export const money = z.string().trim().regex(/^\d{1,10}(\.\d{1,2})?$/, "Enter an amount, such as 50000 or 50000.50")
 export const ctc = money.refine((v) => /[1-9]/.test(v), "Enter an amount above 0")
 const percent = z.string().trim().regex(/^-?\d{1,3}(\.\d{1,2})?$/, "Enter a percentage, such as 8 or 7.5")
+export const month = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/, "Choose a month")
 const reason = z.string().trim().min(3, "Write the reason").max(300)
 
 export const componentInput = z.object({
@@ -48,3 +49,23 @@ export const profileInput = z.object({
   employeeId: id, pfOption: z.enum(["UP_TO_CEILING", "FULL_WAGES", "NOT_COVERED"]), pensionMember: z.boolean(), esiCovered: z.boolean(), hasDisability: z.boolean(),
   workState: z.string().max(3).nullable(), ptTable: z.enum(["male", "female"]).nullable(), payrollStopped: z.boolean(), stopReason: z.string().trim().max(300).nullable(),
 }).refine((d) => !d.payrollStopped || (d.stopReason ?? "").length >= 3, { message: "Write why payroll is stopped", path: ["stopReason"] })
+
+// ---- Months and their inputs
+
+export const periodInput = z.object({ month, cutoffDate: date, payDate: date, change: z.boolean() })
+export const closeInput = z.object({ periodId: id, closed: z.boolean(), cutoffDate: date.optional() })
+const above0 = (v: string) => /[1-9]/.test(v)
+const amount = money.refine(above0, "Enter an amount above 0")
+const hours = z.string().trim().regex(/^\d{1,3}(\.\d{1,2})?$/, "Enter hours, such as 10 or 7.5").refine(above0, "Enter hours above 0")
+const either = (d: { amount?: string; hours?: string }) => !d.amount !== !d.hours
+export const monthInput = z.object({ periodId: id, inputId: id.optional(), employeeId: id, componentId: id, amount: amount.optional(), hours: hours.optional(), note: reason })
+  .refine(either, "Enter an amount or hours")
+export const removeInput = z.object({ inputId: id, reason })
+const empty = (v: unknown) => (typeof v === "string" ? v.replace(/[₹,\s]/g, "") || undefined : v)
+export const importMonthInput = z.object({
+  periodId: id, dryRun: z.boolean(),
+  rows: z.array(z.object({
+    employeecode: z.string().trim().min(1, "The employee code is missing").max(40), component: z.string().trim().min(1, "The component is missing").max(60),
+    amount: z.preprocess(empty, amount.optional()), hours: z.preprocess(empty, hours.optional()), reason,
+  }).refine(either, "Enter an amount or hours, not both")).min(1, "The file has no rows").max(1000, "Import up to 1000 rows at a time"),
+})

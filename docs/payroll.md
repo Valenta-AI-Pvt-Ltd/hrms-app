@@ -11,10 +11,11 @@ The full design, with the greytHR research, the legal sources and the open quest
 | 4 | Permissions, guards, audit events, first actions | Done |
 | 5 | Engines, legal rules, golden cases | Built. Open until the payroll adviser has confirmed the rules and the examples |
 | 6 | Components, structures, salaries, revisions | Done |
-| 7 | Months, inputs, loss of pay, CSV import | Next |
-| 8 to 14 | Runs, tax declarations, payment | Not started |
+| 7 | Months, inputs, loss of pay, CSV import | Done |
+| 8 | Jobs and calculation of a month | Next |
+| 9 to 14 | Approval, payslips, tax declarations, payment | Not started |
 
-The screens are Payroll > Salaries, Structures and Settings, for Super Admin and HR Admin. Nothing calculates a payroll or pays a salary yet.
+The screens are Payroll > Months, Salaries, Structures and Settings, for Super Admin and HR Admin. An HR manager sees only Months, without amounts and reasons. Nothing calculates a payroll or pays a salary yet.
 
 ## Decisions
 
@@ -64,6 +65,17 @@ The scheduler route comes with phase 8. It has no signed-in person, so it is not
 - Contractors and consultants are not in the list.
 - A backdated salary does not pay the difference yet. That is phase 12.
 
+## Months and inputs
+
+- Months follow each other without a gap, because income tax and ESI need the whole year. The first month can be any month from April 2026, up to 6 months ahead.
+- Inputs stop after the cut-off date, or earlier when an admin closes them. A late input goes to the next month, or an admin moves the cut-off date.
+- When a payroll of the month was sent for approval, its dates and inputs stay as they are.
+- An input is one-time pay or a deduction: an amount, or hours for the component `OVERTIME`. Hours need the overtime values in the settings. A component that is part of any salary structure cannot be used, because it is paid each month already.
+- One person has a component once in a month, entered by hand or from a file. The database checks it too, so importing a file twice does not pay twice.
+- Nobody can enter an input for themselves. A removed input stays in the table with its reason.
+- Loss of pay is not stored here. The page reads it live from `server/loss-of-pay.ts` (leave and attendance), so there is one source. While the inputs are closed, HR cannot change loss of pay corrections of that month. Approved leave and attendance can still change the days, so phase 8 must keep the days it used in the run.
+- `syncInputs` has no work yet. Travel costs, claims and loans come with phase 11, and the HRMS has no overtime hours to copy.
+
 ## Rules in the database
 
 These are in `prisma/migrations/20270117090000_payroll/migration.sql`. Prisma does not know them, so do not lose them in a later migration.
@@ -75,6 +87,7 @@ These are in `prisma/migrations/20270117090000_payroll/migration.sql`. Prisma do
 - Payments come only from locked runs, with the exact net salary. A sandbox cannot make payments.
 - An approved salary and a structure in use cannot change.
 - Dates of salaries and legal rules do not overlap.
+- One active input for each person, component and month (`payroll_months` migration).
 - A journal is finished only when debit equals credit.
 - A person with payroll records cannot be deleted.
 

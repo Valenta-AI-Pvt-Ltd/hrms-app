@@ -1,15 +1,17 @@
 import Link from "next/link"
-import { Layers, Settings, Wallet } from "lucide-react"
+import { CalendarDays, Layers, Settings, Wallet } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const PAGES = {
+  months: { label: "Months", title: "Payroll months", about: "One-time pay, deductions and unpaid days of each month", icon: CalendarDays },
   salaries: { label: "Salaries", title: "Salaries", about: "What each person earns, and the changes that wait for approval", icon: Wallet },
   structures: { label: "Structures", title: "Salary structures", about: "How a yearly CTC is split into basic, HRA and other components", icon: Layers },
   settings: { label: "Settings", title: "Payroll settings", about: "Approval and the legal rules that your payroll adviser confirms", icon: Settings },
 } as const
 export type PayrollPage = keyof typeof PAGES
 
-export function PayrollHeader({ orgSlug, page, waiting = 0 }: { orgSlug: string; page: PayrollPage; waiting?: number }) {
+/** admin: false for an HR manager, who sees only the months, without amounts */
+export function PayrollHeader({ orgSlug, page, title, waiting = 0, admin = true }: { orgSlug: string; page: PayrollPage; title?: string; waiting?: number; admin?: boolean }) {
   const Icon = PAGES[page].icon
   return (
     <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -17,13 +19,13 @@ export function PayrollHeader({ orgSlug, page, waiting = 0 }: { orgSlug: string;
         <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-ink text-white" aria-hidden><Icon className="h-6 w-6" /></span>
         <div className="min-w-0">
           <p className="truncate text-[13px] text-muted">Pay · Payroll</p>
-          <h1 className="text-xl font-semibold leading-tight text-ink sm:text-2xl">{PAGES[page].title}</h1>
+          <h1 className="text-xl font-semibold leading-tight text-ink sm:text-2xl">{title ?? PAGES[page].title}</h1>
           <p className="mt-0.5 text-[13px] text-muted">{PAGES[page].about}</p>
         </div>
       </div>
       <nav aria-label="Payroll" className="relative max-w-full self-start overflow-x-auto rounded-2xl border border-line bg-white p-1 [scrollbar-width:none] lg:self-center">
         <ul className="flex">
-          {(Object.keys(PAGES) as PayrollPage[]).map((k) => {
+          {(Object.keys(PAGES) as PayrollPage[]).filter((k) => admin || k === "months").map((k) => {
             const TabIcon = PAGES[k].icon, on = k === page
             return (
               <li key={k}>

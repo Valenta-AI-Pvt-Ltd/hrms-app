@@ -64,6 +64,12 @@ All people are made up and work in Maharashtra.
 9. Is the ESI wage limit still ₹21,000? We saw a mention of a change in November 2026 and could not check it.
 10. Does overtime count for the ESI contribution? We count it, but not for the wage limit.
 
+**Needed before bonus and overtime are paid**
+
+18. Bonus and overtime: we leave them out of the wages for PF and ESI, up to the limit of half of the pay. An incentive counts as wages. Is that right for your company?
+19. Which hours of a day and how many times the hourly wage apply to overtime? We use: monthly wages, divided by the days of the month and the hours of a day.
+20. Must salaries be paid by the 7th of the next month? The screen shows a warning for a later pay day.
+
 **Income tax method**
 
 11. We divide the tax that is left by the months that are left in the tax year. A bonus is spread in the same way. Is that acceptable?

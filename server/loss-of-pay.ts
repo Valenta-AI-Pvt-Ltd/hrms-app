@@ -12,6 +12,7 @@ import { notifyEmployee } from "@/lib/notify"
 import { unscopedPrisma } from "@/lib/prisma"
 import { getOrgSettings } from "@/lib/settings"
 import { isHr, userNames } from "@/server/it-assets"
+import { checkLossOfPayOpen } from "@/server/payroll/months"
 
 /**
  * Loss of pay for one month, for payroll. A day is not paid when it is unpaid leave, paid leave
@@ -145,6 +146,7 @@ export async function addLopAdjustment(actor: Actor, v: { employeeId: string; mo
   if (m.month !== v.month) throw new UserError("Choose the month")
   const person = await unscopedPrisma.employee.findFirst({ where: { id: v.employeeId, orgId: actor.orgId }, select: { id: true, firstName: true, lastName: true, displayName: true } })
   if (!person) throw new UserError("Employee not found")
+  await checkLossOfPayOpen(actor.orgId, v.month)
   const now = await compute(actor, v.month, v.employeeId)
   const line = now.perPerson[0]?.line
   if (!line) throw new UserError(`${nameOf(person)} did not work here in this month`)
@@ -167,6 +169,7 @@ export async function removeLopAdjustment(actor: Actor, id: string): Promise<str
     select: { id: true, employeeId: true, month: true, days: true },
   })
   if (!adj) throw new UserError("This change was already removed")
+  await checkLossOfPayOpen(actor.orgId, isoDay(adj.month).slice(0, 7))
   await unscopedPrisma.lopAdjustment.delete({ where: { id: adj.id } })
   const monthText = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(adj.month)
   const monthIso = `${adj.month.getUTCFullYear()}-${String(adj.month.getUTCMonth() + 1).padStart(2, "0")}`

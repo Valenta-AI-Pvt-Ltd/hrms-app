@@ -40,6 +40,7 @@ const ROUTE_LABELS: Record<string, string> = {
 const SUB_LABELS: Record<string, string> = {
   directory: "Directory",
   salaries: "Salaries",
+  months: "Months",
   structures: "Salary structures",
   settings: "Settings",
   "org-chart": "Org chart",
@@ -89,7 +90,7 @@ export function Topbar({ orgSlug, orgName, userName, userImage, role = "EMPLOYEE
   parts.forEach((p, i) => {
     const label = i === 0
       ? ROUTE_LABELS[p] ?? p
-      : SUB_LABELS[p] ?? (/^[a-z0-9]{12,}$/i.test(p) ? "Details" : p.replace(/-/g, " "))
+      : SUB_LABELS[p] ?? (/^[a-z0-9]{12,}$/i.test(p) ? "Details" : /^\d{4}-\d{2}$/.test(p) ? new Date(`${p}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }) : p.replace(/-/g, " "))
     crumbs.push({ label, href: `/${orgSlug}/${parts.slice(0, i + 1).join("/")}` })
   })
 

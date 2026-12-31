@@ -4,7 +4,7 @@ import type { PayrollContext } from "@/server/payroll/guard"
 const day = (s: string) => new Date(`${s}T00:00:00Z`)
 const text = (d: Date | null | undefined) => d?.toISOString().slice(0, 10) ?? null
 
-export type PayrollSettings = { onePersonApproval: boolean; changeWarningPct: string }
+export type PayrollSettings = { onePersonApproval: boolean; changeWarningPct: string; overtimeHours?: string | null; overtimeTimes?: string | null }
 
 /** Who may approve alone, and how big a change of net pay must be to give a warning. */
 export async function saveSettings({ tx, actor, log }: PayrollContext, d: PayrollSettings) {
@@ -12,10 +12,11 @@ export async function saveSettings({ tx, actor, log }: PayrollContext, d: Payrol
   const old = await tx.payrollSetting.findUnique({ where })
   const values = { ...d, updatedById: actor.userId }
   const now = await tx.payrollSetting.upsert({ where, create: { ...where, ...values }, update: values })
+  const overtime = (s: typeof old) => (s?.overtimeHours && s.overtimeTimes ? { overtimeHours: s.overtimeHours.toFixed(2), overtimeTimes: s.overtimeTimes.toFixed(2) } : {})
   await log({
     entity: "payroll_setting", entityId: actor.orgId,
-    before: { onePersonApproval: old?.onePersonApproval ?? false, changeWarningPct: old?.changeWarningPct.toFixed(2) ?? "10.00" },
-    after: { onePersonApproval: now.onePersonApproval, changeWarningPct: now.changeWarningPct.toFixed(2) },
+    before: { onePersonApproval: old?.onePersonApproval ?? false, changeWarningPct: old?.changeWarningPct.toFixed(2) ?? "10.00", ...overtime(old) },
+    after: { onePersonApproval: now.onePersonApproval, changeWarningPct: now.changeWarningPct.toFixed(2), ...overtime(now) },
   })
   return { message: "Payroll settings saved" }
 }

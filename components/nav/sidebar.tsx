@@ -62,7 +62,7 @@ const NAV: { section: string; items: Item[] }[] = [
   {
     section: "Pay",
     items: [
-      { label: "Payroll", href: "/payroll", icon: "Wallet", roles: ["SUPER_ADMIN", "HR_ADMIN"] },
+      { label: "Payroll", href: "/payroll", icon: "Wallet", roles: ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"] },
     ],
   },
   {

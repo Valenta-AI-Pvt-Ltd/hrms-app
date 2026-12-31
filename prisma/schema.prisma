@@ -2870,6 +2870,8 @@ model PayrollSetting {
   orgId             String       @id
   onePersonApproval Boolean      @default(false) // the preparer may approve too. Shown on every such run
   changeWarningPct  Decimal      @default(10) @db.Decimal(5, 2) // net pay that changed more than this is a warning
+  overtimeHours     Decimal?     @db.Decimal(4, 2) // working hours of a day. Both or none
+  overtimeTimes     Decimal?     @db.Decimal(4, 2) // how many times the hourly wage
   declarationOpens  DateTime?    @db.Date
   declarationCloses DateTime?    @db.Date
   proofOpens        DateTime?    @db.Date

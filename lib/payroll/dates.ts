@@ -9,6 +9,8 @@ export const daysFromTo = (from: string, to: string) => (to < from ? 0 : Math.ro
 export const firstDay = (month: string) => `${month}-01`
 export const lastDay = (month: string) => addDays(firstDay(addMonths(month, 1)), -1)
 export const daysIn = (month: string) => daysFromTo(firstDay(month), lastDay(month))
+/** A day of the month, or its last day when the month is shorter */
+export const dayIn = (month: string, day: number) => `${month}-${String(Math.min(day, daysIn(month))).padStart(2, "0")}`
 export const monthOf = (day: string) => day.slice(0, 7)
 export const monthNumber = (month: string) => Number(month.slice(5, 7))
 

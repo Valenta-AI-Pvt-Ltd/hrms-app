@@ -21,7 +21,7 @@ export default async function PayrollSettingsPage({ params }: { params: Promise<
       <PayrollHeader orgSlug={orgSlug} page="settings" />
       <PayrollSettings
         orgSlug={orgSlug} superAdmin={actor.role === "SUPER_ADMIN"}
-        settings={{ onePersonApproval: saved?.onePersonApproval ?? false, changeWarningPct: saved?.changeWarningPct.toString() ?? "10" }}
+        settings={{ onePersonApproval: saved?.onePersonApproval ?? false, changeWarningPct: saved?.changeWarningPct.toString() ?? "10", overtimeHours: saved?.overtimeHours?.toString() ?? null, overtimeTimes: saved?.overtimeTimes?.toString() ?? null }}
         rules={rules.map((r) => ({
           id: r.id, code: r.code, state: r.state && (INDIA_STATES[r.state] ?? r.state), from: isoDay(r.effectiveFrom), to: r.effectiveTo && isoDay(r.effectiveTo), facts: ruleFacts(r.code, r.value),
           source: r.sourceName, url: r.sourceUrl, readOn: isoDay(r.readOn), official: r.official, check: r.check && { by: r.check.checkedBy, note: r.check.note, on: isoDay(r.check.createdAt) },
