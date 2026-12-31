@@ -49,28 +49,35 @@ function ChartTable({ chart }: { chart: Chart }) {
   const one = series.length === 1
   const top = Math.max(0, ...rows.flatMap((r) => series.map((s) => num(r, s.key) ?? 0)))
   const total = adds(chart) ? series.map((s) => rows.reduce((t, r) => t + (num(r, s.key) ?? 0), 0)) : null
+  // Over time, the change from the row before says more than the value alone
+  const trend = one && (chart.kind === "line" || chart.kind === "area")
+  const change = (i: number) => { const a = i ? num(rows[i - 1], series[0].key) : null, b = num(rows[i], series[0].key); return a === null || b === null ? null : b - a }
   const cell = (v: number | null) => <span className={cn("tabular-nums", v === null || v === 0 ? "text-[#9aa5b1]" : v === top && top > 0 ? "font-bold text-ink" : "text-ink")}>{show(v, unit)}</span>
   return (
+    <div className="max-h-[22rem] overflow-auto rounded-xl border border-line [scrollbar-width:thin]">
     <table className="w-full text-[13px] text-ink">
       <caption className="sr-only">{chart.title}</caption>
-      <thead><tr className="border-b border-line text-xs text-muted">
-        <th scope="col" className="py-2 pr-3 text-left font-semibold"><span className="sr-only">Group</span></th>
-        {one ? <th scope="col" className="py-2 pl-2 text-right font-semibold">{series[0].name}</th>
-          : series.map((s, i) => <th key={s.key} scope="col" className="px-2 py-2 text-right font-semibold last:pr-0"><span className="inline-flex items-center gap-1.5 whitespace-nowrap">{chart.kind !== "heat" && <span aria-hidden className="h-2 w-2 rounded-sm" style={{ background: barColor(chart, s.key, i) }} />}{s.name}</span></th>)}
+      <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_#e5e7eb]"><tr className="text-xs text-muted">
+        <th scope="col" className="py-2.5 pl-3 pr-3 text-left font-semibold"><span className="sr-only">Group</span></th>
+        {one ? <th scope="col" className="py-2.5 pl-2 pr-3 text-right font-semibold">{series[0].name}</th>
+          : series.map((s, i) => <th key={s.key} scope="col" className="px-2 py-2.5 text-right font-semibold last:pr-3"><span className="inline-flex items-center gap-1.5 whitespace-nowrap">{chart.kind !== "heat" && <span aria-hidden className="h-2 w-2 rounded-sm" style={{ background: barColor(chart, s.key, i) }} />}{s.name}</span></th>)}
+        {trend && <th scope="col" className="py-2.5 pl-2 pr-3 text-right font-semibold">Change</th>}
       </tr></thead>
-      <tbody>{rows.map((r) => (
-        <tr key={r.label} className="border-b border-[#f1f3f5] last:border-0">
-          <th scope="row" className="w-[38%] py-2 pr-3 text-left font-medium">{r.label}</th>
+      <tbody>{rows.map((r, i) => (
+        <tr key={r.label} className="border-b border-[#f1f3f5] last:border-0 hover:bg-[#f8fafc]">
+          <th scope="row" className="w-[38%] py-2.5 pl-3 pr-3 text-left font-medium">{r.label}</th>
           {one ? (() => { const v = num(r, series[0].key); return (
-            <td className="py-2 pl-2"><span className="flex items-center gap-3"><span aria-hidden className="h-2 flex-1 overflow-hidden rounded-full bg-[#f1f3f5]">{v !== null && v > 0 && top > 0 && <span className="block h-full rounded-full" style={{ width: `${Math.max(3, (v / top) * 100)}%`, background: barColor(chart, series[0].key, 0) }} />}</span><span className="w-12 text-right">{cell(v)}</span></span></td>
-          ) })() : series.map((s) => <td key={s.key} className="px-2 py-2 text-right last:pr-0">{cell(num(r, s.key))}</td>)}
+            <td className="py-2.5 pl-2 pr-3"><span className="flex items-center gap-3"><span aria-hidden className="h-2 flex-1 overflow-hidden rounded-full bg-[#f1f3f5]">{v !== null && v > 0 && top > 0 && <span className="block h-full rounded-full" style={{ width: `${Math.max(3, (v / top) * 100)}%`, background: barColor(chart, series[0].key, 0) }} />}</span><span className="w-12 text-right">{cell(v)}</span></span></td>
+          ) })() : series.map((s) => <td key={s.key} className="px-2 py-2.5 text-right last:pr-3">{cell(num(r, s.key))}</td>)}
+          {trend && (() => { const c = change(i); return <td className="whitespace-nowrap py-2.5 pl-2 pr-3 text-right text-xs tabular-nums">{c === null || c === 0 ? <span className="text-[#9aa5b1]">–</span> : <span className={c > 0 ? "text-[#1a7f5a]" : "text-[#b42318]"}>{c > 0 ? "+" : "−"}{show(Math.abs(c), unit)}</span>}</td> })()}
         </tr>
       ))}</tbody>
-      {total && rows.length > 1 && <tfoot><tr className="border-t border-line">
-        <th scope="row" className="pt-2.5 pr-3 text-left text-xs font-semibold uppercase tracking-wide text-muted">Total</th>
-        {one ? <td className="pt-2.5 pl-2 text-right font-bold tabular-nums">{show(total[0], unit)}</td> : total.map((t, i) => <td key={series[i].key} className="px-2 pt-2.5 text-right font-bold tabular-nums last:pr-0">{show(t, unit)}</td>)}
+      {total && rows.length > 1 && <tfoot className="sticky bottom-0 bg-[#f8fafc]"><tr className="border-t border-line">
+        <th scope="row" className="py-2.5 pl-3 pr-3 text-left text-xs font-semibold uppercase tracking-wide text-muted">Total</th>
+        {one ? <td className="py-2.5 pl-2 pr-3 text-right font-bold tabular-nums">{show(total[0], unit)}</td> : total.map((t, i) => <td key={series[i].key} className="px-2 py-2.5 text-right font-bold tabular-nums last:pr-3">{show(t, unit)}</td>)}
       </tr></tfoot>}
     </table>
+    </div>
   )
 }
 

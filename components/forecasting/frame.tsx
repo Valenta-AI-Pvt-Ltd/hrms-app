@@ -3,7 +3,7 @@
 import { useEffect } from "react"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { Download, History, Info, RefreshCw } from "lucide-react"
+import { ChevronDown, Download, History, Info, RefreshCw } from "lucide-react"
 import { headBtn, headMain, ModuleHead } from "@/components/analytics/module-head"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
@@ -52,14 +52,17 @@ export function Choice({ label, name, value, options, first }: { label: string; 
   return (
     <label className="text-xs font-semibold text-muted">
       {label}
+      <span className="relative mt-1 block w-fit max-w-full">
       <select value={value} onChange={(e) => {
         const next = new URLSearchParams(sp.toString())
         for (const k of ["id", "page"]) next.delete(k)
         if (e.target.value && e.target.value !== first) next.set(name, e.target.value); else next.delete(name)
         router.push(next.size ? `${path}?${next}` : path, { scroll: false })
-      }} className="mt-1 block h-10 max-w-full rounded-xl border border-gray-300 bg-white px-3 text-sm font-normal text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20">
+      }} className="block h-10 max-w-full cursor-pointer appearance-none rounded-xl border border-gray-300 bg-white pl-3.5 pr-11 text-sm font-normal text-ink hover:border-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20">
         {options.map((o) => <option key={o.value} value={o.value} disabled={o.off}>{o.label}</option>)}
       </select>
+      <ChevronDown aria-hidden className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+      </span>
     </label>
   )
 }

@@ -49,13 +49,7 @@ export function ForecastChart({ metric, title, sub, actual, ahead, extra = [], p
         <button type="button" onClick={() => setTable(!table)} title={table ? "Show the chart" : "View as table"} aria-label={`${table ? "Show the chart" : "View as table"}: ${title}`} className="-mr-1 -mt-1 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-muted hover:bg-page hover:text-ink"><Icon className="h-4 w-4" aria-hidden /></button>
       </div>
       {table ? (
-        <div className="max-h-80 overflow-auto [scrollbar-width:thin]">
-          <table className="w-full text-[13px] text-ink">
-            <caption className="sr-only">{title}</caption>
-            <thead><tr className="border-b border-line text-xs text-muted">{["Date", "Actual", "Forecast", "Likely", ...extra.map((x) => x.name)].map((h, i) => <th key={i} scope="col" className={`whitespace-nowrap px-2 py-1.5 font-semibold ${i ? "text-right" : "text-left"}`}>{h}</th>)}</tr></thead>
-            <tbody>{data.map((r) => <tr key={r.day} className="border-b border-line last:border-0"><th scope="row" className="whitespace-nowrap px-2 py-1.5 text-left font-medium">{short(r.day)}</th><Num>{r.actual === undefined ? "" : say(metric, r.actual)}</Num><Num>{r.forecast === undefined || r.day === last?.day ? "" : say(metric, r.forecast)}</Num><Num>{r.likely === undefined || r.day === last?.day ? "" : `${say(metric, r.likely[0])} – ${say(metric, r.likely[1])}`}</Num>{extra.map((x, i) => <Num key={x.name + i}>{r[`x${i}`] === undefined ? "" : say(metric, r[`x${i}`]!)}</Num>)}</tr>)}</tbody>
-          </table>
-        </div>
+        <ForecastTable metric={metric} title={title} data={data} last={last} extra={extra} facts={facts} short={(d) => show.day(d, monthly ? { month: "long", year: "numeric" } : { weekday: METRICS[metric].step === "day" ? "short" : undefined, day: "numeric", month: "short", year: "numeric" })} />
       ) : (
         <>
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">{legend.map((l, i) => <li key={l.name + i} className="flex items-center gap-1.5">{l.mark}{l.name}</li>)}</ul>
@@ -93,7 +87,63 @@ export function ForecastChart({ metric, title, sub, actual, ahead, extra = [], p
     </section>
   )
 }
-const Num = ({ children }: { children: React.ReactNode }) => <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{children}</td>
+/**
+ * The chart as a table: the forecast first, newest on top, then what happened. One value column, so no cell is empty
+ * for half the rows; the change from the step before; and the likely range as a small band on the same scale.
+ */
+function ForecastTable({ metric, title, data, last, extra, facts, short }: { metric: Metric; title: string; data: Item[]; last?: Point; extra: Extra[]; facts: Map<string, string>; short: (d: string) => string }) {
+  const rows = data.map((r, i) => {
+    const known = r.actual !== undefined, value = known ? r.actual! : r.forecast
+    let prev: number | undefined
+    for (let j = i - 1; j >= 0 && prev === undefined; j--) prev = data[j].actual ?? data[j].forecast
+    return { r, known, value, change: value !== undefined && prev !== undefined ? value - prev : undefined }
+  }).filter((x) => x.value !== undefined || extra.some((_, i) => x.r[`x${i}`] !== undefined))
+  const ahead = rows.filter((x) => !x.known).reverse(), past = rows.filter((x) => x.known).reverse()
+  const lows = ahead.map((x) => x.r.likely?.[0] ?? x.value!), highs = ahead.map((x) => x.r.likely?.[1] ?? x.value!)
+  const min = Math.min(...lows), max = Math.max(...highs), span = max - min || 1
+  const pos = (v: number) => ((v - min) / span) * 100
+  const delta = (c?: number) => c === undefined || Math.abs(c) < 0.05 ? <span className="text-[#9aa5b1]">–</span> : <span className={c > 0 ? "text-[#1a7f5a]" : "text-[#b42318]"}>{c > 0 ? "+" : "−"}{say(metric, Math.abs(c)).replace("%", " pt")}</span>
+  const cols = 4 + extra.length
+  const group = (label: string, note: string, tone: string) => <tr><th colSpan={cols} scope="colgroup" className={`px-3 pb-1.5 pt-3 text-left text-[11px] font-bold uppercase tracking-wide ${tone}`}>{label} <span className="font-medium normal-case tracking-normal text-muted">{note}</span></th></tr>
+  const line = (x: (typeof rows)[number]) => {
+    const r = x.r, fact = facts.get(r.day)
+    return (
+      <tr key={r.day} className={`border-b border-[#f1f3f5] last:border-0 hover:bg-[#f8fafc] ${x.known ? "" : "bg-[#f7f9fd]"}`}>
+        <th scope="row" className="whitespace-nowrap px-3 py-2.5 text-left font-medium">{short(r.day)}{fact && <span className="mt-0.5 block text-[11px] font-normal text-[#006045]">{fact}</span>}</th>
+        <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums"><span className="inline-flex items-center gap-2">{x.value !== undefined && <span className={`font-semibold ${x.known ? "text-ink" : "text-[#2e4a75]"}`}>{x.known ? "" : "≈ "}{say(metric, x.value)}</span>}<span aria-hidden className={`h-2 w-2 rounded-full ${x.known ? "bg-[#0a2735]" : "border-2 border-[#3a5a8c] bg-white"}`} /></span><span className="sr-only">{x.known ? "actual" : "forecast"}</span></td>
+        <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-xs">{delta(x.change)}</td>
+        <td className="px-3 py-2.5">{!x.known && r.likely ? (
+          <span className="flex items-center justify-end gap-3">
+            <span aria-hidden className="relative hidden h-2 w-28 rounded-full bg-[#eef1f4] sm:block"><span className="absolute inset-y-0 rounded-full bg-[#b3c8e6]" style={{ left: `${pos(r.likely[0])}%`, width: `${Math.max(3, pos(r.likely[1]) - pos(r.likely[0]))}%` }} /><span className="absolute -inset-y-0.5 w-0.5 rounded bg-[#3a5a8c]" style={{ left: `${pos(x.value!)}%` }} /></span>
+            <span className="whitespace-nowrap tabular-nums text-[#374151]">{say(metric, r.likely[0])} – {say(metric, r.likely[1])}</span>
+          </span>
+        ) : <span className="block text-right text-[#9aa5b1]">{x.known ? "Known" : ""}</span>}</td>
+        {extra.map((e, i) => <td key={e.name + i} className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{r[`x${i}`] === undefined ? "" : say(metric, r[`x${i}`]!)}</td>)}
+      </tr>
+    )
+  }
+  return (
+    <div className="max-h-[26rem] overflow-auto rounded-xl border border-line [scrollbar-width:thin]">
+      <table className="w-full text-[13px] text-ink">
+        <caption className="sr-only">{title}{last ? `, actual values up to ${last.day}, then the forecast` : ""}</caption>
+        <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_#e5e7eb]"><tr className="text-xs text-muted">
+          <th scope="col" className="px-3 py-2.5 text-left font-semibold">{METRICS[metric].step === "month" ? "Month" : METRICS[metric].step === "week" ? "Week of" : "Day"}</th>
+          <th scope="col" className="px-3 py-2.5 text-right font-semibold">Value</th>
+          <th scope="col" className="px-3 py-2.5 text-right font-semibold">Change</th>
+          <th scope="col" className="px-3 py-2.5 text-right font-semibold">Likely range <span className="font-normal">(8 in 10)</span></th>
+          {extra.map((e) => <th key={e.name} scope="col" className="px-3 py-2.5 text-right font-semibold">{e.name}</th>)}
+        </tr></thead>
+        <tbody>
+          {ahead.length > 0 && group("Forecast", "newest first", "text-[#2e4a75]")}
+          {ahead.map(line)}
+          {past.length > 0 && group("What happened", "newest first", "text-[#374151]")}
+          {past.map(line)}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 const dashOf = (color: string) => (color === GREEN ? undefined : color === AMBER ? "14 6" : "6 4") // a scenario: amber, long dashes
 const Dash = ({ color, dashed = false }: { color: string; dashed?: boolean }) => <svg aria-hidden width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" stroke={color} strokeWidth="2" strokeDasharray={dashed ? (color === AMBER ? "8 3" : dashOf(color)) : undefined} /></svg>
 const Box = ({ color }: { color: string }) => <span aria-hidden className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />
