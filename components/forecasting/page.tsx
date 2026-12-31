@@ -594,16 +594,40 @@ function HistoryView({ c, page: { checked, list: page } }: { c: Ctx; page: Of<"h
           <header className="px-5 pb-2.5 pt-[18px]"><h2 className="text-base font-bold text-ink">Forecast history</h2><p className="mt-0.5 text-[13px] text-muted">Every forecast made, newest first</p></header>
           <div className="px-2 pb-2">
             <table className="w-full text-sm text-ink"><caption className="sr-only">Earlier forecasts</caption>
-              <thead><tr className="border-b border-line text-xs text-muted">{["Made on", "Series", "Group", "Until", "Method", "Accuracy", "What really happened", "Started by"].map((h) => <th key={h} scope="col" className={cn("px-3 py-2.5 text-left font-semibold lg:whitespace-nowrap", ["Group", "Until", "Method", "Started by"].includes(h) && "hidden lg:table-cell")}>{h}</th>)}</tr></thead>
-              <tbody>{page.rows.map((r) => (
-                <tr key={r.id} className="border-b border-[#f1f3f5] last:border-0">
-                  <th scope="row" className="px-3 py-3 text-left font-semibold lg:whitespace-nowrap">{r.status === "READY" ? <Link href={`/${c.orgSlug}/forecasting/${r.metric}?id=${r.id}`} className="text-brand hover:underline">{show.dateTime(r.madeOn)}</Link> : show.dateTime(r.madeOn)}</th>
-                  <td className="px-3 py-3 lg:whitespace-nowrap">{METRICS[r.metric].title}<span className="mt-0.5 block text-xs text-muted lg:hidden">{r.scope}</span></td><td className="hidden min-w-28 px-3 py-3 lg:table-cell">{r.scope}</td>
-                  {r.status === "READY" ? <><td className="hidden whitespace-nowrap px-3 py-3 lg:table-cell">{r.until && show.day(r.until)}</td><td className="hidden px-3 py-3 lg:table-cell">{r.method}</td><td className="px-3 py-3">{r.accuracy && <AccuracyBadge level={r.accuracy} />}</td><td className="px-3 py-3">{r.seen ? `${r.inside} of ${r.seen} in the likely range` : "Not known yet"}</td></>
-                    : <><td colSpan={4} className="hidden px-3 py-3 text-muted lg:table-cell">{r.message}</td><td colSpan={2} className="px-3 py-3 text-muted lg:hidden">{r.message}</td></>}
-                  <td className="hidden whitespace-nowrap px-3 py-3 lg:table-cell">{r.by}</td>
-                </tr>
-              ))}</tbody>
+              {/* Few columns, each with a second line, so the table fits without sliding sideways */}
+              <thead><tr className="border-b border-line text-xs text-muted">
+                <th scope="col" className="px-3 py-2.5 text-left font-semibold">Made on</th>
+                <th scope="col" className="px-3 py-2.5 text-left font-semibold">Forecast</th>
+                <th scope="col" className="hidden px-3 py-2.5 text-left font-semibold xl:table-cell">Method</th>
+                <th scope="col" className="px-3 py-2.5 text-left font-semibold">Accuracy</th>
+                <th scope="col" className="hidden px-3 py-2.5 text-left font-semibold sm:table-cell">What really happened</th>
+              </tr></thead>
+              <tbody>{page.rows.map((r) => {
+                const ready = r.status === "READY", happened = r.seen ? `${r.inside} of ${r.seen} in the likely range` : "Not known yet"
+                return (
+                  <tr key={r.id} className="border-b border-[#f1f3f5] align-top last:border-0 hover:bg-page/60">
+                    <th scope="row" className="px-3 py-3 text-left font-semibold sm:whitespace-nowrap">
+                      {ready ? <Link href={`/${c.orgSlug}/forecasting/${r.metric}?id=${r.id}`} className="text-brand hover:underline">{show.dateTime(r.madeOn)}</Link> : show.dateTime(r.madeOn)}
+                      <span className="mt-0.5 block text-xs font-normal text-muted">{r.by}</span>
+                    </th>
+                    <td className="px-3 py-3">
+                      <span className="font-semibold">{METRICS[r.metric].title}</span>
+                      <span className="mt-0.5 block text-xs text-muted">{r.scope}{ready && r.until ? ` · until ${show.day(r.until)}` : ""}</span>
+                      {ready && <span className="mt-0.5 block text-xs text-muted xl:hidden">{r.method}</span>}
+                      {ready && <span className="mt-0.5 block text-xs text-[#374151] sm:hidden">{happened}</span>}
+                    </td>
+                    {ready ? <>
+                      <td className="hidden max-w-[16rem] px-3 py-3 text-[13px] text-[#374151] xl:table-cell">{r.method}</td>
+                      <td className="px-3 py-3">{r.accuracy && <AccuracyBadge level={r.accuracy} short />}</td>
+                      <td className="hidden px-3 py-3 text-[13px] sm:table-cell">{happened}</td>
+                    </> : <>
+                      <td colSpan={3} className="hidden px-3 py-3 text-[13px] text-muted xl:table-cell">{r.message}</td>
+                      <td colSpan={2} className="hidden px-3 py-3 text-[13px] text-muted sm:table-cell xl:hidden">{r.message}</td>
+                      <td className="px-3 py-3 text-[13px] text-muted sm:hidden">{r.message}</td>
+                    </>}
+                  </tr>
+                )
+              })}</tbody>
             </table>
           </div>
         </section>

@@ -11,9 +11,9 @@ const LEVEL = {
   fair: { text: "Fair", icon: CircleAlert, cls: "bg-amber-50 text-amber-900" },
   low: { text: "Low", icon: TriangleAlert, cls: "bg-red-50 text-red-800" },
 } as const
-export function AccuracyBadge({ level }: { level: Accuracy }) {
+export function AccuracyBadge({ level, short }: { level: Accuracy; short?: boolean }) {
   const { text, icon: Icon, cls } = LEVEL[level]
-  return <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold", cls)}><Icon className="h-3.5 w-3.5" aria-hidden /> Accuracy: {text}</span>
+  return <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold", cls)}><Icon className="h-3.5 w-3.5" aria-hidden /> {short ? <><span className="sr-only">Accuracy: </span>{text}</> : <>Accuracy: {text}</>}</span>
 }
 export const Notice = ({ children }: { children: React.ReactNode }) => <p className="flex items-start gap-2 rounded-xl bg-amber-50 px-4 py-2.5 text-sm text-amber-950"><TriangleAlert className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden /> <span>{children}</span></p>
 
