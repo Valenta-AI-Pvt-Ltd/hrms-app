@@ -2945,7 +2945,6 @@ model SalaryComponent {
   lines        SalaryStructureLine[]
   assigned     SalaryAssignmentLine[]
   inputs       PayrollInput[]
-  accounts     ComponentAccount[]
 
   @@unique([orgId, id])
   @@unique([orgId, code])
@@ -3666,18 +3665,17 @@ model LedgerAccount {
 }
 
 model ComponentAccount {
-  id              String          @id @default(cuid())
+  id              String         @id @default(cuid())
   orgId           String
-  componentId     String
-  debitAccountId  String
-  creditAccountId String
-  perDepartment   Boolean         @default(false)
-  updatedAt       DateTime        @updatedAt
-  component       SalaryComponent @relation(fields: [orgId, componentId], references: [orgId, id], onDelete: Restrict)
-  debitAccount    LedgerAccount   @relation("DebitAccount", fields: [orgId, debitAccountId], references: [orgId, id], onDelete: Restrict)
-  creditAccount   LedgerAccount   @relation("CreditAccount", fields: [orgId, creditAccountId], references: [orgId, id], onDelete: Restrict)
+  componentCode   String // of a component, or of a line that payroll makes, such as PF_EMPLOYEE
+  debitAccountId  String? // empty: the account "salaries to pay"
+  creditAccountId String?
+  perDepartment   Boolean        @default(false)
+  updatedAt       DateTime       @updatedAt
+  debitAccount    LedgerAccount? @relation("DebitAccount", fields: [orgId, debitAccountId], references: [orgId, id], onDelete: Restrict)
+  creditAccount   LedgerAccount? @relation("CreditAccount", fields: [orgId, creditAccountId], references: [orgId, id], onDelete: Restrict)
 
-  @@unique([orgId, componentId])
+  @@unique([orgId, componentCode])
   @@index([orgId, debitAccountId])
   @@index([orgId, creditAccountId])
   @@map("component_accounts")
@@ -3738,6 +3736,7 @@ model StatutoryFiling {
   registration   StatutoryRegistration? @relation(fields: [orgId, registrationId], references: [orgId, id], onDelete: Restrict)
   run            PayrollRun?            @relation(fields: [orgId, runId], references: [orgId, id], onDelete: Restrict)
 
+  @@unique([orgId, kind, periodStart])
   @@index([orgId, status, dueDate])
   @@index([orgId, registrationId])
   @@index([orgId, runId])

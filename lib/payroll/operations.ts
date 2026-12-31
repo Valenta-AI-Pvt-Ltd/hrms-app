@@ -121,14 +121,18 @@ export const OPERATIONS = {
   // It is sent, approved and made final like a month: submitRun, decideRun, lockRun, unlockRun
   cancelSettlement: { kind: "action", all: ADMIN, notOwn: true },
   // Bank payment
+  listPayments: { kind: "read", all: ADMIN },
+  saveBankAccount: { kind: "action", all: SA, recent: true, realOnly: true },
   createBatch: { kind: "action", all: ADMIN, realOnly: true },
   releaseBatch: { kind: "action", all: ADMIN, secondPerson: true, recent: true, realOnly: true },
+  removeBatch: { kind: "action", all: ADMIN, realOnly: true },
   downloadBankFile: { kind: "http", all: ADMIN, recent: true, realOnly: true, audited: "always" },
   recordResult: { kind: "action", all: ADMIN, realOnly: true },
   holdSalary: { kind: "action", all: ADMIN, notOwn: true },
   // Reports and accounting
   getReport: { kind: "read", all: ADMIN },
   exportReport: { kind: "http", all: ADMIN, audited: "always" },
+  listJournals: { kind: "read", all: ADMIN },
   saveMapping: { kind: "action", all: ADMIN },
   createJournal: { kind: "action", all: ADMIN },
   downloadJournal: { kind: "http", all: ADMIN, audited: "always" },

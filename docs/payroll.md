@@ -17,10 +17,10 @@ The full design, with the greytHR research, the legal sources and the open quest
 | 10 | Payslips, tax declarations, "My pay" | Done |
 | 11 | Claims, loans, advances | Done |
 | 12 | Arrears and leavers | Done |
-| 13 | Bank file, reports, returns and journal | Next |
-| 14 | Full test and parallel run | Not started |
+| 13 | Bank file, reports, returns and journal | Built with a general CSV. Open until the bank has accepted a test file |
+| 14 | Full test and parallel run | Next |
 
-The screens are Payroll > Months, Salaries, Structures, Tax and Settings, for Super Admin and HR Admin. An HR manager sees only Months, without amounts and reasons. Everybody with an employee record has My pay. Nothing pays a salary yet.
+The screens are Payroll > Months, Salaries, Claims, Loans, Arrears, Leavers, Payments, Returns, Reports, Accounts, Structures, Tax and Settings, for Super Admin and HR Admin. An HR manager sees only Months, without amounts and reasons. Everybody with an employee record has My pay. The app never sends money: it makes a file for the bank.
 
 ## Decisions
 
@@ -190,6 +190,44 @@ Code: `server/payroll/settlements.ts`, `lib/payroll/settlement.ts`. Page: Payrol
 - The due day is the second working day after the last day, with the holidays of the location.
 - If deductions are more than the pay, the calculation stops. The rest must be collected outside payroll.
 
+## Bank payments
+
+Code: `server/payroll/payments.ts`, `lib/payroll/bank-files.ts`. Page: Payroll > Payments.
+
+- **Order.** Locked payroll > an admin makes a payment (`PayoutBatch`) > another admin releases it > the file is downloaded > somebody records what the bank did. Release, download and a new bank account need a sign-in of the last 30 minutes. None of it works in a sandbox.
+- **Who is in it.** Everybody with a net salary above zero who is not in a payment, not on hold, and has an account number and an IFSC code. The page says why somebody is left out.
+- **Changed bank details.** The payment keeps a mark of all accounts and amounts (`fileHash`, an HMAC). The release and the download compare it. A person whose account is not the one of the last payment has the note "New account".
+- **The file** is made at each download and not stored. After the result is recorded it cannot be downloaded any more.
+- **Result.** Paid with the reference of the bank, or failed with a reason. A failed person can be in a new payment. A result can be corrected, also when money comes back later.
+- **Paid.** The payroll becomes `PAID` when everybody is paid, and `LOCKED` again when a payment comes back. After a release it can never be unlocked: pay a difference as arrears.
+- **A bank's own format** is one more entry in `BANK_FORMATS`. The form for a new account always uses `CSV` now, so add a choice there too.
+
+Not there: a payment in cash or by cheque, and reading the answer file of the bank.
+
+## Returns
+
+Code: `server/payroll/returns.ts`, `lib/payroll/returns.ts`. Page: Payroll > Returns.
+
+- The list comes from the locked results: PF, ESI, Professional Tax and welfare fund for each state, income tax each month and each quarter. A row in `statutory_filings` is written only when somebody records it as filed. If the payroll changes later, the page shows both amounts.
+- **Files.** PF: the text file with 11 fields (ECR 2.0). ESI: the columns of the template, to copy into the file of the ESI website, which wants .xls. Professional Tax and welfare fund: how many people paid each amount. Income tax: a list with the PAN, not the file for the government's own program.
+- A missing UAN or ESI number stops the file and names the people.
+- The due days are in `dueDate()`. The layouts and days come from public pages, not from a test on the websites. The adviser must check them.
+
+Not there: the yearly tax certificate (the government's website makes it), and a separate PF file for arrears.
+
+## Reports
+
+Code: `server/payroll/reports.ts`. Page: Payroll > Reports. Salary register, comparison with the month before, legal deductions, income tax of the year, bank statement. They read only locked payrolls, and a final settlement counts in the month of the last day. Each download is in `report_exports` and in the audit log, up to 10 in 10 minutes.
+
+## Accounts and journal
+
+Code: `server/payroll/accounts.ts`, `lib/payroll/journal.ts`. Page: Payroll > Accounts.
+
+- Each line of a payroll has a debit and a credit account. One side is the account "salaries to pay", except for the part of the employer. What is left on that account is the net salary. The mapping is by the code of the line, because PF, tax and loans are no components.
+- One journal for each lock. A line without an account stops it. After an unlock the old journal stays and is marked, because it may be in the books already.
+- Download as CSV, or as XML for TallyPrime. The accounts must exist in Tally with the same names. The XML follows the public description and was not tried with a real Tally yet.
+- The payment from the bank is not booked here, only the salaries.
+
 ## Rules in the database
 
 These are in `prisma/migrations/20270117090000_payroll/migration.sql`, and for travel claims in `20270122090000_payroll_claims_loans`. Prisma does not know them, so do not lose them in a later migration.
@@ -203,6 +241,7 @@ These are in `prisma/migrations/20270117090000_payroll/migration.sql`, and for t
 - Dates of salaries and legal rules do not overlap.
 - One active input for each person, component and month (`payroll_months` migration).
 - A journal is finished only when debit equals credit.
+- A payment is paid or failed only after its release (`payroll_payments` migration).
 - A person with payroll records cannot be deleted.
 
 ## Legal rules

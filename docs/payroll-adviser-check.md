@@ -110,6 +110,16 @@ All people are made up and work in Maharashtra.
 35. Must a settlement be paid within two working days also when somebody resigns? Which dates count?
 36. Is a yearly bonus due by law, for whom and how much? HR enters it by hand now.
 
+**Returns**
+
+37. Last days that we show: PF and ESI on the 15th of the next month, Professional Tax in Maharashtra on the 15th (it was the last day of the month until February 2026), welfare fund on 15 July and 15 January, income tax on the 7th and for March on 30 April, the quarterly statement on 31 July, 31 October, 31 January and 31 May. Is each one right for this company?
+38. PF file: unpaid days are rounded to whole days, half a day goes up. Is that right?
+39. PF file: arrears are in the wages of the month in which they are paid. Must they be in a separate file?
+40. PF file: people without wages in the month are listed with zero and all days unpaid. Is that right?
+41. PF administration charge: is there a lowest amount for a month? We add up the amounts of the people.
+42. ESI file: we write the reason code 2 for somebody who left, and leave it empty for everybody else without wages. Which codes must be used?
+43. Which files must be tried on the websites before the first real month?
+
 ## 4. Confirmation
 
 | | |

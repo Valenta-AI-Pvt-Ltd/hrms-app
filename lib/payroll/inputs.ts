@@ -135,3 +135,38 @@ export const settlementInput = z.object({
   extras: z.array(z.object({ componentId: id, amount, note: reason })).max(20, "Up to 20 other amounts"),
 })
 export const cancelSettlementInput = z.object({ settlementId: id, reason })
+
+// ---- Bank payment, returns and the journal
+
+const code = (what: RegExp, say: string) => z.string().transform((s) => s.replace(/\s/g, "").toUpperCase()).pipe(z.string().regex(what, say))
+export const bankAccountInput = z.discriminatedUnion("change", [
+  z.object({
+    change: z.literal("ADD"), name: z.string().trim().min(2, "Enter a name").max(60), holder: z.string().trim().min(2, "Enter the name of the company at the bank").max(120),
+    accountNumber: code(/^[A-Z0-9]{6,34}$/, "Enter the account number, 6 to 34 letters and digits"), ifsc: code(/^[A-Z]{4}0[A-Z0-9]{6}$/, "Enter the IFSC code, like HDFC0001234"),
+  }),
+  z.object({ change: z.literal("USE"), id, active: z.boolean() }),
+])
+export const batchInput = z.object({ runId: id, bankAccountId: id, employeeIds: z.array(id).min(1, "Choose a person").max(5000).optional() })
+export const batchIdInput = z.object({ batchId: id })
+const reference = z.string().trim().min(3, "Enter the reference of the bank").max(60)
+export const resultInput = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("ALL"), batchId: id, reference, failed: z.array(z.object({ itemId: id, reason })).max(5000) }),
+  z.object({ kind: z.literal("PAID"), batchId: id, itemId: id, reference }),
+  z.object({ kind: z.literal("FAILED"), batchId: id, itemId: id, reason }),
+])
+export const holdInput = z.discriminatedUnion("hold", [z.object({ hold: z.literal(true), runEmployeeId: id, reason }), z.object({ hold: z.literal(false), runEmployeeId: id })])
+
+const returnKind = z.string().regex(/^(PF|ESI|TAX|TAX_QUARTER|(PT|LWF)-[A-Z]{2})$/, "Choose a return")
+export const returnInput = z.object({ kind: returnKind, month })
+export const filedInput = z.object({ kind: returnKind, month, receiptNumber: z.string().trim().min(3, "Enter the number of the receipt or challan").max(60), filedOn: date, amount: money })
+export const registrationInput = z.object({ kind: z.enum(["PF", "ESI", "PT", "LWF", "TAN"]), state: z.string().regex(/^[A-Z]{2}$/).or(z.literal("")), number: code(/^[A-Z0-9/-]{5,40}$/, "Enter the number, 5 to 40 letters and digits") })
+  .refine((d) => (d.kind === "PT" || d.kind === "LWF") === !!d.state, { message: "Choose the state", path: ["state"] })
+
+export const REPORTS = ["REGISTER", "COMPARE", "STATUTORY", "TAX", "BANK"] as const
+export const reportInput = z.object({ kind: z.enum(REPORTS), month })
+const account = z.string().trim().max(100)
+export const mappingInput = z.object({
+  control: account.min(2, "Enter the account for salaries to pay"),
+  rows: z.array(z.object({ code: z.string().regex(/^[A-Z][A-Z0-9_]{1,29}$/), debit: account, credit: account, perDepartment: z.boolean() })).max(200),
+})
+export const journalInput = z.object({ runId: id })
