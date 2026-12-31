@@ -1,0 +1,42 @@
+import Link from "next/link"
+import { Layers, Settings, Wallet } from "lucide-react"
+import { cn } from "@/lib/utils"
+
+const PAGES = {
+  salaries: { label: "Salaries", title: "Salaries", about: "What each person earns, and the changes that wait for approval", icon: Wallet },
+  structures: { label: "Structures", title: "Salary structures", about: "How a yearly CTC is split into basic, HRA and other components", icon: Layers },
+  settings: { label: "Settings", title: "Payroll settings", about: "Approval and the legal rules that your payroll adviser confirms", icon: Settings },
+} as const
+export type PayrollPage = keyof typeof PAGES
+
+export function PayrollHeader({ orgSlug, page, waiting = 0 }: { orgSlug: string; page: PayrollPage; waiting?: number }) {
+  const Icon = PAGES[page].icon
+  return (
+    <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-ink text-white" aria-hidden><Icon className="h-6 w-6" /></span>
+        <div className="min-w-0">
+          <p className="truncate text-[13px] text-muted">Pay · Payroll</p>
+          <h1 className="text-xl font-semibold leading-tight text-ink sm:text-2xl">{PAGES[page].title}</h1>
+          <p className="mt-0.5 text-[13px] text-muted">{PAGES[page].about}</p>
+        </div>
+      </div>
+      <nav aria-label="Payroll" className="relative max-w-full self-start overflow-x-auto rounded-2xl border border-line bg-white p-1 [scrollbar-width:none] lg:self-center">
+        <ul className="flex">
+          {(Object.keys(PAGES) as PayrollPage[]).map((k) => {
+            const TabIcon = PAGES[k].icon, on = k === page
+            return (
+              <li key={k}>
+                <Link href={`/${orgSlug}/payroll/${k}`} aria-current={on ? "page" : undefined} className={cn("flex items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-sm font-semibold", on ? "bg-ink text-white" : "text-muted hover:bg-page hover:text-ink")}>
+                  <TabIcon className="h-4 w-4" aria-hidden />
+                  {PAGES[k].label}
+                  {k === "salaries" && waiting > 0 && <span className="rounded-full bg-amber-400 px-1.5 text-xs leading-5 tabular-nums text-ink" title="Waiting for approval">{waiting}</span>}
+                </Link>
+              </li>
+            )
+          })}
+        </ul>
+      </nav>
+    </div>
+  )
+}

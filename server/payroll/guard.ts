@@ -36,7 +36,7 @@ export type PayrollContext = {
 }
 
 /** Runs one operation: person, permission, then the work in one transaction of this company. */
-async function perform<T>(orgSlug: string, op: Operation, work: (c: PayrollContext) => Promise<T>): Promise<T> {
+async function perform<T>(orgSlug: string, op: Operation, work: (c: PayrollContext) => Promise<T>, timeout?: number): Promise<T> {
   const actor = await requireActor(orgSlug)
   const r = rule(op), scope = scopeOf(op, actor)
   if (!scope) throw new PayrollError("You do not have permission to do this", 403)
@@ -79,7 +79,7 @@ async function perform<T>(orgSlug: string, op: Operation, work: (c: PayrollConte
     if (!checked && (scope !== "ALL" || r.notOwn || r.secondPerson)) throw new Error(`${op} did not check whose record it is`)
     if (!logged && (r.kind === "action" || r.audited === "always" || (r.audited === "others" && (others || !checked)))) throw new Error(`${op} did not write the audit log`)
     return result
-  })
+  }, timeout ? { timeout } : undefined)
 }
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
@@ -92,15 +92,17 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
 
 export type PayrollResult<T = undefined> = { ok: true; message: string; data?: T } | { ok: false; message: string; fieldErrors?: Record<string, string> }
 
-/** For server actions. Permission is checked before the input, so an error text tells a stranger nothing. */
+/** For server actions, also for a read that a panel or a preview asks for. Permission is checked before the input, so an error text tells a stranger nothing. */
 export async function payrollAction<I, T = undefined>(
   orgSlug: string, op: Operation, schema: z.ZodType<I>, input: unknown,
   work: (c: PayrollContext, data: I) => Promise<{ message: string; data?: T }>,
+  /** For work on many people, in milliseconds. The default is 5 seconds */
+  timeout?: number,
 ): Promise<PayrollResult<T>> {
   try {
     let slug = ""
-    const done = await perform(orgSlug, op, (c) => { slug = c.actor.orgSlug; return work(c, parse(schema, input)) })
-    revalidatePath(`/${slug}`, "layout")
+    const done = await perform(orgSlug, op, (c) => { slug = c.actor.orgSlug; return work(c, parse(schema, input)) }, timeout)
+    if (rule(op).kind === "action") revalidatePath(`/${slug}`, "layout") // a read changes nothing
     return { ok: true, ...done }
   } catch (e) {
     if (e instanceof PayrollError) return { ok: false, message: e.message, ...(e.fieldErrors ? { fieldErrors: e.fieldErrors } : {}) }

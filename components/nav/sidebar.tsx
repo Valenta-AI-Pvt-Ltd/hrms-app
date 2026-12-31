@@ -4,7 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
   LayoutDashboard, Bot, Users, UserPlus, ClipboardList, DoorOpen,
-  CalendarOff, Timer, Clock, TrendingUp, DollarSign, GraduationCap,
+  CalendarOff, Timer, Clock, TrendingUp, Wallet, GraduationCap,
   Heart, Headphones, BarChart2, FileText, Settings,
   Laptop, MessagesSquare, Building2, Plane, ChevronRight, X,
 } from "lucide-react"
@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils"
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   LayoutDashboard, Bot, Users, UserPlus, ClipboardList, DoorOpen,
-  CalendarOff, Timer, Clock, TrendingUp, DollarSign, GraduationCap,
+  CalendarOff, Timer, Clock, TrendingUp, Wallet, GraduationCap,
   Heart, Headphones, BarChart2, FileText, Settings, Laptop, MessagesSquare, Building2, Plane,
 }
 
@@ -57,7 +57,12 @@ const NAV: { section: string; items: Item[] }[] = [
     section: "Performance",
     items: [
       { label: "Performance", href: "/performance", icon: "TrendingUp", roles: ALL },
-      { label: "Compensation", href: "/compensation", icon: "DollarSign", roles: ["SUPER_ADMIN", "HR_ADMIN"] },
+    ],
+  },
+  {
+    section: "Pay",
+    items: [
+      { label: "Payroll", href: "/payroll", icon: "Wallet", roles: ["SUPER_ADMIN", "HR_ADMIN"] },
     ],
   },
   {

@@ -2907,6 +2907,8 @@ model EmployeePayrollProfile {
   orgId          String
   payGroupId     String
   pfOption       PfOption @default(UP_TO_CEILING)
+  pensionMember  Boolean  @default(true) // false: the whole employer share goes to PF
+  ptTable        String? // male or female: which Professional Tax table applies, when the record does not say
   esiCovered     Boolean  @default(false) // kept until the end of the contribution period
   hasDisability  Boolean  @default(false) // a higher ESI wage limit applies
   workState      String? // empty: the state of the person's location

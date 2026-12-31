@@ -21,7 +21,7 @@ const ROUTE_LABELS: Record<string, string> = {
   attendance: "Attendance",
   timesheets: "Timesheets",
   performance: "Performance",
-  compensation: "Compensation",
+  payroll: "Payroll",
   learning: "Learning",
   engagement: "Engagement",
   helpdesk: "Help Desk",
@@ -39,6 +39,9 @@ const ROUTE_LABELS: Record<string, string> = {
 
 const SUB_LABELS: Record<string, string> = {
   directory: "Directory",
+  salaries: "Salaries",
+  structures: "Salary structures",
+  settings: "Settings",
   "org-chart": "Org chart",
   approvals: "Approvals",
   print: "Print",

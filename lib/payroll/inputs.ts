@@ -1,0 +1,50 @@
+import { z } from "zod"
+
+// What the browser may send. Amounts travel as text, so no paisa is lost.
+export const id = z.string().min(1).max(100)
+export const date = z.iso.date("Choose a date")
+export const money = z.string().trim().regex(/^\d{1,10}(\.\d{1,2})?$/, "Enter an amount, such as 50000 or 50000.50")
+export const ctc = money.refine((v) => /[1-9]/.test(v), "Enter an amount above 0")
+const percent = z.string().trim().regex(/^-?\d{1,3}(\.\d{1,2})?$/, "Enter a percentage, such as 8 or 7.5")
+const reason = z.string().trim().min(3, "Write the reason").max(300)
+
+export const componentInput = z.object({
+  id: id.optional(),
+  code: z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9_]{1,29}$/, "Use capital letters, numbers and _, such as MEAL"),
+  name: z.string().trim().min(2, "Enter a name").max(60),
+  kind: z.enum(["EARNING", "DEDUCTION", "EMPLOYER_CONTRIBUTION", "REIMBURSEMENT"]),
+  taxable: z.boolean(), wageClass: z.enum(["WAGE", "EXCLUDED", "OUTSIDE"]), reducedByLop: z.boolean(), onPayslip: z.boolean(), active: z.boolean(),
+})
+const line = z.object({
+  componentId: id, method: z.enum(["FIXED", "PERCENT_OF_COMPONENT", "PERCENT_OF_CTC", "REMAINDER"]),
+  value: z.string().trim().regex(/^\d{1,10}(\.\d{1,4})?$/, "Enter a number").nullable(), basedOnCode: z.string().max(30).nullable(),
+})
+const lines = z.array(line).min(1, "Add a component").max(40)
+export const structureInput = z.object({ structureId: id.optional(), name: z.string().trim().min(2, "Enter a name").max(60), effectiveFrom: date, lines })
+export const standardInput = z.object({ effectiveFrom: date, employerShareInCtc: z.boolean() })
+export const retireInput = z.object({ structureId: id, retired: z.boolean() })
+export const previewLinesInput = z.object({ lines, ctcYear: ctc, on: date })
+
+const salary = z.object({
+  employeeId: id, structureId: id, ctcYear: ctc.optional(), raisePercent: percent.optional(), effectiveFrom: date,
+  overrides: z.array(z.object({ code: z.string().max(30), amount: money })).max(40).optional(),
+})
+const oneWay = (d: { ctcYear?: string; raisePercent?: string }) => (d.ctcYear === undefined) !== (d.raisePercent === undefined)
+export const previewSalaryInput = salary.refine(oneWay, "Enter the yearly CTC or a raise")
+export const salaryInput = salary.extend({ reason }).refine(oneWay, "Enter the yearly CTC or a raise")
+export const withdrawInput = z.object({ assignmentId: id })
+export const decideInput = z.object({ assignmentIds: z.array(id).min(1).max(200, "Choose up to 200 people"), approve: z.boolean(), note: z.string().trim().max(300).optional() })
+  .refine((d) => d.approve || (d.note ?? "").length >= 3, { message: "Write why you reject it", path: ["note"] })
+export const historyInput = z.object({ employeeId: id })
+export const importInput = z.object({
+  dryRun: z.boolean(),
+  rows: z.array(z.object({
+    employeecode: z.string().trim().min(1, "The employee code is missing").max(40),
+    ctcyear: z.string().transform((v) => v.replace(/[₹,\s]/g, "")).pipe(ctc),
+    effectivefrom: z.iso.date("Write the date as 2027-04-01"), reason, structure: z.string().trim().max(60).optional(),
+  })).min(1, "The file has no rows").max(1000, "Import up to 1000 rows at a time"),
+})
+export const profileInput = z.object({
+  employeeId: id, pfOption: z.enum(["UP_TO_CEILING", "FULL_WAGES", "NOT_COVERED"]), pensionMember: z.boolean(), esiCovered: z.boolean(), hasDisability: z.boolean(),
+  workState: z.string().max(3).nullable(), ptTable: z.enum(["male", "female"]).nullable(), payrollStopped: z.boolean(), stopReason: z.string().trim().max(300).nullable(),
+}).refine((d) => !d.payrollStopped || (d.stopReason ?? "").length >= 3, { message: "Write why payroll is stopped", path: ["stopReason"] })

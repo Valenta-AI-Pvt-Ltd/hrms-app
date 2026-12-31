@@ -10,10 +10,11 @@ The full design, with the greytHR research, the legal sources and the open quest
 | 3 | Tables and database rules | Done |
 | 4 | Permissions, guards, audit events, first actions | Done |
 | 5 | Engines, legal rules, golden cases | Built. Open until the payroll adviser has confirmed the rules and the examples |
-| 6 | Components, structures, salaries, revisions | Next |
-| 7 to 14 | Runs, tax declarations, payment | Not started |
+| 6 | Components, structures, salaries, revisions | Done |
+| 7 | Months, inputs, loss of pay, CSV import | Next |
+| 8 to 14 | Runs, tax declarations, payment | Not started |
 
-There is no payroll screen yet. Nothing calculates or pays a salary.
+The screens are Payroll > Salaries, Structures and Settings, for Super Admin and HR Admin. Nothing calculates a payroll or pays a salary yet.
 
 ## Decisions
 
@@ -52,6 +53,16 @@ The audit log drops fields with names such as `hash` or `token`. Call the hash o
 Nobody can change their own salary, so a company with one admin needs a second admin for that person's salary. "One person may approve" does not change this.
 
 The scheduler route comes with phase 8. It has no signed-in person, so it is not in the list.
+
+## Structures and salaries
+
+- A structure has versions, each with a start date. A saved version never changes. A salary uses the version that is valid on its first day, and people move to a newer version with their next salary.
+- A salary is a request until another admin approves it. A new request replaces the one that waits. After approval the earlier salary ends the day before.
+- An approved salary cannot be changed or removed, also when it was a mistake: enter a new one from a later date. Two salaries cannot start on the same day.
+- The import first shows every change, then saves all rows or none.
+- "Employer contributions in the CTC" (`EMPLOYER_SHARE`) is the company's choice on the first screen. It is a fixed amount, ₹3,250, which is 13% of the PF ceiling. For wages below the ceiling, change it for that person. The preview says when it does not match.
+- Contractors and consultants are not in the list.
+- A backdated salary does not pay the difference yet. That is phase 12.
 
 ## Rules in the database
 
