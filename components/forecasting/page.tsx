@@ -194,7 +194,7 @@ function MetricView({ c, metric, page }: { c: Ctx; metric: Metric; page: Of<"met
                 <section className={cn(card, "space-y-2.5")}>
                   <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-bold text-ink">Already planned</h2><span className="rounded-full bg-[#e7f6ee] px-2.5 py-1 text-xs font-semibold text-[#006045]">Facts, not estimates</span></div>
                   <ul className="space-y-2.5">{facts.map((p) => <li key={p.t} className="flex items-center gap-3 text-sm text-[#374151]"><span className="flex h-9 min-w-9 items-center justify-center rounded-[10px] bg-page px-1.5 font-bold tabular-nums text-ink">{p.n}</span>{p.t}</li>)}</ul>
-                  <p className="text-xs text-muted">They are already in the app and are not added to the forecast.</p>
+                  <p className="text-xs text-muted">{r.known ? "They are already in the app. Where they go beyond a usual month, the forecast counts them." : "They are already in the app and are not added to the forecast."}</p>
                 </section>
               )}
               {risk && <Risk>{risk}</Risk>}

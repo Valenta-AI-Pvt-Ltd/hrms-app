@@ -6,6 +6,7 @@ import { contextFor, dayOff, loadCalendar } from "@/lib/holidays"
 import { DAY_MS, isoDay, mondayOf, orgToday } from "@/lib/dates"
 import { everyoneUnder } from "@/lib/it-assets"
 import { bigEnough, build, LEAST } from "@/lib/forecast/build"
+import { attritionKnown, headcountKnown, knownMoves, leaveKnown } from "@/lib/forecast/known"
 import { forecast } from "@/lib/forecast/engine"
 import type { Made, Metric, Point } from "@/lib/forecast/types"
 import { unscopedPrisma } from "@/lib/prisma"
@@ -77,19 +78,25 @@ export async function makeForecasts(orgId: string, now = new Date(), parts: read
       return label ? [{ day: isoDay(e), value: joining - leaving, label }] : []
     })
     const head = ends.map((e): Point => ({ day: isoDay(e), value: headcountOn(g.people, e) }))
+    const moves = knownMoves(g, joiners, nextMonths, today, isActive)
+    const guesses = new Map<number, number[]>()
+    // People leaving in a usual month, from the history of exits
+    const usualLeft = (n: number) => guesses.get(n) ?? guesses.set(n, forecast(left, n, { min: 0 })?.ahead.map((a) => a.value) ?? Array(n).fill(left.length ? left.reduce((a, b) => a + b, 0) / left.length : 0)).get(n)!
     out.push({
       metric: "headcount", scope: g.key,
       made: build("headcount", head, nextMonths.map(isoDay), {
         today, planned,
+        known: (ahead) => headcountKnown(ahead, head.at(-1)!.value, usualLeft(ahead.length), moves, nextMonths),
         // So that the numbers add up: joined = change of the headcount + people leaving
         extra: (ahead) => {
-          const guess = forecast(left, ahead.length, { min: 0 })?.ahead.map((a) => a.value) ?? ahead.map(() => (left.length ? left.reduce((a, b) => a + b, 0) / left.length : 0))
+          const guess = usualLeft(ahead.length)
           const change = ahead.map((v, i) => v - (i ? ahead[i - 1] : head.at(-1)!.value))
-          return { left: change.map((c, i) => tenth(Math.max(guess[i], -c))), joined: change.map((c, i) => tenth(Math.max(0, c + guess[i]))) }
+          const leaving = change.map((c, i) => Math.max(guess[i], moves[i].leaving, -c))
+          return { left: leaving.map(tenth), joined: change.map((c, i) => tenth(Math.max(0, c + leaving[i]))) }
         },
       }),
     })
-    if (attrition) out.push({ metric: "attrition", scope: g.key, made: build("attrition", whole.map((e, i) => ({ day: isoDay(e), value: left[i] })), nextMonths.map(isoDay), { today }) })
+    if (attrition) out.push({ metric: "attrition", scope: g.key, made: build("attrition", whole.map((e, i) => ({ day: isoDay(e), value: left[i] })), nextMonths.map(isoDay), { today, known: () => attritionKnown(moves, nextMonths) }) })
   }
   }
 
@@ -138,7 +145,7 @@ export async function makeForecasts(orgId: string, now = new Date(), parts: read
     const first = taken.first(g.key)
     if (first !== null) for (let w = first; w < monday.getTime(); w += WEEK) points.push({ day: isoDay(new Date(w)), value: taken.get(g.key, w) })
     const planned = nextWeeks.flatMap((w) => { const v = taken.get(g.key, w); return v ? [{ day: isoDay(new Date(w)), value: tenth(v), label: `${tenth(v)} ${v === 1 ? "day" : "days"} approved already` }] : [] })
-    out.push({ metric: "leave", scope: g.key, made: build("leave", points, nextWeeks.map((w) => isoDay(new Date(w))), { today, planned }) })
+    out.push({ metric: "leave", scope: g.key, made: build("leave", points, nextWeeks.map((w) => isoDay(new Date(w))), { today, planned, known: (ahead) => leaveKnown(ahead, nextWeeks.map((w) => taken.get(g.key, w))) }) })
   }
   }
 }

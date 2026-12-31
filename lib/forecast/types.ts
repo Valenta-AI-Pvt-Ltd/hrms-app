@@ -23,5 +23,6 @@ export type StoredForecast = {
   season: number | null // length of the repeating pattern that was used
   explain: { question: string; answer: string }[]
   extra?: { joined: number[]; left: number[] } // headcount: expected per month
+  known?: boolean // facts already in the app (booked joiners, last working days, approved leave) moved the numbers
 }
 export type Made = { status: "READY"; method: string; accuracy: Accuracy; result: StoredForecast } | { status: "NOT_ENOUGH" | "CONFIRM"; message: string }
