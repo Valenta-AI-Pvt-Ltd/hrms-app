@@ -21,57 +21,60 @@ export function words(a: Assumptions, month: (i: number) => string): string {
   return [a.hires && `${a.hires} extra hires from ${month(a.hireMonth)}`, a.attritionPct && `${Math.abs(a.attritionPct)}% ${a.attritionPct > 0 ? "more" : "fewer"} people leaving`, a.growthPct && `${Math.abs(a.growthPct)}% ${a.growthPct > 0 ? "growth" : "smaller"} by the end`].filter(Boolean).join(", ") || "No changes"
 }
 
-export function Scenarios({ orgSlug, forecastId, result, saved }: { orgSlug: string; forecastId: string; result: StoredForecast; saved: SavedScenario[] }) {
+export function Scenarios({ orgSlug, forecastId, result, saved, start, upto }: { orgSlug: string; forecastId: string; result: StoredForecast; saved: SavedScenario[]; start: number; upto: number }) {
   const show = useDisplay()
   const { pending, message, run } = useRun()
   const [a, setA] = useState<Assumptions>(NO_CHANGE)
   const [name, setName] = useState("")
   const [picked, setPicked] = useState<string[]>([])
-  const { ahead, extra, actual } = result
-  const month = (i: number) => show.day(ahead[Math.min(i, ahead.length) - 1].day, { month: "short", year: "numeric" })
-  const base = ahead.map((p) => p.value)
-  const values = scenario(base, extra?.left ?? [], a)
+  const { ahead: all, extra, actual } = result
+  // Worked out over the whole forecast, so a saved scenario gives the same numbers; only the chosen range is shown
+  const month = (i: number) => show.day(all[Math.min(i, all.length) - 1].day, { month: "short", year: "numeric" })
+  const base = all.map((p) => p.value)
+  const hireMonth = Math.min(Math.max(a.hireMonth, start + 1), upto)
+  const values = scenario(base, extra?.left ?? [], { ...a, hireMonth })
+  const ahead = all.slice(start, upto), shownDays = new Set(ahead.map((p) => p.day))
   const changed = JSON.stringify(a) !== JSON.stringify(NO_CHANGE)
-  const end = base.length - 1, difference = values[end] - Math.round(base[end])
+  const end = upto - 1, difference = values[end] - Math.round(base[end])
   const set = (k: keyof Assumptions, v: number) => setA({ ...a, [k]: v })
   const chosen = picked.flatMap((id) => saved.find((s) => s.id === id) ?? [])
   const lines = [
-    ...(changed ? [{ name: "Your scenario", color: AMBER, points: ahead.map((p, i) => ({ day: p.day, value: values[i] })) }] : []),
-    ...chosen.map((s, i) => ({ name: s.name, color: COMPARE[i], points: s.days.map((day, k) => ({ day, value: s.values[k] })) })),
+    ...(changed ? [{ name: "Your scenario", color: AMBER, points: ahead.map((p, i) => ({ day: p.day, value: values[start + i] })) }] : []),
+    ...chosen.map((s, i) => ({ name: s.name, color: COMPARE[i], points: s.days.flatMap((day, k) => (shownDays.has(day) ? [{ day, value: s.values[k] }] : [])) })),
   ]
-  const lowEnd = ahead[end]?.low80, highEnd = ahead[end]?.high80
+  const lowEnd = all[end]?.low80, highEnd = all[end]?.high80
   return (
     <div className="space-y-4">
       <p className="flex items-center gap-2.5 rounded-xl bg-[#fdf1e3] px-4 py-3 text-sm text-[#7a3b06]"><TriangleAlert className="h-[18px] w-[18px] flex-shrink-0" aria-hidden /><span><b className="font-bold">You are changing assumptions. This is not a forecast.</b> The amber line is arithmetic on top of the forecast.</span></p>
-      <form className="rounded-2xl border border-line bg-white" onSubmit={(e) => { e.preventDefault(); run(() => saveScenario(orgSlug, { forecastId, name, assumptions: { ...a, hireMonth: Math.min(a.hireMonth, ahead.length) } }), () => setName("")) }}>
+      <form className="rounded-2xl border border-line bg-white" onSubmit={(e) => { e.preventDefault(); run(() => saveScenario(orgSlug, { forecastId, name, assumptions: { ...a, hireMonth } }), () => setName("")) }}>
         <header className="flex flex-wrap items-end justify-between gap-2 px-5 pb-1 pt-4">
           <div><h2 className="text-base font-bold text-ink">What if…</h2><p className="mt-0.5 text-[13px] text-muted">Move a slider or type a number. The chart and the figures follow at once.</p></div>
           <button type="button" onClick={() => setA(NO_CHANGE)} disabled={!changed} className={headBtn}><RotateCcw aria-hidden /> Reset</button>
         </header>
         <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-3">
-          <Slide id="hires" icon={UserPlus} label="Hire extra people" value={a.hires} min={0} max={500} unit="people" set={(v) => set("hires", v)} hint={a.hires ? `${a.hires} more people from ${month(a.hireMonth)}` : "No extra hires"}>
+          <Slide id="hires" icon={UserPlus} label="Hire extra people" value={a.hires} min={0} max={500} unit="people" set={(v) => set("hires", v)} hint={a.hires ? `${a.hires} more people from ${month(hireMonth)}` : "No extra hires"}>
             <label className="mt-3 flex items-center justify-between gap-2 text-[13px] font-semibold text-ink">Starting in
               <span className="relative">
-                <select value={Math.min(a.hireMonth, ahead.length)} onChange={(e) => set("hireMonth", Number(e.target.value))} className="h-9 cursor-pointer appearance-none rounded-lg border border-gray-300 bg-white pl-3 pr-9 text-sm font-semibold text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20">
-                  {ahead.map((p, i) => <option key={p.day} value={i + 1}>{show.day(p.day, { month: "long", year: "numeric" })}</option>)}
+                <select value={hireMonth} onChange={(e) => set("hireMonth", Number(e.target.value))} className="h-9 cursor-pointer appearance-none rounded-lg border border-gray-300 bg-white pl-3 pr-9 text-sm font-semibold text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20">
+                  {ahead.map((p, i) => <option key={p.day} value={start + i + 1}>{show.day(p.day, { month: "long", year: "numeric" })}</option>)}
                 </select>
                 <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
               </span>
             </label>
           </Slide>
           <Slide id="leaving" icon={UserMinus} label="People leaving, compared with the forecast" value={a.attritionPct} min={-50} max={200} unit="%" set={(v) => set("attritionPct", v)} hint={a.attritionPct ? `${Math.abs(a.attritionPct)}% ${a.attritionPct > 0 ? "more" : "fewer"} than expected` : "As many as expected"} />
-          <Slide id="growth" icon={TrendingUp} label="Growth of the whole group by the end" value={a.growthPct} min={-50} max={200} unit="%" set={(v) => set("growthPct", v)} hint={a.growthPct ? `${a.growthPct > 0 ? "Grows" : "Shrinks"} ${Math.abs(a.growthPct)}% by ${month(ahead.length)}` : "No extra growth"} />
+          <Slide id="growth" icon={TrendingUp} label="Growth of the whole group by the end" value={a.growthPct} min={-50} max={200} unit="%" set={(v) => set("growthPct", v)} hint={a.growthPct ? `${a.growthPct > 0 ? "Grows" : "Shrinks"} ${Math.abs(a.growthPct)}% by ${month(all.length)}` : "No extra growth"} />
         </div>
         <footer className="flex flex-wrap items-end gap-3 border-t border-[#f1f3f5] px-5 py-4">
           <label className="min-w-[14rem] flex-1 text-[13px] font-semibold text-ink">Name of this scenario<input id="scenario-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required placeholder="For example: New office in June" className={fieldCls} /></label>
           <button type="submit" disabled={pending || !changed} className={headMain}>{pending ? "Saving…" : "Save scenario"}</button>
-          <p className="w-full text-xs text-muted">Payroll cost is not available yet. {changed ? `Your change: ${words(a, month)}.` : "Nothing changed yet."}</p>
+          <p className="w-full text-xs text-muted">Payroll cost is not available yet. {changed ? `Your change: ${words({ ...a, hireMonth }, month)}.` : "Nothing changed yet."}</p>
           <div className="w-full"><RunMessage message={message} /></div>
         </footer>
       </form>
       <dl aria-live="polite" className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Total label={`Forecast, ${month(ahead.length)}`} value={n(base[end])} note={lowEnd !== undefined ? `Likely ${n(lowEnd)} to ${n(highEnd)}` : ""} />
-        <Total label={`Your scenario, ${month(ahead.length)}`} value={n(values[end])} note="No range: this is arithmetic" warn />
+        <Total label={`Forecast, ${month(upto)}`} value={n(base[end])} note={lowEnd !== undefined ? `Likely ${n(lowEnd)} to ${n(highEnd)}` : ""} />
+        <Total label={`Your scenario, ${month(upto)}`} value={n(values[end])} note="No range: this is arithmetic" warn />
         <Total label="Difference" value={difference > 0 ? `+${n(difference)}` : difference < 0 ? `−${n(-difference)}` : "0"} note={difference === 0 ? "Same as the forecast" : "People compared with the forecast"} />
       </dl>
       <ForecastChart metric="headcount" title="Headcount with your scenario" sub="Amber long dashes: your scenario. It has no range." actual={actual.slice(-12)} ahead={ahead} extra={lines} />

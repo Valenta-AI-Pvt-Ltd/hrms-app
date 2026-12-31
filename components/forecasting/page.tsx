@@ -71,7 +71,7 @@ export async function ForecastPage({ orgSlug, name, asked }: { orgSlug: string; 
         tabs={TABS.filter((t) => (t.id === "payroll" ? mayPayroll(w.actor, w.s.settings) : may(w.actor, t.permission))).map(({ id, label }) => ({ id, label }))} canRun={may(w.actor, "forecasting.run")} active={active} failed={runs[0]?.status === "FAILED" ? runs[0].message ?? "" : null}
         file={made?.result && may(w.actor, "analytics.export") ? made.id : null} shownSince={ready ? w.s.show.day(ready.at, { day: "numeric", month: "long" }) : null}
       />
-      {pick && w.groups.length > 1 && data.kind !== "metric" && data.kind !== "history" && data.kind !== "later" && <div className="flex flex-wrap gap-3"><Department c={c} /></div>}
+      {pick && w.groups.length > 1 && data.kind !== "metric" && data.kind !== "scenarios" && data.kind !== "history" && data.kind !== "later" && <div className="flex flex-wrap gap-3"><Department c={c} /></div>}
       {data.kind === "metric" ? <MetricView key={data.metric} c={c} metric={data.metric} page={data.page} />
         : data.kind === "scenarios" ? <ScenarioView c={c} page={data.page} />
           : data.kind === "history" ? <HistoryView c={c} page={data.page} />
@@ -526,8 +526,34 @@ function LaterView({ name }: { name: "recruitment" | "payroll" }) {
 /* ---------------- Scenarios, history and accuracy ---------------- */
 
 function ScenarioView({ c, page }: { c: Ctx; page: Of<"scenarios"> }) {
-  if (!page.forecast?.result) return <Missing c={c} forecast={page.forecast} />
-  return <><Old forecast={page.forecast} /><Scenarios key={page.forecast.id} orgSlug={c.orgSlug} forecastId={page.forecast.id} result={page.forecast.result} saved={page.saved} /></>
+  const r = page.forecast?.result, show = c.w.s.show
+  if (!page.forecast || !r) return <>{c.w.groups.length > 1 && <div className="flex flex-wrap gap-3"><Department c={c} /></div>}<Missing c={c} forecast={page.forecast} /></>
+  // The same range choice as the forecast pages; with none chosen it shows the whole forecast
+  const marks = r.ahead.map((a) => a.day), asked = one(c.asked.ahead) ?? String(marks.length)
+  const custom = asked === "custom"
+  let start = 0, upto = Math.min(chosenAhead("headcount", r.ahead, asked), marks.length)
+  if (custom) {
+    const f0 = one(c.asked.from), t0 = one(c.asked.to)
+    start = f0 && marks.includes(f0) ? marks.indexOf(f0) : 0
+    upto = t0 && marks.includes(t0) && marks.indexOf(t0) >= start ? marks.indexOf(t0) + 1 : marks.length
+  }
+  const longDay = (d: string) => show.day(d, { month: "long", year: "numeric" })
+  const spanName = aheadName("headcount", upto - start)
+  return (
+    <>
+      <div className="rounded-2xl border border-line bg-white px-4 pb-3 pt-3.5">
+        <div className="flex flex-wrap items-end gap-3">
+          {c.w.groups.length > 1 && <Department c={c} />}
+          <Segments label="How far ahead" name="ahead" value={custom ? "custom" : String(upto)} custom
+            options={METRICS.headcount.ahead.map((n) => { const ok = n <= marks.length; return { value: String(n), label: aheadName("headcount", n), off: !ok, hint: ok ? `Until ${show.day(marks[n - 1], { month: "short", year: "numeric" })}` : "Needs more history" } })} />
+          {custom && <RangePick options={marks.map((k) => ({ value: k, label: longDay(k) }))} from={marks[start]} to={marks[upto - 1]} length={spanName} />}
+        </div>
+        <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[#f1f3f5] pt-2.5 text-[13px] text-muted"><CalendarRange aria-hidden className="h-4 w-4 text-brand" />Showing <b className="font-semibold text-ink">{longDay(marks[start])}</b> to <b className="font-semibold text-ink">{longDay(marks[upto - 1])}</b><span className="rounded-full bg-page px-2 py-0.5 text-xs font-semibold text-[#374151]">{spanName}</span></p>
+      </div>
+      <Old forecast={page.forecast} />
+      <Scenarios key={page.forecast.id} orgSlug={c.orgSlug} forecastId={page.forecast.id} result={r} saved={page.saved} start={start} upto={upto} />
+    </>
+  )
 }
 
 function Accuracy({ c, checked }: { c: Ctx; checked: Checked[] }) {
