@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client"
 import type { Actor } from "@/lib/access"
 import { clientIp } from "@/lib/rate-limit"
 import { cleanAuditValue, type AuditFields } from "@/lib/audit-values"
+import type { PayrollEvent } from "@/lib/payroll/operations"
 import { logSandboxEdit } from "@/lib/sandbox-log"
 
 export { changedFields, pickFields, type AuditFields } from "@/lib/audit-values"
@@ -110,7 +111,8 @@ export const AUDIT_ACTIONS = {
   sandboxArchived: "sandbox.archived",
 } as const
 
-export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS]
+/** Payroll events come from its list of operations, for example "payroll.lockRun" */
+export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS] | PayrollEvent
 
 export type AuditEntry = {
   action: AuditAction

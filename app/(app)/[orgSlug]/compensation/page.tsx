@@ -8,7 +8,7 @@ export const metadata = { title: "Compensation" }
 
 export default async function Page({ params }: { params: Promise<{ orgSlug: string }> }) {
   const { orgSlug } = await params
-    await requirePageRole(orgSlug, ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"])
+    await requirePageRole(orgSlug, ["SUPER_ADMIN", "HR_ADMIN"])
   const session = await auth()
   if (!session?.user) redirect("/login")
   return <ComingSoon orgSlug={orgSlug} title="Compensation" group="Performance" icon={DollarSign} about="Pay and compensation planning will live here." />

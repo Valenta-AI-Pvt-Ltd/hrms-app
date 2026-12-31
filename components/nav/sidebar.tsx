@@ -57,7 +57,7 @@ const NAV: { section: string; items: Item[] }[] = [
     section: "Performance",
     items: [
       { label: "Performance", href: "/performance", icon: "TrendingUp", roles: ALL },
-      { label: "Compensation", href: "/compensation", icon: "DollarSign", roles: HR },
+      { label: "Compensation", href: "/compensation", icon: "DollarSign", roles: ["SUPER_ADMIN", "HR_ADMIN"] },
     ],
   },
   {

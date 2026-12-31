@@ -8,8 +8,9 @@ The full design, with the greytHR research, the legal sources and the open quest
 |---|---|---|
 | 1, 2 | Research and design | Done |
 | 3 | Tables and database rules | Done |
-| 4 | Permissions, guards, actions, audit events | Next |
-| 5 to 14 | Engines, screens, runs, tax, payment | Not started |
+| 4 | Permissions, guards, audit events, first actions | Done |
+| 5 | Engines, legal rules, golden cases | Next |
+| 6 to 14 | Screens, runs, tax, payment | Not started |
 
 There is no payroll screen yet. Nothing calculates or pays a salary.
 
@@ -27,6 +28,29 @@ There is no payroll screen yet. Nothing calculates or pays a salary.
 Always use `withPayroll(orgId, work)` from `server/payroll/db.ts`. It starts a transaction as the database role `payroll_app`, which sees only the rows of that company. Tables of the rest of the HRMS do not have this protection, so filter them by `orgId`.
 
 Money is `Decimal`. Never turn an amount into a `number` to calculate with it.
+
+## Permissions
+
+`lib/payroll/operations.ts` has one row for each operation: who may do it, for whom, and the extra rules (not for yourself, second person, recent sign-in, not in a sandbox, audit). `server/payroll/guard.ts` applies the rows. Add a new operation there first, then use one of these:
+
+- `payrollAction()` in `server/actions/payroll/*` for changes
+- `payrollRoute()` in `app/api/payroll/*` for files and progress
+- `payrollRead()` in pages
+
+They check the person, the permission, the sandbox and the limit, then run the work in one transaction of `withPayroll()`. The work must also:
+
+- call `allow({ employeeId, madeById })` for each record, or use `people()` as the filter of a list. Lists of tables with an `employeeId` must filter with it.
+- store `onePersonApproved` when `allow()` answers `onePerson: true`.
+- leave out amounts when `amounts` is false.
+- call `log()`. The event is `payroll.` and the name of the operation.
+
+An operation that forgets `allow()` or `log()` when its row needs them fails, and its change is undone. The guard cannot see whether a list with many people checked every one of them, so test that for each such operation.
+
+The audit log drops fields with names such as `hash` or `token`. Call the hash of a bank file `fingerprint`.
+
+Nobody can change their own salary, so a company with one admin needs a second admin for that person's salary. "One person may approve" does not change this.
+
+The scheduler route comes with phase 8. It has no signed-in person, so it is not in the list.
 
 ## Rules in the database
 
@@ -55,5 +79,5 @@ The migration makes the extension `btree_gist` and the role `payroll_app`. The d
 ```
 set TEST_DATABASE_URL=postgresql://...   (a disposable local database)
 set DATABASE_URL=%TEST_DATABASE_URL%
-npx vitest run test/payroll-schema.db.test.ts
+npx vitest run lib/payroll test/payroll
 ```

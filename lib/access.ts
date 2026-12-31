@@ -10,6 +10,8 @@ export type Actor = {
   orgSlug: string
   role: Role
   employeeId: string | null
+  /** When the password was entered, in milliseconds. Missing in sessions from before this was stored. */
+  signedInAt?: number
   /** Set only inside a sandbox: the real admin behind this test person, and the company they came from. */
   sandbox?: { id: string; name: string; realUserId: string; homeOrgId: string; homeSlug: string }
 }
@@ -127,6 +129,7 @@ export async function requireActor(orgSlug?: string, roles?: Role[]): Promise<Ac
     orgSlug: user.org.slug,
     role: user.role,
     employeeId: user.employee?.id ?? null,
+    signedInAt: session.user.signedInAt,
     ...(sandbox ? { sandbox } : {}),
   }
 }
