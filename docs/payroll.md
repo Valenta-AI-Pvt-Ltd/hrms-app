@@ -13,8 +13,9 @@ The full design, with the greytHR research, the legal sources and the open quest
 | 6 | Components, structures, salaries, revisions | Done |
 | 7 | Months, inputs, loss of pay, CSV import | Done |
 | 8 | Jobs and calculation of a month | Done |
-| 9 | Review, approval, lock | Next |
-| 10 to 14 | payslips, tax declarations, payment | Not started |
+| 9 | Review, approval, lock | Done |
+| 10 | Payslips, tax declarations, "My pay" | Next |
+| 11 to 14 | payslips, tax declarations, payment | Not started |
 
 The screens are Payroll > Months, Salaries, Structures and Settings, for Super Admin and HR Admin. An HR manager sees only Months, without amounts and reasons. Nothing pays a salary yet.
 
@@ -87,9 +88,23 @@ The scheduler route comes with phase 8. It has no signed-in person, so it is not
 - **One person.** An error of one person becomes a problem of that person and does not stop the others. From the panel of a person only that person is calculated again.
 - **Problems.** `BLOCKING` must be solved. `WARNING` can be accepted with a reason, and stays accepted when the same warning comes back.
 - **What is kept.** Each result has a copy of its inputs, the lines with the way they were calculated, and a fingerprint. The PAN and the bank account are not in the copy.
-- **The month before** must be locked first. Locking comes in phase 9.
+- **The month before** must be locked first.
 
 Not there yet: only regular payrolls, no loans or advances (phase 11). April 2027 cannot be calculated until the rule of income tax for 2027-28 is added.
+
+## Approval and lock
+
+`server/payroll/decisions.ts`, on the page Calculated salaries. The order is Ready to check > Waits for approval > Approved > Locked.
+
+- **Send.** Any admin, when the inputs are closed and no `BLOCKING` problem is left. Open warnings do not stop it, but both people see how many there are.
+- **Compare.** Before it is sent and before it is approved, `changedPeople()` calculates everybody again without saving. If one result or input is different, it is refused and the people are named. So a leave that changes while a payroll waits means: send back, calculate again.
+- **Two people.** Neither the person who sent it nor the one who started the last calculation may approve, send back or lock. They can only take it back while it waits. With "One person may approve" they may, and the page shows it.
+- **Lock.** Closes the month, writes one row for each person in `tax_ledgers` (the next months of the tax year start from it), and marks the inputs as paid.
+- **Unlock.** Super Admin only, with a reason and a sign-in of the last 30 minutes. Refused when a later month was sent, approved or locked, or when a bank payment exists. It removes the tax rows and needs a new approval.
+- **Old pages.** Each decision sends the `revision` of the run. An older one is refused.
+- **Notices.** Admins hear about a payroll that waits and about an unlock. The preparer hears about the decision. Notices never contain an amount.
+
+Phase 10 must decide what an unlock does with payslips that are already published.
 
 ## Rules in the database
 

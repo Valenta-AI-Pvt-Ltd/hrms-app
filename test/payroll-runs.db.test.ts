@@ -239,5 +239,9 @@ describe.skipIf(!enabled)("Payroll runs", () => {
     expect(await db.payrollRunEmployee.count({ where: { orgId } })).toBe(1008)
     expect(await db.payrollRunEmployee.count({ where: { orgId, employeeId: { in: list.map((l) => l.id) }, resultHash: { not: null } } })).toBe(1000)
     expect((await view({ page: 21 }))!.rows.length).toBe(8)
+    // The check before the approval calculates everybody again
+    const { changedPeople } = await jobs(), { withPayroll } = await import("@/server/payroll/db"), { unpaidDaysFor } = await import("@/server/loss-of-pay"), r = await run(), from = Date.now(), days = await unpaidDaysFor(orgId, MONTH)
+    expect(await withPayroll(orgId, (tx) => changedPeople(tx, r, MONTH, days), { timeout: 60_000 })).toEqual([])
+    console.log(`Compared 1,000 people: ${((Date.now() - from) / 1000).toFixed(1)} seconds`)
   }, 120_000)
 })

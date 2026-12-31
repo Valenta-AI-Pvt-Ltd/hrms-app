@@ -11,16 +11,16 @@ import { useRun } from "@/components/use-run"
 import { rupees } from "@/lib/payroll/format"
 import { acceptPayrollWarning, calculatePayroll } from "@/server/actions/payroll/runs"
 import type { Issues, Run } from "@/server/payroll/runs"
-import { MonthTabs } from "./months"
+import { ApprovalBox } from "./approval"
+import { MonthTabs, RUN_STATUS } from "./months"
 import { RunPersonPanel } from "./run-person"
 
 type Filter = { q: string; show: string }
 type Issue = Issues["issues"][number]
 const box = "h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm text-ink"
-const STATUS: Record<string, string> = { DRAFT: "Not calculated", CALCULATING: "Calculating", FAILED: "The calculation stopped", REVIEW: "Ready to check", SUBMITTED: "Sent for approval", APPROVED: "Approved", LOCKED: "Locked", PAID: "Paid" }
 
 /** run is null for an HR manager, who sees only the problems, and before the first calculation. */
-export function PayrollRunView({ orgSlug, month, periodId, inputsOpen, run: r, issues, filter, admin }: { orgSlug: string; month: string; periodId: string | null; inputsOpen: boolean; run: Run | null; issues: Issues; filter: Filter; admin: boolean }) {
+export function PayrollRunView({ orgSlug, month, superAdmin, periodId, inputsOpen, run: r, issues, filter, admin }: { orgSlug: string; month: string; superAdmin: boolean; periodId: string | null; inputsOpen: boolean; run: Run | null; issues: Issues; filter: Filter; admin: boolean }) {
   const router = useRouter(), show = useDisplay(), { pending, message, run } = useRun()
   const [open, setOpen] = useState<string | null>(null)
   const base = `/${orgSlug}/payroll/months/${month}/run`, running = issues.status === "CALCULATING", may = admin && !running && [null, "DRAFT", "FAILED", "REVIEW"].includes(issues.status)
@@ -33,7 +33,7 @@ export function PayrollRunView({ orgSlug, month, periodId, inputsOpen, run: r, i
       <MonthTabs orgSlug={orgSlug} month={month} page="run" />
       <section className="rounded-2xl border border-line bg-white p-4 sm:p-5">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 text-sm">
-          <h2 className="text-base font-semibold text-ink">{issues.status ? STATUS[issues.status] : "Not calculated yet"}</h2>
+          <h2 className="text-base font-semibold text-ink">{issues.status ? RUN_STATUS[issues.status] : "Not calculated yet"}</h2>
           {r?.calculatedAt && !running && <span className="text-muted">Calculated {show.dateTime(r.calculatedAt)}</span>}
           {may && periodId && <button type="button" disabled={pending} onClick={() => calculate()} className={`${mainBtn} sm:ml-auto`}><Calculator aria-hidden /> {pending ? "Starting…" : issues.status ? "Calculate again" : "Calculate the salaries"}</button>}
         </div>
@@ -45,9 +45,10 @@ export function PayrollRunView({ orgSlug, month, periodId, inputsOpen, run: r, i
               .map(([k, v, more]) => <div key={k}><dt className="text-[13px] text-muted">{k}</dt><dd className="text-xl font-semibold tabular-nums text-ink">{v}</dd>{more && <dd className="text-xs text-muted">{more}</dd>}</div>)}
           </dl>
         )}
-        {r && !running && <p className="mt-3 text-xs text-muted">{inputsOpen ? "The inputs are still open. Close them on page 1 before the last calculation. " : ""}Nothing is paid from here.</p>}
+        {r && !running && <p className="mt-3 text-xs text-muted">Nothing is paid from here.</p>}
       </section>
       {r?.changed && !running && <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">An input, a salary or a setting changed after the calculation. Calculate again.</p>}
+      {r && !running && <ApprovalBox orgSlug={orgSlug} run={r} inputsOpen={inputsOpen} superAdmin={superAdmin} blocking={blocking.length} warnings={warnings.length} />}
       <RunMessage message={message} onlyErrors />
 
       {!running && issues.status && (

@@ -53,7 +53,7 @@ async function compute(actor: Actor, month: string | undefined, only?: string) {
 }
 
 /** For the payroll job, which has no signed-in person and has checked its own permission. */
-export async function unpaidDaysFor(orgId: string, month: string, employeeIds: string[]) {
+export async function unpaidDaysFor(orgId: string, month: string, employeeIds: string[] | null = null) {
   const c = await computeFor(orgId, month, employeeIds)
   return new Map(c.perPerson.map((p) => [p.line.employeeId, {
     unpaid: p.days.map((d) => ({ date: d.row.date, days: d.lop.unpaidLeave + d.lop.overBalance + d.lop.absent + d.lop.noCheckout })).filter((d) => d.days > 0),

@@ -26,7 +26,7 @@ export default async function RunPage({ params, searchParams }: { params: Promis
   return (
     <div className="space-y-4">
       <PayrollHeader orgSlug={orgSlug} page="months" admin={admin} title={monthName(month)} />
-      <PayrollRunView orgSlug={orgSlug} month={month} admin={admin} issues={issues} periodId={run?.periodId ?? null} inputsOpen={run?.inputsOpen ?? false} run={run?.run ?? null} filter={{ q: filter.search ?? "", show: show ?? "" }} />
+      <PayrollRunView orgSlug={orgSlug} month={month} admin={admin} superAdmin={actor.role === "SUPER_ADMIN"} issues={issues} periodId={run?.periodId ?? null} inputsOpen={run?.inputsOpen ?? false} run={run?.run ?? null} filter={{ q: filter.search ?? "", show: show ?? "" }} />
     </div>
   )
 }

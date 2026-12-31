@@ -175,3 +175,9 @@ export function calculate(i: PersonInput, rows: RuleRow[]): Result {
     gross, deductions: total("DEDUCTION"), reimbursements, net, employerCost: gross.plus(total("EMPLOYER_CONTRIBUTION")), taxablePay, incomeTax, esiCovered: covered, moved,
   }
 }
+
+/** The taxable pay in the stored lines of one person. It uses the components as they were at the calculation. */
+export function taxableOf(lines: { code: string; kind: SalaryComponentKind; amount: Money }[], i: PersonInput) {
+  const taxable = new Set([...i.salaries.flatMap((s) => s.lines), ...i.extras].filter((l) => l.component.taxable).map((l) => l.component.code))
+  return sum(lines.filter((l) => l.kind === "EARNING" && taxable.has(l.code)).map((l) => l.amount))
+}

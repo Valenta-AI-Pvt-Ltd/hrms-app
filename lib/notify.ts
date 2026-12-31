@@ -1,3 +1,4 @@
+import type { Role } from "@prisma/client"
 import { mutable } from "@/lib/notice-types"
 import { unscopedPrisma } from "@/lib/prisma"
 
@@ -25,10 +26,10 @@ export function safeLink(link?: string | null): string | null {
 }
 
 /** Tells every active HR person in the workspace, except the one who did it. Best effort. */
-export async function notifyHr(n: Omit<Notice, "employeeId"> & { exceptUserId: string }) {
+export async function notifyHr(n: Omit<Notice, "employeeId"> & { exceptUserId: string; roles?: Role[] }) {
   try {
     const hr = await unscopedPrisma.user.findMany({
-      where: { orgId: n.orgId, isActive: true, role: { in: ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"] }, id: { not: n.exceptUserId } },
+      where: { orgId: n.orgId, isActive: true, role: { in: n.roles ?? ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"] }, id: { not: n.exceptUserId } },
       select: { id: true },
     })
     await unscopedPrisma.notification.createMany({

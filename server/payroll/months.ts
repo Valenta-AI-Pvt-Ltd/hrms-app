@@ -22,7 +22,7 @@ export async function listPeriods({ tx, actor }: PayrollContext) {
   const orgId = actor.orgId, now = await today(orgId)
   const [group, months, inputs] = await Promise.all([
     tx.payGroup.findFirst({ where: { orgId, active: true }, orderBy: { createdAt: "asc" } }),
-    tx.payrollPeriod.findMany({ where: { orgId }, orderBy: { month: "desc" }, take: 36 }),
+    tx.payrollPeriod.findMany({ where: { orgId }, orderBy: { month: "desc" }, take: 36, include: { runs: { where: { type: "REGULAR", status: { not: "CANCELLED" } }, select: { status: true } } } }),
     tx.payrollInput.groupBy({ by: ["periodId"], where: { orgId, status: { not: "CANCELLED" } }, _count: true }),
   ])
   const latest = months[0] && monthOf(isoDay(months[0].month)), next = latest ? addMonths(latest, 1) : monthOf(now)
@@ -31,7 +31,7 @@ export async function listPeriods({ tx, actor }: PayrollContext) {
     next: { month: next, ...usualDates(next, group?.cutoffDay ?? 25, group?.payDay ?? 1) },
     months: months.map((p) => {
       const cutoffDate = isoDay(p.cutoffDate), month = monthOf(isoDay(p.month))
-      return { id: p.id, month, name: monthName(month), cutoffDate, payDate: isoDay(p.payDate), state: stateOf(p.status, cutoffDate, now), inputs: inputs.find((i) => i.periodId === p.id)?._count ?? 0 }
+      return { id: p.id, month, name: monthName(month), cutoffDate, payDate: isoDay(p.payDate), state: stateOf(p.status, cutoffDate, now), inputs: inputs.find((i) => i.periodId === p.id)?._count ?? 0, run: p.runs[0]?.status ?? null }
     }),
   }
 }

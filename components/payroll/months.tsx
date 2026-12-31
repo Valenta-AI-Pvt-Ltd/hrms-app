@@ -17,6 +17,8 @@ const STATE: Record<MonthState, [string, string]> = {
   OPEN: ["Open for inputs", "bg-emerald-100 text-emerald-900"], PAST_CUTOFF: ["Cut-off date is over", "bg-amber-100 text-amber-900"],
   CLOSED: ["Inputs closed", "bg-brand-tint text-brand-dark"], DONE: ["Finished", "bg-page text-muted"],
 }
+/** The state of the calculated salaries, as every page calls it */
+export const RUN_STATUS: Record<string, string> = { DRAFT: "Not calculated", CALCULATING: "Calculating", FAILED: "The calculation stopped", REVIEW: "Ready to check", SUBMITTED: "Waits for approval", APPROVED: "Approved, not locked", LOCKED: "Locked", PAID: "Paid" }
 export const StateChip = ({ state }: { state: MonthState }) => <span className={cn("whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold", STATE[state][1])}>{STATE[state][0]}</span>
 
 /** The two pages of one month */
@@ -48,6 +50,7 @@ export function MonthList({ orgSlug, data, admin }: { orgSlug: string; data: Mon
               <Link href={`${base}/months/${m.month}`} className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-4 text-sm hover:bg-page sm:px-5">
                 <span className="w-40 text-base font-semibold text-ink">{m.name}</span>
                 <StateChip state={m.state} />
+                {m.run && <span className={m.run === "SUBMITTED" ? "font-semibold text-amber-800" : "text-muted"}>{RUN_STATUS[m.run]}</span>}
                 <span className="text-muted">Cut-off {show.day(m.cutoffDate)}</span>
                 <span className="text-muted">Pay day {show.day(m.payDate)}</span>
                 <span className="text-muted sm:ml-auto">{m.inputs} {m.inputs === 1 ? "input" : "inputs"}</span>

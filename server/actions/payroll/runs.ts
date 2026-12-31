@@ -1,8 +1,13 @@
 "use server"
 
+import type { z, ZodType } from "zod"
+import { notifyHr, notifyUser } from "@/lib/notify"
 import * as input from "@/lib/payroll/inputs"
-import { payrollAction, type PayrollResult } from "@/server/payroll/guard"
+import { unpaidDaysFor } from "@/server/loss-of-pay"
+import * as decisions from "@/server/payroll/decisions"
+import { payrollAction, payrollRead, type PayrollContext, type PayrollResult } from "@/server/payroll/guard"
 import { workSoon } from "@/server/payroll/jobs"
+import { monthName } from "@/server/payroll/months"
 import * as runs from "@/server/payroll/runs"
 
 export async function calculatePayroll(orgSlug: string, d: unknown): Promise<PayrollResult<{ runId: string }>> {
@@ -16,4 +21,45 @@ export async function openRunPerson(orgSlug: string, d: unknown): Promise<Payrol
 }
 export async function acceptPayrollWarning(orgSlug: string, d: unknown): Promise<PayrollResult> {
   return payrollAction(orgSlug, "acceptWarning", input.acceptInput, d, runs.acceptWarning)
+}
+
+// ---- Decisions
+
+/** Read before the decision, because the leave module works outside its transaction. Null: the decision itself says what is wrong. */
+async function daysNow(orgSlug: string, d: unknown) {
+  try {
+    const { runId } = input.lockInput.parse(d), { orgId, month } = await payrollRead(orgSlug, "getRun", (c) => decisions.peopleOfRun(c, runId))
+    return await unpaidDaysFor(orgId, month)
+  } catch { return null }
+}
+const LONG = 30_000
+
+type Tell = { to: "admins" | "preparer"; title: string }
+/** Runs a decision, then tells the people concerned. A notice never has an amount. */
+async function decide<I extends { reason?: string }>(orgSlug: string, op: "submitRun" | "decideRun" | "lockRun" | "unlockRun", schema: ZodType<I>, d: unknown, work: (c: PayrollContext, v: I) => ReturnType<typeof decisions.lockRun>, tell: (v: I, monthText: string) => Tell | null): Promise<PayrollResult> {
+  const after: (() => Promise<void>)[] = []
+  const r = await payrollAction(orgSlug, op, schema, d, async (c, v) => {
+    const { message, data } = await work(c, v), t = tell(v, monthName(data.month)), { orgId, userId } = c.actor
+    const notice = t && { orgId, type: "payroll", title: t.title, body: v.reason ? `Reason: ${v.reason}` : "Open the calculated salaries to see it.", link: `/${c.actor.orgSlug}/payroll/months/${data.month}/run` }
+    if (notice && t.to === "admins") after.push(() => notifyHr({ ...notice, exceptUserId: userId, roles: ["SUPER_ADMIN", "HR_ADMIN"] }))
+    if (notice && t.to === "preparer" && data.preparedById !== userId) after.push(() => notifyUser({ ...notice, userId: data.preparedById }))
+    return { message }
+  }, LONG)
+  if (r.ok) for (const f of after) await f()
+  return r
+}
+
+export async function submitPayroll(orgSlug: string, d: unknown): Promise<PayrollResult> {
+  const days = await daysNow(orgSlug, d)
+  return decide(orgSlug, "submitRun", input.submitInput as ZodType<z.infer<typeof input.submitInput> & { reason?: string }>, d, (c, v) => decisions.submitRun(c, v, days), (v, m) => v.submit ? { to: "admins", title: `The payroll of ${m} waits for approval` } : null)
+}
+export async function decidePayroll(orgSlug: string, d: unknown): Promise<PayrollResult> {
+  const days = await daysNow(orgSlug, d)
+  return decide(orgSlug, "decideRun", input.decideRunInput, d, (c, v) => decisions.decideRun(c, v, days), (v, m) => ({ to: "preparer", title: `The payroll of ${m} was ${v.approve ? "approved" : "sent back"}` }))
+}
+export async function lockPayroll(orgSlug: string, d: unknown): Promise<PayrollResult> {
+  return decide(orgSlug, "lockRun", input.lockInput as ZodType<z.infer<typeof input.lockInput> & { reason?: string }>, d, decisions.lockRun, () => null)
+}
+export async function unlockPayroll(orgSlug: string, d: unknown): Promise<PayrollResult> {
+  return decide(orgSlug, "unlockRun", input.unlockInput, d, decisions.unlockRun, (_, m) => ({ to: "admins", title: `The payroll of ${m} was unlocked` }))
 }

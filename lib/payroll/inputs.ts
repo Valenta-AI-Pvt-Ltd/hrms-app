@@ -75,3 +75,9 @@ export const importMonthInput = z.object({
 export const calculateInput = z.object({ periodId: id, employeeIds: z.array(id).min(1).max(200).optional() })
 export const runPersonInput = z.object({ runId: id, employeeId: id })
 export const acceptInput = z.object({ issueId: id, reason })
+const step = { runId: id, revision: z.number().int().positive() }
+export const submitInput = z.object({ ...step, submit: z.boolean() })
+export const decideRunInput = z.object({ ...step, approve: z.boolean(), reason: z.string().trim().max(300).optional() })
+  .refine((d) => d.approve || (d.reason ?? "").length >= 3, { message: "Write why you send it back", path: ["reason"] })
+export const lockInput = z.object(step)
+export const unlockInput = z.object({ ...step, reason })

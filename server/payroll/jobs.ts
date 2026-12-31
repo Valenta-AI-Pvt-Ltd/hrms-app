@@ -1,7 +1,7 @@
 import "server-only"
 import { createHash } from "node:crypto"
 import { after } from "next/server"
-import type { PayrollJob, Prisma } from "@prisma/client"
+import type { PayrollJob, PayrollRun, Prisma } from "@prisma/client"
 import { isoDay } from "@/lib/dates"
 import { calculate, type Result } from "@/lib/payroll/calculate"
 import { monthOf } from "@/lib/payroll/dates"
@@ -10,6 +10,7 @@ import { unscopedPrisma } from "@/lib/prisma"
 import { unpaidDaysFor } from "@/server/loss-of-pay"
 import { withPayroll, type PayrollTx } from "@/server/payroll/db"
 import { readPeople, type InputCopy, type Problem, type Read } from "@/server/payroll/person-input"
+import { worksIn } from "@/server/payroll/months"
 import { ruleRows } from "@/server/payroll/rules"
 import { lock, newId, toDay } from "@/server/payroll/structures"
 
@@ -74,6 +75,28 @@ function result(p: Read, rules: Awaited<ReturnType<typeof ruleRows>>, changePct:
   }
 }
 
+/** The lines of a result as they are stored, and the fingerprints that show a change. */
+function stored(p: Read, r: Result) {
+  const own = r.lines.map((l, position) => ({ componentCode: l.code, name: l.name, kind: l.kind, amount: text(l.amount), forMonth: toDay(l.forMonth), trace: l.trace as Prisma.InputJsonObject, ruleId: l.ruleId ?? null, inputId: l.inputId ?? null, position }))
+  return { own, inputHash: hash([p.person.joined, p.input]), resultHash: r.ok ? hash(own) : null }
+}
+
+/** Calculates everybody again without saving, and names the people whose result would be another one. */
+export async function changedPeople(tx: PayrollTx, run: PayrollRun, month: string, days: Awaited<ReturnType<typeof unpaidDaysFor>>): Promise<string[]> {
+  const orgId = run.orgId, rules = await ruleRows(tx, orgId)
+  const old = new Map((await tx.$queryRaw<{ id: string; name: string; input: string; result: string | null }[]>`
+    SELECT "employeeId" AS id, "inputCopy"->'person'->>'name' AS name, "inputCopy"->>'hash' AS input, "resultHash" AS result FROM payroll_run_employees WHERE "orgId" = ${orgId} AND "runId" = ${run.id}`).map((o) => [o.id, o]))
+  const ids = (await tx.employee.findMany({ where: { orgId, ...worksIn(month) }, select: { id: true }, orderBy: { id: "asc" } })).map((e) => e.id), changed: string[] = []
+  for (let i = 0; i < ids.length; i += 200) {
+    for (const p of await readPeople(tx, orgId, { id: run.periodId, month }, ids.slice(i, i + 200), days)) {
+      const before = old.get(p.employeeId), { r } = result(p, rules, D(0)), now = r && stored(p, r)
+      old.delete(p.employeeId)
+      if (before?.input !== now?.inputHash || (before?.result ?? null) !== (now?.resultHash ?? null)) changed.push(p.person.name)
+    }
+  }
+  return [...changed, ...[...old.values()].map((o) => o.name)] // the rest is no longer paid in this month
+}
+
 async function calculatePart(orgId: string, job: PayrollJob) {
   const runId = job.runId!, { employeeIds } = job.payload as { employeeIds: string[] }
   const run = await withPayroll(orgId, (tx) => tx.payrollRun.findFirstOrThrow({ where: { id: runId, orgId }, include: { period: true } }))
@@ -98,12 +121,11 @@ async function calculatePart(orgId: string, job: PayrollJob) {
         issues.push({ orgId, runId, employeeId: p.employeeId, ...i, ...(old ? { acceptedById: old.acceptedById, acceptReason: old.acceptReason, acceptedAt: old.acceptedAt } : {}) })
       }
       if (!r) continue
-      const copy: InputCopy = { hash: hash([p.person.joined, p.input]), person: p.person, input: p.input }
-      const own = r.lines.map((l, position) => ({ componentCode: l.code, name: l.name, kind: l.kind, amount: text(l.amount), forMonth: toDay(l.forMonth), trace: l.trace as Prisma.InputJsonObject, ruleId: l.ruleId ?? null, inputId: l.inputId ?? null, position }))
+      const { own, inputHash, resultHash } = stored(p, r), copy: InputCopy = { hash: inputHash, person: p.person, input: p.input }
       rows.push({
         id, orgId, runId, employeeId: p.employeeId, inputCopy: JSON.parse(JSON.stringify(copy)), daysInMonth: r.daysInMonth, paidDays: r.paidDays, unpaidDays: r.unpaidDays,
         gross: text(r.gross), deductions: text(r.deductions), reimbursements: text(r.reimbursements), net: text(r.net), employerCost: text(r.employerCost),
-        resultHash: r.ok ? hash(own) : null, calculatedAt: now,
+        resultHash, calculatedAt: now,
       })
       lines.push(...own.map((l) => ({ ...l, orgId, runEmployeeId: id })))
     }
