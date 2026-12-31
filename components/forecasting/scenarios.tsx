@@ -1,7 +1,7 @@
 "use client"
 
-import { useState } from "react"
-import { ChevronDown, RotateCcw, Trash2, TrendingUp, TriangleAlert, UserMinus, UserPlus, type LucideIcon } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { CalendarDays, Check, ChevronDown, RotateCcw, Trash2, TrendingUp, TriangleAlert, UserMinus, UserPlus, type LucideIcon } from "lucide-react"
 import { useDisplay } from "@/components/display-provider"
 import { AMBER, ForecastChart } from "@/components/forecasting/forecast-chart"
 import { headBtn, headMain } from "@/components/analytics/module-head"
@@ -53,14 +53,9 @@ export function Scenarios({ orgSlug, forecastId, result, saved, start, upto }: {
         </header>
         <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-3">
           <Slide id="hires" icon={UserPlus} label="Hire extra people" value={a.hires} min={0} max={500} unit="people" set={(v) => set("hires", v)} hint={a.hires ? `${a.hires} more people from ${month(hireMonth)}` : "No extra hires"}>
-            <label className="mt-3 flex items-center justify-between gap-2 text-[13px] font-semibold text-ink">Starting in
-              <span className="relative">
-                <select value={hireMonth} onChange={(e) => set("hireMonth", Number(e.target.value))} className="h-9 cursor-pointer appearance-none rounded-lg border border-gray-300 bg-white pl-3 pr-9 text-sm font-semibold text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20">
-                  {ahead.map((p, i) => <option key={p.day} value={start + i + 1}>{show.day(p.day, { month: "long", year: "numeric" })}</option>)}
-                </select>
-                <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-              </span>
-            </label>
+            <div className="mt-3 flex items-center justify-between gap-2 text-[13px] font-semibold text-ink"><span id="hire-month-label">Starting in</span>
+              <MonthPick labelledBy="hire-month-label" value={hireMonth} set={(v) => set("hireMonth", v)} months={ahead.map((p, i) => ({ value: start + i + 1, day: p.day }))} show={show} />
+            </div>
           </Slide>
           <Slide id="leaving" icon={UserMinus} label="People leaving, compared with the forecast" value={a.attritionPct} min={-50} max={200} unit="%" set={(v) => set("attritionPct", v)} hint={a.attritionPct ? `${Math.abs(a.attritionPct)}% ${a.attritionPct > 0 ? "more" : "fewer"} than expected` : "As many as expected"} />
           <Slide id="growth" icon={TrendingUp} label="Growth of the whole group by the end" value={a.growthPct} min={-50} max={200} unit="%" set={(v) => set("growthPct", v)} hint={a.growthPct ? `${a.growthPct > 0 ? "Grows" : "Shrinks"} ${Math.abs(a.growthPct)}% by ${month(all.length)}` : "No extra growth"} />
@@ -106,6 +101,52 @@ export function Scenarios({ orgSlug, forecastId, result, saved, start, upto }: {
     </div>
   )
 }
+/** Months in a grid under their year, instead of a long list */
+function MonthPick({ value, set, months, show, labelledBy }: { value: number; set: (v: number) => void; months: { value: number; day: string }[]; show: ReturnType<typeof useDisplay>; labelledBy: string }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const out = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false) }
+    document.addEventListener("mousedown", out); document.addEventListener("keydown", esc)
+    return () => { document.removeEventListener("mousedown", out); document.removeEventListener("keydown", esc) }
+  }, [open])
+  const picked = months.find((m) => m.value === value) ?? months[0]
+  const years = [...new Set(months.map((m) => m.day.slice(0, 4)))]
+  return (
+    <div ref={box} className="relative">
+      <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-labelledby={labelledBy + " hire-month-value"} onClick={() => setOpen(!open)}
+        className={cn("flex h-9 items-center gap-2 rounded-lg border bg-white pl-3 pr-2.5 text-sm font-semibold text-ink hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-brand/20", open ? "border-brand ring-2 ring-brand/20" : "border-gray-300")}>
+        <CalendarDays aria-hidden className="h-4 w-4 text-brand" />
+        <span id="hire-month-value">{picked && show.day(picked.day, { month: "short", year: "numeric" })}</span>
+        <ChevronDown aria-hidden className={cn("h-4 w-4 text-muted transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <div role="dialog" aria-label="Choose the first month" className="absolute right-0 top-full z-20 mt-2 w-[17.5rem] rounded-xl border border-line bg-white p-3 shadow-lg">
+          {years.map((y) => (
+            <div key={y} className="mb-2 last:mb-0">
+              <p className="mb-1.5 px-1 text-xs font-bold text-muted">{y}</p>
+              <div className="grid grid-cols-4 gap-1.5">
+                {months.filter((m) => m.day.startsWith(y)).map((m, k) => {
+                  const on = m.value === value, col = ((Number(m.day.slice(5, 7)) - 1) % 4) + 1
+                  return (
+                    <button key={m.value} type="button" aria-pressed={on} aria-label={show.day(m.day, { month: "long", year: "numeric" })} onClick={() => { set(m.value); setOpen(false) }} style={k === 0 ? { gridColumnStart: col } : undefined}
+                      className={cn("flex h-9 items-center justify-center gap-1 rounded-lg text-[13px] font-semibold", on ? "bg-brand text-white" : "text-ink hover:bg-brand/10")}>
+                      {on && <Check aria-hidden className="h-3.5 w-3.5" />}{show.day(m.day, { month: "short" })}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
+          <p className="mt-2 border-t border-[#f1f3f5] px-1 pt-2 text-xs text-muted">The extra people count from this month on.</p>
+        </div>
+      )}
+    </div>
+  )
+}
+
 const Total = ({ label, value, note, warn }: { label: string; value: string; note: string; warn?: boolean }) => (
   <div className="flex min-h-[118px] flex-col gap-1.5 rounded-2xl border border-line bg-white px-5 py-[18px]">
     <dt className="text-[13px] font-semibold text-muted">{label}</dt>
