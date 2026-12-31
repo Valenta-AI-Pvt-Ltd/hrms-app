@@ -1,6 +1,6 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { ArrowLeft, ArrowRight, CalendarCheck2, Plane, UserMinus, Users, type LucideIcon } from "lucide-react"
+import { ArrowLeft, ArrowRight, CalendarCheck2, CalendarRange, Plane, UserMinus, Users, type LucideIcon } from "lucide-react"
 import { ChartCard } from "@/components/analytics/chart-card"
 import { ForecastChart, GREEN } from "@/components/forecasting/forecast-chart"
 import { Choice, ForecastHeader, RangePick, Segments } from "@/components/forecasting/frame"
@@ -211,6 +211,9 @@ function MetricView({ c, metric, page }: { c: Ctx; metric: Metric; page: Of<"met
     count = r.ahead.indexOf(ahead.at(-1)!) + 1
   }
   const longDay = (d: string) => show.day(d, step === "month" ? { month: "long", year: "numeric" } : { day: "numeric", month: "short", year: "numeric" })
+  // How long the shown part is: months, weeks, or calendar weeks of working days
+  const shownSteps = metric === "attendance" ? new Set(ahead.map((a) => mondayOfDay(a.day))).size : ahead.length
+  const spanName = ahead.length ? aheadName(metric, shownSteps) : ""
   const period = custom && ahead.length ? `from ${longDay(ahead[0].day)} to ${longDay(ahead.at(-1)!.day)}` : undefined
   const planned = ahead.length ? (r?.planned ?? []).filter((p) => p.day >= ahead[0].day && p.day <= ahead.at(-1)!.day) : []
   const inRange = page.later.filter((l) => { const a = r?.ahead.find((x) => x.day === l.day); return a && l.value >= a.low80 && l.value <= a.high80 }).length
@@ -225,7 +228,8 @@ function MetricView({ c, metric, page }: { c: Ctx; metric: Metric; page: Of<"met
     <>
       {past && f && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-brand/5 px-4 py-2.5 text-sm text-ink"><span>You are looking at an older forecast, made {show.on(f.madeOn)}.</span><Link href={linkTo(c, "history")} className="inline-flex items-center gap-1.5 font-semibold text-brand hover:underline"><ArrowLeft className="h-4 w-4" aria-hidden /> History</Link></div>}
       {!past && (
-        <div className="flex flex-wrap gap-3">
+        <div className="rounded-2xl border border-line bg-white px-4 pb-3 pt-3.5">
+        <div className="flex flex-wrap items-end gap-3">
           {c.w.groups.length > 1 && <Department c={c} />}
           {r && (() => {
             // Each choice says where it ends, so nobody has to count months
@@ -234,12 +238,13 @@ function MetricView({ c, metric, page }: { c: Ctx; metric: Metric; page: Of<"met
             return (
               <>
                 <Segments label="How far ahead" name="ahead" value={custom ? "custom" : String(count)} custom
-                  options={METRICS[metric].ahead.map((n) => { const ok = reaches(metric, r.ahead, n); return { value: String(n), label: aheadName(metric, n), off: !ok, hint: ok ? `Until ${endOf(n)}` : "Needs more history" } })}
-                  note={ahead.length ? `Showing ${longDay(ahead[0].day)} to ${longDay(ahead.at(-1)!.day)}` : undefined} />
-                {custom && <RangePick options={marks.map((k) => ({ value: k, label: markName(k) }))} from={from} to={to} />}
+                  options={METRICS[metric].ahead.map((n) => { const ok = reaches(metric, r.ahead, n); return { value: String(n), label: aheadName(metric, n), off: !ok, hint: ok ? `Until ${endOf(n)}` : "Needs more history" } })} />
+                {custom && <RangePick options={marks.map((k) => ({ value: k, label: markName(k) }))} from={from} to={to} length={spanName} />}
               </>
             )
           })()}
+        </div>
+        {r && ahead.length > 0 && <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[#f1f3f5] pt-2.5 text-[13px] text-muted"><CalendarRange aria-hidden className="h-4 w-4 text-brand" />Showing <b className="font-semibold text-ink">{longDay(ahead[0].day)}</b> to <b className="font-semibold text-ink">{longDay(ahead.at(-1)!.day)}</b>{spanName && <span className="rounded-full bg-page px-2 py-0.5 text-xs font-semibold text-[#374151]">{spanName}</span>}</p>}
         </div>
       )}
       {metric === "attrition" && <p className="text-[13px] text-muted">This is about groups. It does not say who will leave. Reasons for leaving and length of service are in <Link href={`/${c.orgSlug}/analytics/workforce`} className="font-semibold text-brand hover:underline">Analytics, Workforce</Link>.</p>}

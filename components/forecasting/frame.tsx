@@ -3,7 +3,7 @@
 import { useEffect } from "react"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { ChevronDown, Download, History, Info, RefreshCw } from "lucide-react"
+import { ArrowRight, CalendarRange, ChevronDown, Download, History, Info, RefreshCw } from "lucide-react"
 import { headBtn, headMain, ModuleHead } from "@/components/analytics/module-head"
 import { RunMessage } from "@/components/ui/run-message"
 import { useRun } from "@/components/use-run"
@@ -94,28 +94,31 @@ export function Segments({ label, name, value, options, custom, note }: { label:
   )
 }
 
-/** From and to inside the forecast, kept in the address. A start after the end moves the end along. */
-export function RangePick({ options, from, to }: { options: { value: string; label: string }[]; from: string; to: string }) {
+/** From and to inside the forecast, as one box, kept in the address. A start after the end moves the end along. */
+export function RangePick({ options, from, to, length }: { options: { value: string; label: string }[]; from: string; to: string; length?: string }) {
   const path = usePathname(), sp = useSearchParams(), router = useRouter()
   const set = (f: string, t: string) => {
     const next = new URLSearchParams(sp.toString())
     next.set("ahead", "custom"); next.set("from", f); next.set("to", t < f ? f : t)
     router.push(`${path}?${next}`, { scroll: false })
   }
-  const box = "block h-10 max-w-full cursor-pointer appearance-none rounded-xl border border-gray-300 bg-white pl-3.5 pr-11 text-sm font-normal text-ink hover:border-gray-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
-  const pickOne = (label: string, value: string, change: (v: string) => void, list: { value: string; label: string }[]) => (
-    <label className="text-xs font-semibold text-muted">{label}
-      <span className="relative mt-1 block w-fit max-w-full">
-        <select value={value} onChange={(e) => change(e.target.value)} className={box}>{list.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
-        <ChevronDown aria-hidden className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-      </span>
+  const part = (label: string, value: string, change: (v: string) => void, list: { value: string; label: string }[]) => (
+    <label className="relative flex h-full items-center gap-1.5 rounded-lg pl-2.5 pr-7 hover:bg-page focus-within:ring-2 focus-within:ring-brand/25">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">{label}</span>
+      <select value={value} onChange={(e) => change(e.target.value)} className="h-full cursor-pointer appearance-none bg-transparent text-sm font-semibold text-ink focus:outline-none">{list.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+      <ChevronDown aria-hidden className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-muted" />
     </label>
   )
   return (
-    <div className="flex flex-wrap items-end gap-2">
-      {pickOne("From", from, (v) => set(v, to), options)}
-      <span aria-hidden className="pb-2.5 text-muted">→</span>
-      {pickOne("To", to, (v) => set(from, v), options.filter((o) => o.value >= from))}
+    <div className="text-xs font-semibold text-muted">
+      <span>Range</span>
+      <div className="mt-1 flex min-h-10 flex-wrap items-center gap-1 rounded-xl border border-brand/40 bg-white p-1 shadow-[0_0_0_3px_rgba(58,90,140,0.08)]">
+        <CalendarRange aria-hidden className="ml-1.5 h-4 w-4 text-brand" />
+        <span className="flex h-8 items-center">{part("From", from, (v) => set(v, to), options)}</span>
+        <ArrowRight aria-hidden className="h-3.5 w-3.5 text-muted" />
+        <span className="flex h-8 items-center">{part("To", to, (v) => set(from, v), options.filter((o) => o.value >= from))}</span>
+        {length && <span className="mr-1 rounded-full bg-brand-tint px-2 py-0.5 text-xs font-semibold text-[#2e4a75]">{length}</span>}
+      </div>
     </div>
   )
 }

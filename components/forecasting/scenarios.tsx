@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { RotateCcw, Trash2, TriangleAlert } from "lucide-react"
+import { ChevronDown, RotateCcw, Trash2, TrendingUp, TriangleAlert, UserMinus, UserPlus, type LucideIcon } from "lucide-react"
 import { useDisplay } from "@/components/display-provider"
 import { AMBER, ForecastChart } from "@/components/forecasting/forecast-chart"
 import { headBtn, headMain } from "@/components/analytics/module-head"
@@ -43,31 +43,38 @@ export function Scenarios({ orgSlug, forecastId, result, saved }: { orgSlug: str
   return (
     <div className="space-y-4">
       <p className="flex items-center gap-2.5 rounded-xl bg-[#fdf1e3] px-4 py-3 text-sm text-[#7a3b06]"><TriangleAlert className="h-[18px] w-[18px] flex-shrink-0" aria-hidden /><span><b className="font-bold">You are changing assumptions. This is not a forecast.</b> The amber line is arithmetic on top of the forecast.</span></p>
+      <form className="rounded-2xl border border-line bg-white" onSubmit={(e) => { e.preventDefault(); run(() => saveScenario(orgSlug, { forecastId, name, assumptions: { ...a, hireMonth: Math.min(a.hireMonth, ahead.length) } }), () => setName("")) }}>
+        <header className="flex flex-wrap items-end justify-between gap-2 px-5 pb-1 pt-4">
+          <div><h2 className="text-base font-bold text-ink">What if…</h2><p className="mt-0.5 text-[13px] text-muted">Move a slider or type a number. The chart and the figures follow at once.</p></div>
+          <button type="button" onClick={() => setA(NO_CHANGE)} disabled={!changed} className={headBtn}><RotateCcw aria-hidden /> Reset</button>
+        </header>
+        <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-3">
+          <Slide id="hires" icon={UserPlus} label="Hire extra people" value={a.hires} min={0} max={500} unit="people" set={(v) => set("hires", v)} hint={a.hires ? `${a.hires} more people from ${month(a.hireMonth)}` : "No extra hires"}>
+            <label className="mt-3 flex items-center justify-between gap-2 text-[13px] font-semibold text-ink">Starting in
+              <span className="relative">
+                <select value={Math.min(a.hireMonth, ahead.length)} onChange={(e) => set("hireMonth", Number(e.target.value))} className="h-9 cursor-pointer appearance-none rounded-lg border border-gray-300 bg-white pl-3 pr-9 text-sm font-semibold text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20">
+                  {ahead.map((p, i) => <option key={p.day} value={i + 1}>{show.day(p.day, { month: "long", year: "numeric" })}</option>)}
+                </select>
+                <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+              </span>
+            </label>
+          </Slide>
+          <Slide id="leaving" icon={UserMinus} label="People leaving, compared with the forecast" value={a.attritionPct} min={-50} max={200} unit="%" set={(v) => set("attritionPct", v)} hint={a.attritionPct ? `${Math.abs(a.attritionPct)}% ${a.attritionPct > 0 ? "more" : "fewer"} than expected` : "As many as expected"} />
+          <Slide id="growth" icon={TrendingUp} label="Growth of the whole group by the end" value={a.growthPct} min={-50} max={200} unit="%" set={(v) => set("growthPct", v)} hint={a.growthPct ? `${a.growthPct > 0 ? "Grows" : "Shrinks"} ${Math.abs(a.growthPct)}% by ${month(ahead.length)}` : "No extra growth"} />
+        </div>
+        <footer className="flex flex-wrap items-end gap-3 border-t border-[#f1f3f5] px-5 py-4">
+          <label className="min-w-[14rem] flex-1 text-[13px] font-semibold text-ink">Name of this scenario<input id="scenario-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required placeholder="For example: New office in June" className={fieldCls} /></label>
+          <button type="submit" disabled={pending || !changed} className={headMain}>{pending ? "Saving…" : "Save scenario"}</button>
+          <p className="w-full text-xs text-muted">Payroll cost is not available yet. {changed ? `Your change: ${words(a, month)}.` : "Nothing changed yet."}</p>
+          <div className="w-full"><RunMessage message={message} /></div>
+        </footer>
+      </form>
       <dl aria-live="polite" className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Total label={`Forecast, ${month(ahead.length)}`} value={n(base[end])} note={lowEnd !== undefined ? `Likely ${n(lowEnd)} to ${n(highEnd)}` : ""} />
         <Total label={`Your scenario, ${month(ahead.length)}`} value={n(values[end])} note="No range: this is arithmetic" warn />
         <Total label="Difference" value={difference > 0 ? `+${n(difference)}` : difference < 0 ? `−${n(-difference)}` : "0"} note={difference === 0 ? "Same as the forecast" : "People compared with the forecast"} />
       </dl>
-      <div className="flex flex-wrap items-start gap-4">
-        <div className="min-w-0 flex-[999_1_520px]"><ForecastChart metric="headcount" title="Headcount with your scenario" sub="Amber long dashes: your scenario. It has no range." actual={actual.slice(-12)} ahead={ahead} extra={lines} /></div>
-        <form className="flex-[1_1_300px] space-y-4 rounded-2xl border border-line bg-white p-5" onSubmit={(e) => { e.preventDefault(); run(() => saveScenario(orgSlug, { forecastId, name, assumptions: { ...a, hireMonth: Math.min(a.hireMonth, ahead.length) } }), () => setName("")) }}>
-          <h2 className="text-base font-bold text-ink">Assumptions</h2>
-          <Slide id="hires" label="Hire extra people" value={a.hires} min={0} max={500} unit="people" set={(v) => set("hires", v)} />
-          <fieldset>
-            <legend className="text-[13px] font-semibold text-ink">Starting in</legend>
-            <div className="mt-1.5 flex flex-wrap gap-1.5">{ahead.map((p, i) => { const on = Math.min(a.hireMonth, ahead.length) === i + 1; return <button key={p.day} type="button" aria-pressed={on} onClick={() => set("hireMonth", i + 1)} className={cn("min-h-9 min-w-12 rounded-[10px] border px-2.5 text-[13px] font-semibold", on ? "border-amber-600 bg-[#fdf1e3] text-[#7a3b06]" : "border-gray-300 bg-white text-ink hover:border-amber-600")}>{show.day(p.day, { month: "short" })}</button> })}</div>
-          </fieldset>
-          <Slide id="leaving" label="People leaving, compared with forecast" value={a.attritionPct} min={-50} max={200} unit="%" set={(v) => set("attritionPct", v)} />
-          <Slide id="growth" label="Growth of the whole group by the last month" value={a.growthPct} min={-50} max={200} unit="%" set={(v) => set("growthPct", v)} />
-          <p className="flex items-center justify-between rounded-[10px] bg-[#f8fafb] px-3 py-2.5 text-[13px] text-muted"><span>Payroll</span><span>Not available</span></p>
-          <label className="block text-[13px] font-semibold text-ink">Name of this scenario<input id="scenario-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required placeholder="For example: New office in June" className={fieldCls} /></label>
-          <RunMessage message={message} />
-          <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={pending || !changed} className={cn(headMain, "flex-1 justify-center")}>{pending ? "Saving…" : "Save scenario"}</button>
-            <button type="button" onClick={() => setA(NO_CHANGE)} disabled={!changed} className={headBtn}><RotateCcw aria-hidden /> Reset to the forecast</button>
-          </div>
-        </form>
-      </div>
+      <ForecastChart metric="headcount" title="Headcount with your scenario" sub="Amber long dashes: your scenario. It has no range." actual={actual.slice(-12)} ahead={ahead} extra={lines} />
       <section className="overflow-hidden rounded-2xl border border-line bg-white">
         <header className="px-5 pb-2.5 pt-[18px]"><h2 className="text-base font-bold text-ink">Saved scenarios</h2><p className="mt-0.5 text-[13px] text-muted">Select up to 3 to compare on the chart. Each keeps the forecast it was made with.</p></header>
         {saved.length === 0 ? <p className="px-5 pb-6 pt-2 text-center text-sm text-muted">Nothing saved yet. Change an assumption and save it.</p> : (
@@ -104,17 +111,20 @@ const Total = ({ label, value, note, warn }: { label: string; value: string; not
   </div>
 )
 
-/** A slider and a number box for the same value. The box never leaves the limits. */
-function Slide({ id, label, value, min, max, unit, set }: { id: string; label: string; value: number; min: number; max: number; unit: string; set: (v: number) => void }) {
+/** One assumption as a small card: a number box beside its name, a slider under it, and what it means in words. */
+function Slide({ id, icon: Icon, label, value, min, max, unit, set, hint, children }: { id: string; icon: LucideIcon; label: string; value: number; min: number; max: number; unit: string; set: (v: number) => void; hint?: string; children?: React.ReactNode }) {
   const safe = (v: string) => set(Math.min(max, Math.max(min, Math.round(Number(v)) || 0)))
+  const on = value !== 0
   return (
-    <div>
-      <label htmlFor={`${id}-box`} className="block text-[13px] font-semibold text-ink">{label}</label>
-      <div className="mt-1.5 flex items-center gap-3">
-        <input type="range" aria-label={label} min={min} max={max} value={value} onChange={(e) => safe(e.target.value)} className="h-6 min-w-0 flex-1 accent-brand" />
-        <input id={`${id}-box`} type="number" min={min} max={max} value={value} onChange={(e) => safe(e.target.value)} className="h-10 w-20 rounded-xl border border-gray-300 px-2 text-right text-sm tabular-nums text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20" />
+    <div className={cn("rounded-xl border p-4 transition-colors", on ? "border-amber-300 bg-[#fffaf3]" : "border-line bg-page/50")}>
+      <div className="flex items-start justify-between gap-3">
+        <label htmlFor={`${id}-box`} className="flex items-center gap-2 text-[13px] font-semibold leading-snug text-ink"><span aria-hidden className={cn("flex h-7 w-7 flex-none items-center justify-center rounded-lg", on ? "bg-amber-100 text-amber-800" : "bg-white text-[#2e4a75]")}><Icon className="h-4 w-4" /></span>{label}</label>
+        <span className="flex flex-none items-center gap-1"><input id={`${id}-box`} type="number" min={min} max={max} value={value} onChange={(e) => safe(e.target.value)} className="h-9 w-[4.5rem] rounded-lg border border-gray-300 bg-white px-2 text-right text-sm font-semibold tabular-nums text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20" /><span className="text-xs text-muted">{unit === "%" ? "%" : ""}</span></span>
       </div>
-      <p className="mt-0.5 text-xs text-muted">{min} to {max} {unit}</p>
+      <input type="range" aria-label={label} min={min} max={max} value={value} onChange={(e) => safe(e.target.value)} className="mt-3 h-6 w-full accent-brand" />
+      <div className="flex justify-between text-[11px] text-muted"><span>{min}{unit === "%" ? "%" : ""}</span><span>{max}{unit === "%" ? "%" : ` ${unit}`}</span></div>
+      {hint && <p className={cn("mt-1.5 text-xs", on ? "font-semibold text-[#92400e]" : "text-muted")}>{hint}</p>}
+      {children}
     </div>
   )
 }
