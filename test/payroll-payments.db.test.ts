@@ -108,9 +108,9 @@ describe.skipIf(!enabled)("Payment, returns, reports and journal", () => {
     expect((await (await A()).holdSalary(slug, { hold: true, runEmployeeId: own, reason: "My own" })).message).toContain("yourself")
   })
 
-  it("needs a second admin, and refuses when bank details changed", async () => {
+  it("needs a Super Admin, and refuses when bank details changed", async () => {
     as("admin"); let b = (await payment()).batches[0]
-    expect((await (await A()).releaseBatch(slug, { batchId: b.id })).message).toContain("Another person")
+    expect((await (await A()).releaseBatch(slug, { batchId: b.id })).message).toBe("You do not have permission to do this")
     expect((await file(b.id)).status).toBe(409); expect((await result(b.id, { kind: "ALL", reference: "UTR1", failed: [] })).ok).toBe(false)
     await setBank("hrm", { accountNumber: "999988887777" })
     as("boss"); expect((await (await A()).releaseBatch(slug, { batchId: b.id })).message).toContain("Bank details changed")

@@ -25,7 +25,7 @@ The screens are Payroll > Months, Salaries, Claims, Loans, Arrears, Leavers, Pay
 ## Decisions
 
 - First state: Maharashtra. First month: April 2027.
-- One admin prepares, another one approves: a Super Admin or an HR Admin. One person may do both only with `PayrollSetting.onePersonApproval`, and the run shows it.
+- An admin prepares, and a Super Admin approves: each salary change, each month or settlement with its lock, and each bank payment. The Super Admin must be another person than the one who prepared it. One Super Admin may do both only with `PayrollSetting.onePersonApproval`, and the run shows it.
 - HR Managers do not see salaries.
 - PF up to the wage ceiling, with an option for each person.
 - Contractors are not paid here.
@@ -56,14 +56,14 @@ An operation that forgets `allow()` or `log()` when its row needs them fails, an
 
 The audit log drops fields with names such as `hash` or `token`. Call the hash of a bank file `fingerprint`.
 
-Nobody can change their own salary, so a company with one admin needs a second admin for that person's salary. "One person may approve" does not change this.
+Nobody can change their own salary, and only a Super Admin approves salaries. So the salary of a Super Admin needs a second Super Admin. "One person may approve" does not change this.
 
 The scheduler route comes with phase 8. It has no signed-in person, so it is not in the list.
 
 ## Structures and salaries
 
 - A structure has versions, each with a start date. A saved version never changes. A salary uses the version that is valid on its first day, and people move to a newer version with their next salary.
-- A salary is a request until another admin approves it. A new request replaces the one that waits. After approval the earlier salary ends the day before.
+- A salary is a request until a Super Admin approves it. A new request replaces the one that waits. After approval the earlier salary ends the day before.
 - An approved salary cannot be changed or removed, also when it was a mistake: enter a new one from a later date. Two salaries cannot start on the same day.
 - The import first shows every change, then saves all rows or none.
 - "Employer contributions in the CTC" (`EMPLOYER_SHARE`) is the company's choice on the first screen. It is a fixed amount, ₹3,250, which is 13% of the PF ceiling. For wages below the ceiling, change it for that person. The preview says when it does not match.
@@ -105,11 +105,11 @@ Not there yet: only regular payrolls. April 2027 cannot be calculated until the 
 
 - **Send.** Any admin, when the inputs are closed and no `BLOCKING` problem is left. Open warnings do not stop it, but both people see how many there are.
 - **Compare.** Before it is sent and before it is approved, `changedPeople()` calculates everybody again without saving. If one result or input is different, it is refused and the people are named. So a leave that changes while a payroll waits means: send back, calculate again.
-- **Two people.** Neither the person who sent it nor the one who started the last calculation may approve, send back or lock. They can only take it back while it waits. With "One person may approve" they may, and the page shows it.
+- **Two people.** Only a Super Admin approves, sends back and locks. Neither the person who sent it nor the one who started the last calculation may approve, send back or lock. They can only take it back while it waits. With "One person may approve" they may, and the page shows it.
 - **Lock.** Closes the month, writes one row for each person in `tax_ledgers` (the next months of the tax year start from it), and marks the inputs as paid.
 - **Unlock.** Super Admin only, with a reason and a sign-in of the last 30 minutes. Refused when a later month was sent, approved or locked, or when a bank payment exists. It removes the tax rows and the salary holds, says how many holds there were, and needs a new approval.
 - **Old pages.** Each decision sends the `revision` of the run. An older one is refused.
-- **Notices.** Admins hear about a payroll that waits and about an unlock. The preparer hears about the decision. Notices never contain an amount.
+- **Notices.** Super Admins hear about a payroll that waits. All admins hear about an unlock. The preparer hears about the decision. Notices never contain an amount.
 
 - **Payslips.** An unlock takes the published payslips of that month back. They must be published again after the next lock.
 
@@ -198,7 +198,7 @@ Code: `server/payroll/settlements.ts`, `lib/payroll/settlement.ts`. Page: Payrol
 
 Code: `server/payroll/payments.ts`, `lib/payroll/bank-files.ts`. Page: Payroll > Payments.
 
-- **Order.** Locked payroll > an admin makes a payment (`PayoutBatch`) > another admin releases it > the file is downloaded > somebody records what the bank did. Release, download and a new bank account need a sign-in of the last 30 minutes. None of it works in a sandbox.
+- **Order.** Locked payroll > an admin makes a payment (`PayoutBatch`) > a Super Admin, another person, releases it > the file is downloaded > somebody records what the bank did. Release, download and a new bank account need a sign-in of the last 30 minutes. None of it works in a sandbox.
 - **Who is in it.** Everybody with a net salary above zero who is not in a payment, not on hold, and has an account number and an IFSC code. The page says why somebody is left out.
 - **Changed bank details.** The payment keeps a mark of all accounts and amounts (`fileHash`, an HMAC). The release and the download compare it. Each payment also keeps a mark of its own account and IFSC code. The person who releases sees "First payment" or "New account".
 - **Who changed it.** A person whose bank details HR changed gets a notice. The admin who changed the account of somebody since the last payment cannot release the payment with that person, unless one person may approve.

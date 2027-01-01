@@ -51,7 +51,7 @@ describe.skipIf(!enabled)("Payroll approval", () => {
       await db.taxLedger.create({ data: { orgId, employeeId: e.id, taxYear: "2026-27", month: day("2026-12-01"), source: "IMPORT", taxableIncome: 1350000, taxDeducted: 109350 } })
       people[k] = { userId: user.id, orgId, orgSlug: slug, role, employeeId: e.id }
     }
-    await add("boss", "SUPER_ADMIN"); await add("admin", "HR_ADMIN"); await add("second", "HR_ADMIN"); await add("hrm", "HR_MANAGER"); await add("asha", "EMPLOYEE")
+    await add("boss", "SUPER_ADMIN"); await add("admin", "HR_ADMIN"); await add("second", "SUPER_ADMIN"); await add("hrm", "HR_MANAGER"); await add("asha", "EMPLOYEE")
     const parts: { id: string }[] = []
     for (const [code, taxable] of [["BASIC", true], ["SPECIAL", true], ["MEAL", false], ["BONUS", true]] as const) parts.push(await db.salaryComponent.create({ data: { orgId, code, name: code, kind: "EARNING", wageClass: "WAGE", taxable } }))
     bonus = parts[3].id
@@ -96,11 +96,14 @@ describe.skipIf(!enabled)("Payroll approval", () => {
   })
 
   it("is not approved by the people who prepared it", async () => {
-    expect((await decide(true)).message).toBe(SAME)
+    expect((await decide(true)).message).toBe(NO) // an HR Admin prepares, but never approves
     expect((await submit(undefined, false)).ok).toBe(true) // the preparer takes it back
-    as("boss"); await calculateMonth() // the boss calculated last, the admin sends it
-    as("admin"); await ok(submit())
+    as("boss"); await calculateMonth(); await ok(submit())
     expect((await decide(true)).message).toBe(SAME)
+    expect(await notices("admin")).toHaveLength(0) // only Super Admins are asked for an approval
+    as("admin"); expect((await decide(true)).message).toBe(NO)
+    as("boss"); await ok(submit(undefined, false))
+    as("admin"); await ok(submit()) // the boss calculated last, the admin sends it
     as("boss"); expect((await decide(true)).message).toBe(SAME)
     as("hrm"); expect((await decide(true)).message).toBe(NO)
     as("second"); expect((await submit(undefined, false)).message).toContain("Only the person who prepared it")
@@ -136,7 +139,7 @@ describe.skipIf(!enabled)("Payroll approval", () => {
   })
 
   it("locks the month, keeps the tax of the year and marks the inputs as paid", async () => {
-    expect((await lockMonth()).message).toBe(SAME)
+    expect((await lockMonth()).message).toBe(NO)
     as("second"); await ok(lockMonth())
     expect(await run()).toMatchObject({ status: "LOCKED", lockedById: people.second.userId })
     expect((await db.payrollPeriod.findUniqueOrThrow({ where: { id: periods["2027-01"] } })).status).toBe("CLOSED")
@@ -168,7 +171,7 @@ describe.skipIf(!enabled)("Payroll approval", () => {
   })
 
   it("is unlocked only by a Super Admin with a recent sign-in and a reason", async () => {
-    as("second"); expect((await unlock()).message).toBe(NO)
+    expect((await unlock()).message).toBe(NO)
     as("boss", Date.now() - 31 * 60_000); expect((await unlock()).message).toContain("Sign out and sign in again")
     as("boss"); expect((await unlock("")).ok).toBe(false)
     await ok(unlock())
@@ -183,9 +186,11 @@ describe.skipIf(!enabled)("Payroll approval", () => {
   })
 
   it("lets one person do both only when the setting allows it, and shows it", async () => {
-    await ok(submit())
+    as("boss"); await ok(submit())
     expect((await decide(true)).message).toBe(SAME)
     await db.payrollSetting.upsert({ where: { orgId }, create: { orgId, onePersonApproval: true }, update: { onePersonApproval: true } })
+    as("admin"); expect((await decide(true)).message).toBe(NO) // the setting does not make an HR Admin an approver
+    as("boss")
     await ok(decide(true))
     expect((await run()).onePersonApproved).toBe(true)
     await ok(decide(false, "A last check")) // takes the approval back
@@ -194,9 +199,11 @@ describe.skipIf(!enabled)("Payroll approval", () => {
 
   it("keeps the whole story, without amounts in the notices", async () => {
     const { payrollRead } = await import("@/server/payroll/guard"), { getRun } = await import("@/server/payroll/runs")
-    const { approval } = (await payrollRead(slug, "getRun", (c) => getRun(c, "2027-01", { page: 1 }))).run!
-    expect(approval).toMatchObject({ mine: true, mayDecide: true, preparedBy: "admin Test" })
-    expect(approval.events[0]).toMatchObject({ from: "APPROVED", to: "REVIEW", by: "admin Test", reason: "A last check" })
+    const look = async () => (await payrollRead(slug, "getRun", (c) => getRun(c, "2027-01", { page: 1 }))).run!.approval
+    expect((await look()).mayDecide).toBe(false) // no buttons for an HR Admin
+    as("boss"); const approval = await look()
+    expect(approval).toMatchObject({ mine: true, mayDecide: true, preparedBy: "boss Test" })
+    expect(approval.events[0]).toMatchObject({ from: "APPROVED", to: "REVIEW", by: "boss Test", reason: "A last check" })
     expect(approval.events.map((e) => e.to)).toContain("LOCKED")
     for (const op of ["submitRun", "decideRun", "lockRun", "unlockRun"]) expect(await db.auditLog.count({ where: { orgId, action: `payroll.${op}` } })).toBeGreaterThan(0)
     for (const n of await db.notification.findMany({ where: { orgId, type: "payroll" } })) expect(n.title + n.body).not.toMatch(/₹|\d{5,}|\d\.\d\d/)

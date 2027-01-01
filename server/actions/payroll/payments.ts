@@ -17,7 +17,7 @@ export async function createBatch(orgSlug: string, d: unknown): Promise<PayrollR
   let tell: (() => Promise<void>) | null = null
   const r = await payrollAction(orgSlug, "createBatch", input.batchInput, d, async (c, v) => {
     const { message, data } = await payments.createBatch(c, v), { orgId, userId, orgSlug: slug } = c.actor
-    tell = () => notifyHr({ orgId, type: "payroll", title: `A bank payment waits for your release: ${data.title}`, body: "Check the people and the accounts, then release it.", link: `/${slug}/payroll/payments/${data.runId}`, exceptUserId: userId, roles: ["SUPER_ADMIN", "HR_ADMIN"] })
+    tell = () => notifyHr({ orgId, type: "payroll", title: `A bank payment waits for your release: ${data.title}`, body: "Check the people and the accounts, then release it.", link: `/${slug}/payroll/payments/${data.runId}`, exceptUserId: userId, roles: ["SUPER_ADMIN"] })
     return { message }
   }, LONG)
   if (r.ok) await (tell as (() => Promise<void>) | null)?.()

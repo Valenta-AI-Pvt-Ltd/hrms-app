@@ -1,9 +1,11 @@
 import "server-only"
+import type { Actor } from "@/lib/access"
 import type { PayrollRun, Prisma } from "@prisma/client"
 import { isoDay } from "@/lib/dates"
 import { compareWithOld } from "@/lib/payroll/compare"
 import { addMonths, firstDay, monthOf } from "@/lib/payroll/dates"
 import { D, text } from "@/lib/payroll/money"
+import { mayApprove } from "@/lib/payroll/operations"
 import { notFound, PayrollError, type PayrollContext } from "@/server/payroll/guard"
 import type { PayrollTx } from "@/server/payroll/db"
 import { FINISHED, finishedBefore, makersOf } from "@/server/payroll/decisions"
@@ -89,7 +91,7 @@ export async function getRun({ tx, actor }: PayrollContext, month: string, f: Ru
     tx.payrollRunEmployee.findMany({ where: { ...lastMonth(orgId, month), employeeId: { in: ids } }, select: { employeeId: true, net: true } }),
     tx.payrollRunIssue.groupBy({ by: ["employeeId", "level"], where: { orgId, runId: run.id, employeeId: { in: ids }, acceptedById: null }, _count: true }),
     run.status === "REVIEW" && oldest._min.calculatedAt ? changesSince(tx, orgId, p.id, oldest._min.calculatedAt) : false,
-    approvalOf(tx, actor.userId, run),
+    approvalOf(tx, actor, run),
     tx.payrollRunEmployee.count({ where: { orgId, runId: run.id, resultHash: { not: null } } }), tx.payslip.count({ where: { orgId, runEmployee: { runId: run.id } } }),
   ])
   const s = total._sum, amount = (v: Prisma.Decimal | null) => text(v ?? D(0))
@@ -114,7 +116,7 @@ export async function getRun({ tx, actor }: PayrollContext, month: string, f: Ru
 export type Run = NonNullable<Awaited<ReturnType<typeof getRun>>["run"]>
 
 /** Who did what, and what this person may do now. */
-export async function approvalOf(tx: PayrollTx, userId: string, run: PayrollRun) {
+export async function approvalOf(tx: PayrollTx, { userId, role }: Pick<Actor, "userId" | "role">, run: PayrollRun) {
   const orgId = run.orgId
   const [events, makers, setting] = await Promise.all([
     tx.payrollRunEvent.findMany({ where: { orgId, runId: run.id, toStatus: { notIn: ["DRAFT", "CALCULATING"] } }, orderBy: { revision: "desc" }, take: 30 }), makersOf(tx, run), tx.payrollSetting.findUnique({ where: { orgId } }),
@@ -122,7 +124,7 @@ export async function approvalOf(tx: PayrollTx, userId: string, run: PayrollRun)
   const users = await tx.employee.findMany({ where: { orgId, userId: { in: [run.preparedById, ...events.map((e) => e.byId)] } }, select: { userId: true, firstName: true, lastName: true } })
   const who = (id: string) => { const u = users.find((x) => x.userId === id); return u ? nameOf(u) : "An admin" }
   return {
-    revision: run.revision, preparedBy: who(run.preparedById), onePerson: run.onePersonApproved, mine: makers.includes(userId), mayDecide: !makers.includes(userId) || !!setting?.onePersonApproval,
+    revision: run.revision, preparedBy: who(run.preparedById), onePerson: run.onePersonApproved, mine: makers.includes(userId), mayDecide: mayApprove("decideRun", role, makers.includes(userId), !!setting?.onePersonApproval),
     events: events.filter((e) => e.fromStatus !== "CALCULATING").map((e) => ({ id: e.id, from: e.fromStatus, to: e.toStatus, by: who(e.byId), at: e.createdAt.toISOString(), reason: e.reason })),
   }
 }

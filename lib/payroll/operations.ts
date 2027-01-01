@@ -52,7 +52,7 @@ export const OPERATIONS = {
   getSalaryHistory: { kind: "read", all: ADMIN, own: true, audited: "others" },
   assignSalary: { kind: "action", all: ADMIN, notOwn: true },
   importRevisions: { kind: "action", all: ADMIN, notOwn: true },
-  decideSalary: { kind: "action", all: ADMIN, notOwn: true, secondPerson: true },
+  decideSalary: { kind: "action", all: SA, notOwn: true, secondPerson: true },
   savePayrollProfile: { kind: "action", all: ADMIN, notOwn: true },
   // Inputs of a month
   listInputs: { kind: "read", all: HR, noAmounts: HM },
@@ -74,10 +74,10 @@ export const OPERATIONS = {
   compareRun: { kind: "read", all: ADMIN, audited: "always" },
   listIssues: { kind: "read", all: HR, noAmounts: HM },
   acceptWarning: { kind: "action", all: ADMIN, notOwn: true },
-  // Decisions about a run
+  // Decisions about a run. Every admin prepares, only a Super Admin approves, locks and releases
   submitRun: { kind: "action", all: ADMIN },
-  decideRun: { kind: "action", all: ADMIN, secondPerson: true },
-  lockRun: { kind: "action", all: ADMIN, secondPerson: true },
+  decideRun: { kind: "action", all: SA, secondPerson: true },
+  lockRun: { kind: "action", all: SA, secondPerson: true },
   unlockRun: { kind: "action", all: SA, recent: true },
   // Legal rules, registrations and returns
   listRules: { kind: "read", all: ADMIN },
@@ -126,7 +126,7 @@ export const OPERATIONS = {
   listPayments: { kind: "read", all: ADMIN },
   saveBankAccount: { kind: "action", all: SA, recent: true, realOnly: true },
   createBatch: { kind: "action", all: ADMIN, realOnly: true },
-  releaseBatch: { kind: "action", all: ADMIN, secondPerson: true, recent: true, realOnly: true },
+  releaseBatch: { kind: "action", all: SA, secondPerson: true, recent: true, realOnly: true },
   removeBatch: { kind: "action", all: ADMIN, realOnly: true },
   downloadBankFile: { kind: "http", all: ADMIN, recent: true, realOnly: true, audited: "always" },
   recordResult: { kind: "action", all: ADMIN, notOwn: true, realOnly: true },
@@ -156,6 +156,9 @@ export function scopeOf(op: Operation, who: Person): Scope | null {
   if (r.team?.includes(who.role)) return "TEAM"
   return r.own ? "OWN" : null
 }
+
+/** For the buttons of a page. The server checks the record again. */
+export const mayApprove = (op: Operation, role: Role, mine: boolean, onePersonApproval: boolean) => rule(op).all.includes(role) && (!mine || onePersonApproval)
 
 export const seesAmounts = (op: Operation, role: Role) => !rule(op).noAmounts?.includes(role)
 

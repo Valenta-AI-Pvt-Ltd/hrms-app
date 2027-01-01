@@ -13,7 +13,7 @@ import type { Run } from "@/server/payroll/runs"
 
 type Step = "submit" | "takeBack" | "approve" | "sendBack" | "lock" | "withdraw" | "unlock"
 const STEP: Record<Step, { title: string; button: string; reason?: true; about: string }> = {
-  submit: { title: "Send for approval", button: "Send for approval", about: "Another admin checks and approves it. Nobody can change it while it waits." },
+  submit: { title: "Send for approval", button: "Send for approval", about: "A Super Admin checks and approves it. Nobody can change it while it waits." },
   takeBack: { title: "Take it back", button: "Take it back", about: "You can then change and calculate it again." },
   approve: { title: "Approve this payroll", button: "Approve", about: "You confirm that these salaries are right. The next step locks the month." },
   sendBack: { title: "Send it back", button: "Send it back", reason: true, about: "The person who prepared it gets a notice with your reason." },
@@ -40,8 +40,8 @@ export function ApprovalBox({ orgSlug, run: r, inputsOpen, superAdmin, blocking,
   if (!["REVIEW", "SUBMITTED", "APPROVED", "LOCKED", "PAID"].includes(s)) return null
   const left = [blocking ? "Solve the problems below" : "", inputsOpen ? "Close the inputs on page 1" : "", settlement && warnings ? "Write a reason for each warning above" : "", r.changed ? "Calculate again" : ""].filter(Boolean)
   const text = s === "REVIEW" ? (left.length ? "Before you can send it for approval:" : `Everything is ready. Check the ${settlement ? "amounts" : "salaries"}, then send them for approval.`)
-    : s === "SUBMITTED" ? (a.mayDecide ? `${a.preparedBy} asks for your approval.` : "Another admin must approve it, because you prepared it.")
-    : s === "APPROVED" ? (a.mayDecide ? settlement ? "Approved. Now make it final." : "Approved. Lock the month to make the salaries final." : `Approved. Another admin must ${settlement ? "make it final" : "lock the month"}, because you prepared it.`)
+    : s === "SUBMITTED" ? (a.mayDecide ? `${a.preparedBy} asks for your approval.` : "A Super Admin must approve it, but not the person who prepared it.")
+    : s === "APPROVED" ? (a.mayDecide ? settlement ? "Approved. Now make it final." : "Approved. Lock the month to make the salaries final." : `Approved. A Super Admin must ${settlement ? "make it final" : "lock the month"}, but not the person who prepared it.`)
     : s === "LOCKED" ? settlement ? "This settlement is final." : "The salaries of this month are final." : settlement ? "This settlement is paid." : "The salaries of this month are paid."
   const button = (k: Step, Icon: typeof Check, main = false, disabled = false) => <button type="button" disabled={disabled} className={main ? mainBtn : plainBtn} onClick={() => setStep(k)}><Icon aria-hidden /> {(settlement && SETTLEMENT[k]?.button) || STEP[k].button}</button>
   return (

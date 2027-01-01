@@ -57,7 +57,7 @@ async function open(tx: PayrollTx, orgId: string, d: Step) {
   return { p, run, month, settlement: s, title: name ? `The final settlement of ${name}` : `The payroll of ${monthName(month)}`, data: { month, preparedById: run.preparedById, ...(s ? { settlement: { employeeId: s.employeeId, name: name! } } : {}) } }
 }
 async function secondPerson({ tx, actor, allow }: PayrollContext, run: PayrollRun, settlement: { employeeId: string } | null) {
-  if (settlement && settlement.employeeId === actor.employeeId) throw new PayrollError("You cannot do this for yourself. Ask another admin.", 403)
+  if (settlement && settlement.employeeId === actor.employeeId) throw new PayrollError("You cannot do this for yourself. Ask another Super Admin.", 403)
   let onePerson = false
   for (const madeById of await makersOf(tx, run)) if ((await allow({ madeById })).onePerson) onePerson = true
   return onePerson

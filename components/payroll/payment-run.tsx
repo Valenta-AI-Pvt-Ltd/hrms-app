@@ -83,7 +83,7 @@ function BatchCard({ orgSlug, b, n }: { orgSlug: string; b: Batch; n: number }) 
           {b.status === "RELEASED" && <><button type="button" disabled={file.busy} className={b.downloads ? plainBtn : mainBtn} onClick={() => file.get(`/api/payroll/payments/${b.id}?orgSlug=${orgSlug}`, () => router.refresh())}><Download aria-hidden /> Download the bank file</button><button type="button" className={b.downloads ? mainBtn : plainBtn} onClick={() => setOpen("result")}>Record the result</button></>}
         </div>
       </div>
-      {b.status === "DRAFT" && !b.mayRelease && <p className="mt-3 text-muted">Another admin must release it, because you made it.</p>}
+      {b.status === "DRAFT" && !b.mayRelease && <p className="mt-3 text-muted">A Super Admin must release it, but not the person who made it.</p>}
       {b.status === "DRAFT" && fresh > 0 && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-amber-900">{count(fresh)} {fresh === 1 ? "has" : "have"} another bank account than last time. Ask {fresh === 1 ? "this person" : "them"} by phone before you release.</p>}
       {b.status === "DRAFT" && first > 0 && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-amber-900">{first === 1 ? "One person is" : `${first} people are`} paid from here for the first time. Compare the account numbers with a document of the bank before you release.</p>}
       {b.status === "RELEASED" && b.downloads > 0 && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-amber-900">The file was downloaded {b.downloads === 1 ? "once" : `${b.downloads} times`}. Give it to the bank only once.</p>}

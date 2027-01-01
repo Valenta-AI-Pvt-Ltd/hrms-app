@@ -9,7 +9,7 @@ For the admins who start payroll. The plan: calculate two real months here next 
 - [ ] Something calls `/api/cron/payroll` every 5 minutes (docs/payroll.md, Calculation of a month).
 - [ ] The payroll adviser answered docs/payroll-adviser-check.md, and a Super Admin confirmed each legal rule under Payroll > Settings.
 - [ ] The income tax rule for 2027-28 is added and confirmed. Without it April 2027 cannot be calculated.
-- [ ] Two admins with their own accounts. Agree who prepares and who approves.
+- [ ] An HR Admin who prepares and a Super Admin who approves, each with their own account. A second Super Admin is needed when a Super Admin prepares something or is paid here, because nobody approves their own work or salary.
 - [ ] Each person has a location with a state, gender, date of birth, join date, PAN, UAN, bank account and IFSC code.
 - [ ] Each person has an approved salary. Import the income and tax since April under Payroll > Tax.
 

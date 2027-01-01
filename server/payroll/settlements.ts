@@ -189,7 +189,7 @@ export async function getSettlement({ tx, actor }: PayrollContext, employeeId: s
     run ? tx.payrollRunEmployee.findFirst({ where: { orgId, runId: run.id } }) : null,
     run ? tx.payrollRunIssue.findMany({ where: { orgId, runId: run.id }, orderBy: [{ level: "asc" }, { code: "asc" }] }) : [],
   ])
-  const approval = run && await approvalOf(tx, actor.userId, run), amount = (v?: Prisma.Decimal) => text(v ?? D(0))
+  const approval = run && await approvalOf(tx, actor, run), amount = (v?: Prisma.Decimal) => text(v ?? D(0))
   return {
     employeeId, name: nameOf(e), code: e.employeeCode, mine: e.id === actor.employeeId, joined, lastDay: last, locationId: e.locationId, month, monthName: monthName(month), monthOpen: !!p, salaryPaid,
     years: years.years, pay: pay && { notice: text(pay.notice), leave: text(pay.leave) }, clearance: !clearance ? "None" as const : clearance.steps.some((x) => x.step === "finance" && x.signedAt) ? "Signed" as const : "Open" as const,

@@ -112,7 +112,7 @@ function Change({ orgSlug, data, structures, today, pending, onSend }: { orgSlug
         </>
       )}
       <button type="submit" disabled={pending || !preview.data} className={mainBtn}>{pending ? "Sending…" : "Send for approval"}</button>
-      <p className="text-xs text-muted">Another admin approves it. A request that already waits is replaced.</p>
+      <p className="text-xs text-muted">A Super Admin approves it, but not the person who entered it. A request that already waits is replaced.</p>
     </form>
   )
 }

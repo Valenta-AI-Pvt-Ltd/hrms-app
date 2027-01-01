@@ -7,6 +7,7 @@ import { BANK_FORMATS, type BankFile, type BankRow } from "@/lib/payroll/bank-fi
 import { monthOf } from "@/lib/payroll/dates"
 import type { bankAccountInput, batchInput, holdInput, resultInput } from "@/lib/payroll/inputs"
 import { sum, text, ZERO } from "@/lib/payroll/money"
+import { mayApprove } from "@/lib/payroll/operations"
 import { fingerprint, seal, SecretBoxError, unseal } from "@/lib/secret-box"
 import { openPayment } from "@/server/payment-details"
 import type { PayrollTx } from "@/server/payroll/db"
@@ -94,7 +95,7 @@ export async function createBatch({ tx, actor, log }: PayrollContext, d: z.infer
   const file = await fileOf(tx, batch, run)
   await tx.payoutBatch.update({ where: { id: batch.id }, data: { itemCount: ready.length, total, fileHash: file && markOf(file) } })
   await log({ entity: "payout_batch", entityId: batch.id, after: { runId: run.id, people: ready.length, total: text(total), leftOut: left } })
-  return { message: `Payment for ${people(ready.length)} made. Another admin must release it${left ? `. ${people(left)} left out` : ""}`, data: { title: titleOf(run), runId: run.id } }
+  return { message: `Payment for ${people(ready.length)} made. A Super Admin must release it${left ? `. ${people(left)} left out` : ""}`, data: { title: titleOf(run), runId: run.id } }
 }
 
 /** Only before the release. Its people can then be in a new one. */
@@ -111,7 +112,7 @@ export async function releaseBatch({ tx, actor, allow, log }: PayrollContext, d:
   const orgId = actor.orgId, { batch: b, run } = await batchOf(tx, orgId, d.batchId), { onePerson } = await allow({ madeById: b.createdById })
   if (b.status !== "DRAFT") throw new PayrollError("This payment was already released", 409)
   const mine = (await accountsOf(tx, orgId, [b.id], b.runId)).filter((x) => x.changedById === actor.userId)
-  if (mine.length && !(await tx.payrollSetting.findUnique({ where: { orgId } }))?.onePersonApproval) throw new PayrollError(`You changed the bank details of ${mine.slice(0, 3).map((x) => x.name).join(", ")}, so another admin must release this payment`, 403)
+  if (mine.length && !(await tx.payrollSetting.findUnique({ where: { orgId } }))?.onePersonApproval) throw new PayrollError(`You changed the bank details of ${mine.slice(0, 3).map((x) => x.name).join(", ")}, so another Super Admin must release this payment`, 403)
   const file = await fileOf(tx, b, run)
   if (!file || markOf(file) !== b.fileHash) throw new PayrollError("Bank details changed after this payment was made. Remove it and make a new one", 409)
   await tx.payoutBatch.update({ where: { id: b.id }, data: { status: "RELEASED", releasedById: actor.userId, releasedAt: new Date(), onePersonApproved: onePerson } })
@@ -122,7 +123,7 @@ export async function releaseBatch({ tx, actor, allow, log }: PayrollContext, d:
 /** The file is made each time and never stored. */
 export async function bankFile({ tx, actor, log }: PayrollContext, batchId: string) {
   const orgId = actor.orgId, { batch: b, run } = await batchOf(tx, orgId, batchId)
-  if (b.status !== "RELEASED") throw new PayrollError(b.status === "DRAFT" ? "Another admin must release this payment first" : "The result of the bank is already recorded, so this file must not be used again", 409)
+  if (b.status !== "RELEASED") throw new PayrollError(b.status === "DRAFT" ? "A Super Admin must release this payment first" : "The result of the bank is already recorded, so this file must not be used again", 409)
   if (await tx.payoutItem.count({ where: { orgId, batchId: b.id, status: { not: "PENDING" } } })) throw new PayrollError("A result is already recorded, so this file must not be used again", 409)
   const file = await fileOf(tx, b, run)
   if (!file || markOf(file) !== b.fileHash) throw new PayrollError("Bank details changed after the release. Record this payment as failed, then make a new one", 409)
@@ -267,7 +268,7 @@ export async function getPayment(c: PayrollContext, runId: string) {
     open: open.map((p) => ({ ...p, amount: text(p.amount), mine: p.employeeId === actor.employeeId })), ready: { people: open.filter((p) => !p.why).length, total: text(sum(open.filter((p) => !p.why).map((p) => p.amount))) },
     batches: batches.map((b) => ({
       id: b.id, status: b.status, people: b.itemCount, total: text(b.total), account: `${b.bankAccount.name}, ••••${b.bankAccount.accountLast4}`, createdBy: who(b.createdById), createdAt: b.createdAt.toISOString(), releasedBy: b.releasedById && who(b.releasedById), releasedAt: b.releasedAt?.toISOString() ?? null,
-      onePerson: b.onePersonApproved, mayRelease: b.createdById !== actor.userId || !!setting?.onePersonApproval, downloads: files.find((f) => f.entityId === b.id)?._count ?? 0,
+      onePerson: b.onePersonApproved, mayRelease: mayApprove("releaseBatch", actor.role, b.createdById === actor.userId, !!setting?.onePersonApproval), downloads: files.find((f) => f.entityId === b.id)?._count ?? 0,
       items: b.items.map((i) => {
         const account = compared.find((x) => x.itemId === i.id)?.account ?? "FIRST"
         return { id: i.id, name: nameOf(i.runEmployee.employee), code: i.runEmployee.employee.employeeCode, amount: text(i.amount), last4: i.accountLast4, status: i.status, reference: i.bankReference, reason: i.failReason, account }

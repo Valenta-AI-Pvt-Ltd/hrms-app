@@ -28,8 +28,8 @@ export function SalaryTable({ orgSlug, list, filter, structures, today }: { orgS
     const q = new URLSearchParams(Object.entries({ ...filter, ...change }).filter(([, v]) => v))
     return `${base}${q.size ? `?${q}` : ""}`
   }
-  // Not the own salary, and not the own request unless the company allows one person. The server checks the same.
-  const mayDecide = (r: SalaryRow) => !!r.waiting && !r.self && (!r.waiting.mine || list.onePerson)
+  // Only a Super Admin. Not the own salary, and not the own request unless the company allows one person. The server checks the same.
+  const mayDecide = (r: SalaryRow) => list.mayDecide && !!r.waiting && !r.self && (!r.waiting.mine || list.onePerson)
   const ids = list.rows.flatMap((r) => (r.waiting && mayDecide(r) ? [r.waiting.id] : [])), picked = chosen.filter((id) => ids.includes(id))
   const decide = (assignmentIds: string[], approve: boolean) => {
     let note: string | undefined

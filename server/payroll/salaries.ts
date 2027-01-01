@@ -4,6 +4,7 @@ import { INDIA_STATES } from "@/lib/india-states"
 import { isoDay, orgToday } from "@/lib/dates"
 import { addDays } from "@/lib/payroll/dates"
 import { D, rupee, text } from "@/lib/payroll/money"
+import { mayApprove } from "@/lib/payroll/operations"
 import { monthFromStructure, StructureError } from "@/lib/payroll/salary"
 import { getOrgSettings } from "@/lib/settings"
 import { notFound, PayrollError, type PayrollContext } from "@/server/payroll/guard"
@@ -46,7 +47,7 @@ export async function listSalaries({ tx, actor }: PayrollContext, f: SalaryFilte
   })
   const makers = await tx.employee.findMany({ where: { orgId, userId: { in: people.flatMap((p) => p.salaryAssignment.map((a) => a.createdById)) } }, select: { userId: true, firstName: true, lastName: true } })
   return {
-    total, page, pages, waiting, without, departments, onePerson: !!setting?.onePersonApproval,
+    total, page, pages, waiting, without, departments, mayDecide: mayApprove("decideSalary", actor.role, false, false), onePerson: !!setting?.onePersonApproval,
     rows: people.map((p) => {
       const cell = (a?: (typeof p.salaryAssignment)[number]) => a && { id: a.id, ctc: text(a.ctcYear), from: isoDay(a.effectiveFrom), structure: a.version.structure.name }
       const ok = p.salaryAssignment.filter((a) => a.status === "APPROVED"), wait = p.salaryAssignment.find((a) => a.status === "PENDING")

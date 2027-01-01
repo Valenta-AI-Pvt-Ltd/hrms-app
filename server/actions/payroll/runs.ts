@@ -37,14 +37,14 @@ async function daysNow(orgSlug: string, d: unknown) {
 }
 const LONG = 30_000
 
-type Tell = { to: "admins" | "preparer"; title: string }
+type Tell = { to: "admins" | "approvers" | "preparer"; title: string }
 /** Runs a decision, then tells the people concerned. A notice never has an amount. */
 async function decide<I extends { reason?: string }>(orgSlug: string, op: "submitRun" | "decideRun" | "lockRun" | "unlockRun", schema: ZodType<I>, d: unknown, work: (c: PayrollContext, v: I) => ReturnType<typeof decisions.lockRun>, tell: (v: I, what: string) => Tell | null): Promise<PayrollResult> {
   const after: (() => Promise<void>)[] = []
   const r = await payrollAction(orgSlug, op, schema, d, async (c, v) => {
     const { message, data } = await work(c, v), s = data.settlement, t = tell(v, s ? `final settlement of ${s.name}` : `payroll of ${monthName(data.month)}`), { orgId, userId } = c.actor
     const notice = t && { orgId, type: "payroll", title: t.title, body: v.reason ? `Reason: ${v.reason}` : s ? "Open the settlement to see it." : "Open the calculated salaries to see it.", link: `/${c.actor.orgSlug}/payroll/${s ? `leavers/${s.employeeId}` : `months/${data.month}/run`}` }
-    if (notice && t.to === "admins") after.push(() => notifyHr({ ...notice, exceptUserId: userId, roles: ["SUPER_ADMIN", "HR_ADMIN"] }))
+    if (notice && t.to !== "preparer") after.push(() => notifyHr({ ...notice, exceptUserId: userId, roles: t.to === "approvers" ? ["SUPER_ADMIN"] : ["SUPER_ADMIN", "HR_ADMIN"] }))
     if (notice && t.to === "preparer" && data.preparedById !== userId) after.push(() => notifyUser({ ...notice, userId: data.preparedById }))
     return { message }
   }, LONG)
@@ -54,7 +54,7 @@ async function decide<I extends { reason?: string }>(orgSlug: string, op: "submi
 
 export async function submitPayroll(orgSlug: string, d: unknown): Promise<PayrollResult> {
   const days = await daysNow(orgSlug, d)
-  return decide(orgSlug, "submitRun", input.submitInput as ZodType<z.infer<typeof input.submitInput> & { reason?: string }>, d, (c, v) => decisions.submitRun(c, v, days), (v, m) => v.submit ? { to: "admins", title: `The ${m} waits for approval` } : null)
+  return decide(orgSlug, "submitRun", input.submitInput as ZodType<z.infer<typeof input.submitInput> & { reason?: string }>, d, (c, v) => decisions.submitRun(c, v, days), (v, m) => v.submit ? { to: "approvers", title: `The ${m} waits for approval` } : null)
 }
 export async function decidePayroll(orgSlug: string, d: unknown): Promise<PayrollResult> {
   const days = await daysNow(orgSlug, d)

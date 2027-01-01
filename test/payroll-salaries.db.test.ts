@@ -83,15 +83,19 @@ describe.skipIf(!enabled)("Salaries", () => {
 
   it("needs a second person, and nobody touches the own salary", async () => {
     expect((await send("asha", "1200000", "2026-06-01")).ok).toBe(true)
-    expect((await decide("asha")).message).toBe("Another person must do this, because you prepared it.")
+    expect((await decide("asha")).message).toBe("You do not have permission to do this") // only a Super Admin approves
+    expect((await list()).mayDecide).toBe(false)
     expect((await send("admin", "9900000", "2026-06-01")).message).toBe("You cannot do this for yourself. Ask another admin.")
     as("hrm")
     expect((await decide("asha")).ok).toBe(false)
     expect((await send("asha", "1200000", "2026-06-01")).ok).toBe(false)
     as("boss")
     expect((await send("admin", "1500000", "2026-06-01")).ok).toBe(true)
-    as("admin")
-    expect((await decide("admin")).message).toContain("for yourself")
+    expect((await decide("admin")).message).toBe("Another person must do this, because you prepared it.")
+    expect((await list()).mayDecide).toBe(true)
+    as("admin"); await send("boss", "1500000", "2026-06-01")
+    as("boss"); expect((await decide("boss")).message).toContain("for yourself")
+    as("admin"); expect((await (await act()).takeBackSalary(slug, { assignmentId: await waitingId("boss") })).ok).toBe(true)
     as("boss")
     expect((await decide("asha")).message).toBe("Salary of asha Test approved")
     expect(await spans("asha")).toEqual(["1200000.00 2026-06-01 null"])

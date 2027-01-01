@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest"
 import type { Role } from "@prisma/client"
-import { isRecent, OPERATIONS, RECENT_MS, refusalFor, rule, scopeOf, seesAmounts, type Operation } from "./operations"
+import { isRecent, mayApprove, OPERATIONS, RECENT_MS, refusalFor, rule, scopeOf, seesAmounts, type Operation } from "./operations"
 
 // The approved table, written a second time on purpose: a change in operations.ts must be made here too.
 // Order: Super Admin, HR Admin, HR Manager, Manager, Employee. A all, T team, O own, - no
 const EXPECTED: Record<string, string> = {
-  "A----": "saveSettings unlockRun checkRule saveBankAccount",
-  "AA---": "getSettings setWindow getDashboard listStructures saveComponent saveStructureVersion previewStructure retireStructure listSalaries assignSalary importRevisions decideSalary savePayrollProfile saveInput savePreviousIncome importInputs syncInputs removeInput openPeriod closeInputs createRun calculateRun getRunProgress getRun getRunPerson compareRun acceptWarning submitRun decideRun lockRun listRules saveRegistration listFilings downloadFiling markFiled listDeclarations decideItem publishPayslips sendToPayroll decideLoan changeLoan decideAdvance previewArrears createArrears cancelArrears listSettlements prepareSettlement cancelSettlement listPayments removeBatch listJournals createBatch releaseBatch downloadBankFile recordResult holdSalary getReport exportReport saveMapping createJournal downloadJournal",
+  "A----": "saveSettings decideSalary decideRun lockRun unlockRun checkRule saveBankAccount releaseBatch",
+  "AA---": "getSettings setWindow getDashboard listStructures saveComponent saveStructureVersion previewStructure retireStructure listSalaries assignSalary importRevisions savePayrollProfile saveInput savePreviousIncome importInputs syncInputs removeInput openPeriod closeInputs createRun calculateRun getRunProgress getRun getRunPerson compareRun acceptWarning submitRun listRules saveRegistration listFilings downloadFiling markFiled listDeclarations decideItem publishPayslips sendToPayroll decideLoan changeLoan decideAdvance previewArrears createArrears cancelArrears listSettlements prepareSettlement cancelSettlement listPayments removeBatch listJournals createBatch downloadBankFile recordResult holdSalary getReport exportReport saveMapping createJournal downloadJournal",
   "AAA--": "listInputs listPeriods listIssues",
   "AAOOO": "getSalaryHistory openProof downloadPayslip listLoans",
   "AAOTO": "listClaims openBill",
@@ -47,6 +47,9 @@ describe("payroll permissions", () => {
     const list = ops.filter((o) => rule(o).secondPerson)
     expect([...list].sort()).toEqual(["decideRun", "decideSalary", "lockRun", "releaseBatch"])
     for (const op of list) {
+      // The buttons follow the same rule: only a Super Admin, and not for their own work
+      expect(ROLES.filter((r) => mayApprove(op, r, false, false))).toEqual(["SUPER_ADMIN"])
+      expect([mayApprove(op, "SUPER_ADMIN", true, false), mayApprove(op, "SUPER_ADMIN", true, true), mayApprove(op, "HR_ADMIN", true, true)]).toEqual([false, true, false])
       const s = { employeeId: "x", madeById: "u-me" }
       expect(refusalFor(op, who("SUPER_ADMIN"), s)).toBe("SAME_PERSON")
       expect(refusalFor(op, who("SUPER_ADMIN"), s, true)).toBeNull()
