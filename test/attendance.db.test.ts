@@ -5,7 +5,7 @@ import type { Actor } from "@/lib/access"
 
 const url = process.env.TEST_DATABASE_URL
 const enabled = Boolean(url) && process.env.DATABASE_URL === url
-const db = enabled ? new PrismaClient({ datasourceUrl: url }) : (null as unknown as PrismaClient)
+const db = (enabled ? (new PrismaClient({ datasourceUrl: url }) as unknown) : null) as PrismaClient
 
 const session = vi.hoisted(() => ({ actor: null as unknown }))
 vi.mock("@/lib/access", () => ({ requireActor: async () => session.actor }))

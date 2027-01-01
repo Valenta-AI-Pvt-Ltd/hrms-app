@@ -1,3 +1,4 @@
+import { INDIA_STATES, isIndia } from "@/lib/india-states"
 import { z } from "zod"
 import { DEFAULT_RADIUS_M, MAX_RADIUS_M, MIN_RADIUS_M } from "@/lib/geofence"
 import { isValidTimeZone } from "@/lib/settings-schema"
@@ -45,13 +46,14 @@ export function parseDepartment(input: unknown): ParsedDepartment {
   return { ok: true, value: { name: p.data.name, code: code || null } }
 }
 
-export type LocationValues = { name: string; city: string; country: string; timezone: string; latitude: number | null; longitude: number | null; radiusM: number }
+export type LocationValues = { name: string; city: string; country: string; state: string | null; timezone: string; latitude: number | null; longitude: number | null; radiusM: number }
 export type ParsedLocation = { ok: true; value: LocationValues } | { ok: false; message: string }
 
 const locSchema = z.object({
   name: z.string().trim().min(2, "Name must be 2 to 80 characters").max(80, "Name must be 2 to 80 characters"),
   city: z.string().trim().min(2, "City must be 2 to 80 characters").max(80, "City must be 2 to 80 characters"),
   country: z.string().trim().min(2, "Country must be 2 to 60 characters").max(60, "Country must be 2 to 60 characters"),
+  state: z.string().trim().nullish(), // a code of lib/india-states.ts
   timezone: z.string().trim(),
   // The office on the map, for check-in by location. Blank means no fence for this office.
   latitude: z.union([z.number(), z.string()]).optional(),
@@ -80,5 +82,8 @@ export function parseLocation(input: unknown): ParsedLocation {
   if (radius === "bad" || (radius !== null && (!Number.isInteger(radius) || radius < MIN_RADIUS_M || radius > MAX_RADIUS_M)))
     return { ok: false, message: `The office area must be a whole number of metres from ${MIN_RADIUS_M} to ${MAX_RADIUS_M}` }
   const { name, city, country, timezone } = p.data
-  return { ok: true, value: { name, city, country, timezone, latitude: lat, longitude: lng, radiusM: radius ?? DEFAULT_RADIUS_M } }
+  // Only India has a state here. It may stay empty: payroll asks for it before the first run
+  const state = isIndia(country) ? p.data.state || null : null
+  if (state && !Object.hasOwn(INDIA_STATES, state)) return { ok: false, message: "Choose a state from the list" }
+  return { ok: true, value: { name, city, country, state, timezone, latitude: lat, longitude: lng, radiusM: radius ?? DEFAULT_RADIUS_M } }
 }

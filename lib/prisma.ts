@@ -27,6 +27,14 @@ const TENANT_MODELS = new Set([
   "securityReview", "securityCheck", "hrRequest", "onboardingChecklist",
   "clearance", "clearanceStep", "clearanceSigner", "leaveDraft", "attendanceAlert", "project", "lopAdjustment",
   "sandbox", "sandboxDeployment", "sandboxEvent", "heldEmail", "emailTemplate", "emailDesign", "emailImage",
+  "payrollSetting", "payGroup", "employeePayrollProfile", "salaryComponent", "salaryStructure",
+  "salaryStructureVersion", "salaryStructureLine", "salaryAssignment", "salaryAssignmentLine", "statutoryRuleCheck",
+  "statutoryRegistration", "payrollPeriod", "payrollInput", "payrollRun", "payrollRunEmployee",
+  "payrollRunLine", "payrollRunIssue", "payrollRunEvent", "payrollJob", "payslip", "taxLedger",
+  "taxDeclaration", "taxDeclarationItem", "taxProof", "previousEmployerIncome", "reimbursementClaim",
+  "employeeLoan", "loanInstalment", "arrearBatch", "arrearLine", "finalSettlement", "finalSettlementLine",
+  "companyBankAccount", "payoutBatch", "payoutItem", "salaryHold", "ledgerAccount", "componentAccount",
+  "journalBatch", "journalLine", "statutoryFiling", "reportExport",
 ])
 
 type LooseArgs = { data?: unknown; where?: Record<string, unknown> }

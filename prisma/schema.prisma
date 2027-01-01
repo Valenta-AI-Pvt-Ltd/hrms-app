@@ -58,9 +58,23 @@ model Organization {
   sandboxCopies    Organization[]       @relation("SandboxCopies")
   sandboxes        Sandbox[]            @relation("SandboxHome")
   sandboxCopy      Sandbox?             @relation("SandboxCopy") // set only on the copy in use now
-  emailTemplates EmailTemplate[]
-  emailDesigns EmailDesign[]
-  emailImages EmailImage[]
+  emailTemplates   EmailTemplate[]
+  emailDesigns     EmailDesign[]
+  emailImages      EmailImage[]
+
+  // Payroll
+  payrollSetting        PayrollSetting?
+  payGroup              PayGroup[]
+  salaryComponent       SalaryComponent[]
+  salaryStructure       SalaryStructure[]
+  statutoryRuleCheck    StatutoryRuleCheck[]
+  statutoryRegistration StatutoryRegistration[]
+  payrollJob            PayrollJob[]
+  arrearBatch           ArrearBatch[]
+  companyBankAccount    CompanyBankAccount[]
+  ledgerAccount         LedgerAccount[]
+  statutoryFiling       StatutoryFiling[]
+  reportExport          ReportExport[]
 
   @@index([sandboxOfId])
   @@map("organizations")
@@ -153,18 +167,18 @@ model User {
 /// A forgot-password link. Only a hash of the link's token is stored, so the database never holds a
 /// working link. Used once, valid for 30 minutes; a newer link or a password change ends older ones.
 model PasswordReset {
-  id        String    @id @default(cuid())
-  userId    String
-  tokenHash String    @unique
-  expiresAt DateTime
-  usedAt    DateTime?
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  usedAt     DateTime?
   codeHash   String? // the one-time code, see server/link-code.ts
   codeExpiry DateTime?
   codeTries  Int       @default(0)
   codesSent  Int       @default(0)
   ticketHash String? // given for the right code, needed to set the password
-  createdAt DateTime  @default(now())
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@map("password_resets")
@@ -249,6 +263,7 @@ model Location {
   name      String
   city      String
   country   String       @default("India")
+  state     String? // a code of lib/india-states.ts. Decides Professional Tax and labour welfare fund
   timezone  String       @default("Asia/Kolkata")
   // The office on the map, for check-in by location (geo-fencing). No position means no fence.
   latitude  Float?
@@ -366,6 +381,21 @@ model Employee {
   travelRequests    TravelRequest[]
   travelExpenses    TravelExpense[]
 
+  // Payroll
+  employeePayrollProfile EmployeePayrollProfile?
+  salaryAssignment       SalaryAssignment[]
+  payrollInput           PayrollInput[]
+  payrollRunEmployee     PayrollRunEmployee[]
+  payrollRunIssue        PayrollRunIssue[]
+  taxLedger              TaxLedger[]
+  taxDeclaration         TaxDeclaration[]
+  previousEmployerIncome PreviousEmployerIncome[]
+  reimbursementClaim     ReimbursementClaim[]
+  employeeLoan           EmployeeLoan[]
+  arrearLine             ArrearLine[]
+  finalSettlement        FinalSettlement[]
+
+  @@unique([orgId, id]) // payroll tables point to both
   @@unique([orgId, employeeCode])
   @@index([orgId, status])
   @@index([managerId])
@@ -565,27 +595,27 @@ model EmployeeDependent {
 }
 
 model LeaveType {
-  id           String         @id @default(cuid())
-  orgId        String
-  name         String
-  code         String
-  description  String?
-  daysAllowed  Float
-  carryForward Boolean        @default(false)
-  maxCarry     Float?
-  isPaid       Boolean        @default(true)
-  color        String?
-  isActive     Boolean        @default(true) // archived types stay for old requests and balances
-  madeByApp    Boolean        @default(false) // comp off, when HR has no type for it; not shown in Settings
-  lopWhenShort Boolean        @default(false) // paid leave: days beyond the balance are loss of pay instead of refused
+  id              String         @id @default(cuid())
+  orgId           String
+  name            String
+  code            String
+  description     String?
+  daysAllowed     Float
+  carryForward    Boolean        @default(false)
+  maxCarry        Float?
+  isPaid          Boolean        @default(true)
+  color           String?
+  isActive        Boolean        @default(true) // archived types stay for old requests and balances
+  madeByApp       Boolean        @default(false) // comp off, when HR has no type for it; not shown in Settings
+  lopWhenShort    Boolean        @default(false) // paid leave: days beyond the balance are loss of pay instead of refused
   // How the yearly allowance is given: YEARLY (all on 1 January), HALF_YEARLY (half on 1 January and half
   // on 1 July) or MONTHLY (a twelfth on the 1st of each month). See lib/leave-accrual.ts.
-  accrual      String         @default("YEARLY")
-  lapseEachPeriod Boolean     @default(false) // HALF_YEARLY: what is left of the first half's days ends on 30 June
-  balances     LeaveBalance[]
-  requests     LeaveRequest[]
-  credits      LeaveCredit[]
-  org          Organization   @relation(fields: [orgId], references: [id])
+  accrual         String         @default("YEARLY")
+  lapseEachPeriod Boolean        @default(false) // HALF_YEARLY: what is left of the first half's days ends on 30 June
+  balances        LeaveBalance[]
+  requests        LeaveRequest[]
+  credits         LeaveCredit[]
+  org             Organization   @relation(fields: [orgId], references: [id])
 
   @@unique([orgId, code])
   @@map("leave_types")
@@ -645,33 +675,33 @@ model LeaveRequest {
 }
 
 model AttendanceRecord {
-  id            String    @id @default(cuid())
-  orgId         String
-  employeeId    String
-  date          DateTime  @db.Date
-  checkIn       DateTime?
-  checkOut      DateTime?
-  hoursWorked   Float?
-  status        String?
-  isRegularised Boolean   @default(false)
-  source        String?
-  checkOutNote  String?
+  id               String    @id @default(cuid())
+  orgId            String
+  employeeId       String
+  date             DateTime  @db.Date
+  checkIn          DateTime?
+  checkOut         DateTime?
+  hoursWorked      Float?
+  status           String?
+  isRegularised    Boolean   @default(false)
+  source           String?
+  checkOutNote     String?
   // Where the person was at check-in and check-out (geo-fencing). Inside is null when there was no
   // office to compare with or no position; office is the name at that moment, kept if it is renamed.
-  checkInLat      Float?
-  checkInLng      Float?
-  checkInAccuracy Float? // metres, as the device reported it
-  checkInDistance Int? // metres from the nearest office
-  checkInInside   Boolean?
-  checkInOffice   String?
-  checkInReason   String? // why they checked in away from the office
+  checkInLat       Float?
+  checkInLng       Float?
+  checkInAccuracy  Float? // metres, as the device reported it
+  checkInDistance  Int? // metres from the nearest office
+  checkInInside    Boolean?
+  checkInOffice    String?
+  checkInReason    String? // why they checked in away from the office
   checkOutLat      Float?
   checkOutLng      Float?
   checkOutAccuracy Float?
   checkOutDistance Int?
   checkOutInside   Boolean?
   checkOutOffice   String?
-  employee      Employee  @relation(fields: [employeeId], references: [id])
+  employee         Employee  @relation(fields: [employeeId], references: [id])
 
   @@unique([employeeId, date])
   @@index([orgId, date])
@@ -948,16 +978,18 @@ model OnboardingChecklist {
 // The exit of one person: five sign-offs in a fixed order, see lib/clearance.ts.
 // A person who was hired again can leave again, so there can be more than one.
 model Clearance {
-  id            String          @id @default(cuid())
+  id            String            @id @default(cuid())
   orgId         String
   employeeId    String
-  relievingDate DateTime        @db.Date
+  relievingDate DateTime          @db.Date
   createdById   String // user id
   clearedAt     DateTime? // when the last sign-off was given
-  createdAt     DateTime        @default(now())
-  employee      Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  createdAt     DateTime          @default(now())
+  employee      Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   steps         ClearanceStep[]
+  settlements   FinalSettlement[]
 
+  @@unique([orgId, id]) // payroll tables point to both
   @@index([orgId, relievingDate])
   @@index([employeeId])
   @@map("clearances")
@@ -1525,20 +1557,20 @@ model Recognition {
 }
 
 model HelpDeskTicket {
-  id           String         @id @default(cuid())
+  id           String            @id @default(cuid())
   orgId        String
   title        String
   description  String
   category     String
   categoryId   String? // the Ask Us category it was raised under, when raised from a card
-  status       TicketStatus   @default(OPEN)
-  priority     TicketPriority @default(MEDIUM)
+  status       TicketStatus      @default(OPEN)
+  priority     TicketPriority    @default(MEDIUM)
   createdById  String
   assignedToId String?
   resolvedAt   DateTime?
   csat         Int?
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
   assignedTo   User?             @relation("AssignedTickets", fields: [assignedToId], references: [id])
   createdBy    User              @relation("CreatedTickets", fields: [createdById], references: [id])
   categoryRef  HelpDeskCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
@@ -2050,32 +2082,33 @@ model TravelRequest {
 // What a trip cost, claimed back after it. It can point to the request it belongs to (the trip code).
 // Receipts are kept as employee documents (lib/storage), one per expense category.
 model TravelExpense {
-  id              String         @id @default(cuid())
+  id              String          @id @default(cuid())
   orgId           String
   employeeId      String
   number          Int? // the "Expense ID", given when it is first sent, counted per workspace
   requestId       String? // the travel request it belongs to, the "trip code"
   placeOfVisit    String
-  tripStartDate   DateTime       @db.Date
-  tripEndDate     DateTime       @db.Date
+  tripStartDate   DateTime        @db.Date
+  tripEndDate     DateTime        @db.Date
   purpose         String
   totalAmount     Float
-  tickets         Float          @default(0)
-  lodging         Float          @default(0)
-  incidentals     Float          @default(0) // meals and the like
-  localConveyance Float          @default(0)
-  misc            Float          @default(0)
-  status          TravelStatus   @default(PENDING)
+  tickets         Float           @default(0)
+  lodging         Float           @default(0)
+  incidentals     Float           @default(0) // meals and the like
+  localConveyance Float           @default(0)
+  misc            Float           @default(0)
+  status          TravelStatus    @default(PENDING)
   approverId      String? // user id who decided it (the manager)
   approvedAt      DateTime?
   paidById        String? // user id of the Finance admin who marked it paid
   paidAt          DateTime?
+  payrollInputId  String?         @unique // set while payroll pays it. The database then refuses every other change
   rejectionNote   String?
   createdById     String // user id
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
-  employee        Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  request         TravelRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  employee        Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  request         TravelRequest?  @relation(fields: [requestId], references: [id], onDelete: SetNull)
   receipts        TravelReceipt[]
 
   @@unique([orgId, number])
@@ -2126,15 +2159,15 @@ enum DocStatus {
 }
 
 model Joiner {
-  id            String          @id @default(cuid())
-  orgId         String
-  firstName     String
-  lastName      String
-  personalEmail String // the pre-onboarding link and first sign-in go here
-  mobile        String?
+  id                   String          @id @default(cuid())
+  orgId                String
+  firstName            String
+  lastName             String
+  personalEmail        String // the pre-onboarding link and first sign-in go here
+  mobile               String?
   // Job details (HR only, hidden from the joiner)
   designation          String?
-  joiningDate          DateTime? @db.Date
+  joiningDate          DateTime?       @db.Date
   location             String?
   reportingManagerId   String? // an employee id, snapshot
   reportingManagerName String?
@@ -2145,58 +2178,58 @@ model Joiner {
   wfhCategory          String?
   officialEmail        String? // blank until IT adds it after conversion
   // About you (joiner)
-  dateOfBirth     DateTime? @db.Date
-  fatherName      String?
-  gender          String?
-  bloodGroup      String?
-  maritalStatus   String?
-  weddingDate     DateTime? @db.Date
-  emergencyName   String?
-  emergencyNumber String?
-  aboutMe         String?
+  dateOfBirth          DateTime?       @db.Date
+  fatherName           String?
+  gender               String?
+  bloodGroup           String?
+  maritalStatus        String?
+  weddingDate          DateTime?       @db.Date
+  emergencyName        String?
+  emergencyNumber      String?
+  aboutMe              String?
   // Address (joiner)
-  curStreet   String?
-  curArea     String?
-  curCity     String?
-  curState    String?
-  curPin      String?
-  curCountry  String?
-  permSame    Boolean @default(false)
-  permStreet  String?
-  permCity    String?
-  permState   String?
-  permPin     String?
-  permCountry String?
-  skills       String[] @default([])
-  isFresher    Boolean  @default(false)
-  noDependents Boolean  @default(false)
-  passportNumber String?
-  passportExpiry DateTime? @db.Date
-  declaredAt   DateTime?
-  sectionsDone String[] @default([]) // the step keys the joiner has completed
-  stage        OnboardingStage @default(INVITE_NOT_SENT)
-  changesNote  String?
-  linkSentAt   DateTime?
-  submittedAt  DateTime?
-  token        String?   @unique
-  tokenExpiry  DateTime?
-  otpHash      String?
-  otpExpiry    DateTime?
-  otpAttempts  Int       @default(0) // wrong codes since the last one was sent; the code is dropped after too many
-  convertedEmployeeId String?
-  convertedAt         DateTime?
-  scheduledConvertAt  DateTime?
-  templateId  String? // the onboarding form template this candidate was given (extra docs + custom fields)
-  createdById String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  curStreet            String?
+  curArea              String?
+  curCity              String?
+  curState             String?
+  curPin               String?
+  curCountry           String?
+  permSame             Boolean         @default(false)
+  permStreet           String?
+  permCity             String?
+  permState            String?
+  permPin              String?
+  permCountry          String?
+  skills               String[]        @default([])
+  isFresher            Boolean         @default(false)
+  noDependents         Boolean         @default(false)
+  passportNumber       String?
+  passportExpiry       DateTime?       @db.Date
+  declaredAt           DateTime?
+  sectionsDone         String[]        @default([]) // the step keys the joiner has completed
+  stage                OnboardingStage @default(INVITE_NOT_SENT)
+  changesNote          String?
+  linkSentAt           DateTime?
+  submittedAt          DateTime?
+  token                String?         @unique
+  tokenExpiry          DateTime?
+  otpHash              String?
+  otpExpiry            DateTime?
+  otpAttempts          Int             @default(0) // wrong codes since the last one was sent; the code is dropped after too many
+  convertedEmployeeId  String?
+  convertedAt          DateTime?
+  scheduledConvertAt   DateTime?
+  templateId           String? // the onboarding form template this candidate was given (extra docs + custom fields)
+  createdById          String
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
 
   documents      JoinerDocument[]
-  education       JoinerEducation[]
-  experience      JoinerExperience[]
-  dependents      JoinerDependent[]
-  fieldResponses  JoinerFieldResponse[]
-  personalForm    FormTemplate?         @relation("JoinerPersonalForm")
+  education      JoinerEducation[]
+  experience     JoinerExperience[]
+  dependents     JoinerDependent[]
+  fieldResponses JoinerFieldResponse[]
+  personalForm   FormTemplate?         @relation("JoinerPersonalForm")
 
   @@index([orgId, stage])
   @@index([orgId, joiningDate])
@@ -2223,7 +2256,7 @@ model JoinerDocument {
 }
 
 model JoinerEducation {
-  id         String @id @default(cuid())
+  id         String  @id @default(cuid())
   joinerId   String
   school     String?
   degree     String?
@@ -2231,15 +2264,15 @@ model JoinerEducation {
   completion String?
   interests  String?
   notes      String?
-  order      Int    @default(0)
-  joiner     Joiner @relation(fields: [joinerId], references: [id], onDelete: Cascade)
+  order      Int     @default(0)
+  joiner     Joiner  @relation(fields: [joinerId], references: [id], onDelete: Cascade)
 
   @@index([joinerId])
   @@map("joiner_education")
 }
 
 model JoinerExperience {
-  id          String @id @default(cuid())
+  id          String  @id @default(cuid())
   joinerId    String
   company     String?
   // The roles held at this company, as in EmployeeWorkExperience but with dates as "YYYY-MM".
@@ -2250,21 +2283,21 @@ model JoinerExperience {
   fromDate    String?
   toDate      String?
   description String?
-  order       Int    @default(0)
-  joiner      Joiner @relation(fields: [joinerId], references: [id], onDelete: Cascade)
+  order       Int     @default(0)
+  joiner      Joiner  @relation(fields: [joinerId], references: [id], onDelete: Cascade)
 
   @@index([joinerId])
   @@map("joiner_experience")
 }
 
 model JoinerDependent {
-  id           String @id @default(cuid())
+  id           String  @id @default(cuid())
   joinerId     String
   name         String?
   relationship String?
   dateOfBirth  String?
-  order        Int    @default(0)
-  joiner       Joiner @relation(fields: [joinerId], references: [id], onDelete: Cascade)
+  order        Int     @default(0)
+  joiner       Joiner  @relation(fields: [joinerId], references: [id], onDelete: Cascade)
 
   @@index([joinerId])
   @@map("joiner_dependents")
@@ -2516,19 +2549,19 @@ model SandboxDeployment {
 }
 
 model SandboxDeploymentChange {
-  id           String            @id @default(cuid())
-  deploymentId String
-  position     Int
-  type         String
-  kind         String // CREATED, MODIFIED or DELETED
-  name         String
-  productionId String
+  id            String            @id @default(cuid())
+  deploymentId  String
+  position      Int
+  type          String
+  kind          String // CREATED, MODIFIED or DELETED
+  name          String
+  productionId  String
   sandboxItemId String?
-  before       Json? // the values in production before
-  after        Json? // the values in production after
-  result       String            @default("APPLIED") // APPLIED or SKIPPED (an undo that was not possible)
-  note         String?
-  deployment   SandboxDeployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  before        Json? // the values in production before
+  after         Json? // the values in production after
+  result        String            @default("APPLIED") // APPLIED or SKIPPED (an undo that was not possible)
+  note          String?
+  deployment    SandboxDeployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
 
   @@index([deploymentId, position])
   @@map("sandbox_deployment_changes")
@@ -2642,4 +2675,1086 @@ model EmailImage {
 
   @@index([orgId])
   @@map("email_images")
+}
+
+// ---------------- Payroll ----------------
+// The design is in docs/payroll.md. Money is Decimal, never Float. Rules that Prisma cannot describe
+// (no overlapping dates, locked runs, company separation) are in the migration 20270117090000_payroll.
+// Every link between payroll tables includes orgId, so a record can never point into another company.
+// Status and person fields that end in ById hold user ids.
+
+enum SalaryComponentKind {
+  EARNING
+  DEDUCTION
+  EMPLOYER_CONTRIBUTION
+  REIMBURSEMENT
+}
+
+// How a component counts for the legal meaning of wages
+enum WageClass {
+  WAGE // always part of wages, for example basic
+  EXCLUDED // left out, but what is above half of the total pay is added back, for example HRA
+  OUTSIDE // never counted, for example a reimbursement
+}
+
+enum ComponentMethod {
+  FIXED // value is an amount for a month
+  PERCENT_OF_COMPONENT // value is a percent of basedOnCode
+  PERCENT_OF_CTC
+  REMAINDER // what is left of the CTC
+}
+
+enum StructureVersionStatus {
+  DRAFT
+  ACTIVE
+  RETIRED
+}
+
+enum SalaryStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum PfOption {
+  UP_TO_CEILING
+  FULL_WAGES
+  NOT_COVERED
+}
+
+enum PayDayBasis {
+  CALENDAR_DAYS
+  FIXED_30
+  WORKING_DAYS
+}
+
+enum PayrollPeriodStatus {
+  OPEN
+  INPUTS_CLOSED
+  CLOSED
+}
+
+enum PayrollInputSource {
+  MANUAL
+  IMPORT
+  OVERTIME
+  TRAVEL_EXPENSE
+  CLAIM
+  LOAN
+  ARREARS
+  SETTLEMENT
+}
+
+enum PayrollInputStatus {
+  ACTIVE
+  PAID
+  CANCELLED
+}
+
+enum PayrollRunType {
+  REGULAR
+  OFF_CYCLE
+  SETTLEMENT
+}
+
+enum PayrollRunStatus {
+  DRAFT
+  CALCULATING
+  FAILED
+  REVIEW
+  SUBMITTED
+  APPROVED
+  LOCKED
+  PAID
+  CANCELLED
+}
+
+enum PayrollIssueLevel {
+  BLOCKING
+  WARNING
+}
+
+enum PayrollJobStatus {
+  WAITING
+  RUNNING
+  DONE
+  FAILED
+}
+
+enum TaxRegime {
+  NEW
+  OLD
+}
+
+enum DeclarationStatus {
+  OPEN
+  SUBMITTED
+  CONSIDERED
+}
+
+enum DeclarationItemStatus {
+  DECLARED
+  PROOF_SENT
+  ACCEPTED
+  REJECTED
+}
+
+enum TaxLedgerSource {
+  RUN
+  IMPORT // months paid before payroll was used here
+}
+
+enum LoanKind {
+  LOAN
+  ADVANCE
+}
+
+enum LoanStatus {
+  REQUESTED
+  ACTIVE
+  PAUSED
+  CLOSED
+  REJECTED
+}
+
+enum ClaimStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  IN_PAYROLL
+  PAID
+  WITHDRAWN
+}
+
+enum ArrearStatus {
+  DRAFT
+  IN_PAYROLL
+  PAID
+  CANCELLED
+}
+
+enum SettlementStatus {
+  DRAFT
+  IN_PAYROLL
+  PAID
+  CANCELLED
+}
+
+enum PayoutBatchStatus {
+  DRAFT
+  RELEASED
+  COMPLETED
+  CANCELLED
+}
+
+enum PayoutItemStatus {
+  PENDING
+  PAID
+  FAILED
+  CANCELLED
+}
+
+enum JournalStatus {
+  DRAFT
+  READY
+  EXPORTED
+}
+
+enum FilingStatus {
+  DUE
+  FILED
+}
+
+// One row per company
+model PayrollSetting {
+  orgId             String       @id
+  onePersonApproval Boolean      @default(false) // the preparer may approve too. Shown on every such run
+  changeWarningPct  Decimal      @default(10) @db.Decimal(5, 2) // net pay that changed more than this is a warning
+  overtimeHours     Decimal?     @db.Decimal(4, 2) // working hours of a day. Both or none
+  overtimeTimes     Decimal?     @db.Decimal(4, 2) // how many times the hourly wage
+  declarationOpens  DateTime?    @db.Date
+  declarationCloses DateTime?    @db.Date
+  proofOpens        DateTime?    @db.Date
+  proofCloses       DateTime?    @db.Date
+  updatedById       String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  org               Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@map("payroll_settings")
+}
+
+// People who are paid together, on the same day and by the same rules
+model PayGroup {
+  id        String                   @id @default(cuid())
+  orgId     String
+  name      String
+  cutoffDay Int                      @default(25)
+  payDay    Int                      @default(1) // of the next month
+  dayBasis  PayDayBasis              @default(CALENDAR_DAYS)
+  active    Boolean                  @default(true)
+  createdAt DateTime                 @default(now())
+  updatedAt DateTime                 @updatedAt
+  org       Organization             @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  profiles  EmployeePayrollProfile[]
+  periods   PayrollPeriod[]
+
+  @@unique([orgId, id])
+  @@unique([orgId, name])
+  @@map("pay_groups")
+}
+
+model EmployeePayrollProfile {
+  employeeId     String   @id
+  orgId          String
+  payGroupId     String
+  pfOption       PfOption @default(UP_TO_CEILING)
+  pensionMember  Boolean  @default(true) // false: the whole employer share goes to PF
+  ptTable        String? // male or female: which Professional Tax table applies, when the record does not say
+  esiCovered     Boolean  @default(false) // kept until the end of the contribution period
+  hasDisability  Boolean  @default(false) // a higher ESI wage limit applies
+  workState      String? // empty: the state of the person's location
+  payrollStopped Boolean  @default(false)
+  stopReason     String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  employee       Employee @relation(fields: [orgId, employeeId], references: [orgId, id], onDelete: Restrict)
+  payGroup       PayGroup @relation(fields: [orgId, payGroupId], references: [orgId, id], onDelete: Restrict)
+
+  @@unique([orgId, employeeId])
+  @@index([orgId, payGroupId])
+  @@map("employee_payroll_profiles")
+}
+
+model SalaryComponent {
+  id           String                 @id @default(cuid())
+  orgId        String
+  code         String // used in formulas, never changed after use
+  name         String
+  kind         SalaryComponentKind
+  taxable      Boolean                @default(true)
+  wageClass    WageClass              @default(WAGE)
+  reducedByLop Boolean                @default(true)
+  onPayslip    Boolean                @default(true)
+  active       Boolean                @default(true)
+  claimLimit   Decimal?               @db.Decimal(14, 2) // only for a claim type: the most for one person in a month
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+  org          Organization           @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  lines        SalaryStructureLine[]
+  assigned     SalaryAssignmentLine[]
+  inputs       PayrollInput[]
+
+  @@unique([orgId, id])
+  @@unique([orgId, code])
+  @@map("salary_components")
+}
+
+model SalaryStructure {
+  id        String                   @id @default(cuid())
+  orgId     String
+  name      String
+  retiredAt DateTime?
+  createdAt DateTime                 @default(now())
+  updatedAt DateTime                 @updatedAt
+  org       Organization             @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  versions  SalaryStructureVersion[]
+
+  @@unique([orgId, id])
+  @@unique([orgId, name])
+  @@map("salary_structures")
+}
+
+// A version in use is never edited. A change makes the next version
+model SalaryStructureVersion {
+  id            String                 @id @default(cuid())
+  orgId         String
+  structureId   String
+  version       Int
+  effectiveFrom DateTime               @db.Date
+  status        StructureVersionStatus @default(DRAFT)
+  createdById   String
+  createdAt     DateTime               @default(now())
+  structure     SalaryStructure        @relation(fields: [orgId, structureId], references: [orgId, id], onDelete: Restrict)
+  lines         SalaryStructureLine[]
+  assignments   SalaryAssignment[]
+
+  @@unique([orgId, id])
+  @@unique([structureId, version])
+  @@map("salary_structure_versions")
+}
+
+model SalaryStructureLine {
+  id          String                 @id @default(cuid())
+  orgId       String
+  versionId   String
+  componentId String
+  method      ComponentMethod
+  value       Decimal?               @db.Decimal(14, 4) // empty for REMAINDER
+  basedOnCode String? // for PERCENT_OF_COMPONENT
+  position    Int
+  version     SalaryStructureVersion @relation(fields: [orgId, versionId], references: [orgId, id], onDelete: Cascade)
+  component   SalaryComponent        @relation(fields: [orgId, componentId], references: [orgId, id], onDelete: Restrict)
+
+  @@unique([versionId, componentId])
+  @@index([orgId, componentId])
+  @@map("salary_structure_lines")
+}
+
+// What a person earns from a date. Approved ones of a person never overlap
+model SalaryAssignment {
+  id                String                 @id @default(cuid())
+  orgId             String
+  employeeId        String
+  versionId         String
+  ctcYear           Decimal                @db.Decimal(14, 2)
+  effectiveFrom     DateTime               @db.Date
+  effectiveTo       DateTime?              @db.Date // the last day, empty while it is current
+  status            SalaryStatus           @default(PENDING)
+  reason            String
+  createdById       String
+  decidedById       String?
+  decidedAt         DateTime?
+  decisionNote      String?
+  onePersonApproved Boolean                @default(false)
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+  employee          Employee               @relation(fields: [orgId, employeeId], references: [orgId, id], onDelete: Restrict)
+  version           SalaryStructureVersion @relation(fields: [orgId, versionId], references: [orgId, id], onDelete: Restrict)
+  lines             SalaryAssignmentLine[]
+  arrears           ArrearBatch[]
+
+  @@unique([orgId, id])
+  @@index([orgId, status])
+  @@index([employeeId, effectiveFrom])
+  @@index([orgId, versionId])
+  @@map("salary_assignments")
+}
+
+// The amounts of one month, as agreed
+model SalaryAssignmentLine {
+  id           String           @id @default(cuid())
+  orgId        String
+  assignmentId String
+  componentId  String
+  monthAmount  Decimal          @db.Decimal(14, 2)
+  overridden   Boolean          @default(false) // set by hand instead of by the structure
+  assignment   SalaryAssignment @relation(fields: [orgId, assignmentId], references: [orgId, id], onDelete: Cascade)
+  component    SalaryComponent  @relation(fields: [orgId, componentId], references: [orgId, id], onDelete: Restrict)
+
+  @@unique([assignmentId, componentId])
+  @@index([orgId, componentId])
+  @@map("salary_assignment_lines")
+}
+
+// A legal rate or limit with its dates. Shared by all companies, so it has no orgId.
+// A company can use a rule only after it has a StatutoryRuleCheck.
+model StatutoryRule {
+  id            String               @id @default(cuid())
+  code          String // for example EPF or PT
+  state         String? // empty: all of India
+  effectiveFrom DateTime             @db.Date
+  effectiveTo   DateTime?            @db.Date // the last day
+  value         Json
+  sourceName    String
+  sourceUrl     String
+  readOn        DateTime             @db.Date // when we read the source
+  official      Boolean              @default(false) // false: only secondary sources
+  createdAt     DateTime             @default(now())
+  checks        StatutoryRuleCheck[]
+  lines         PayrollRunLine[]
+
+  @@index([code, state, effectiveFrom])
+  @@map("statutory_rules")
+}
+
+// The company's confirmation that a professional checked the rule
+model StatutoryRuleCheck {
+  id            String        @id @default(cuid())
+  orgId         String
+  ruleId        String
+  checkedBy     String // the professional's name
+  note          String?
+  confirmedById String
+  createdAt     DateTime      @default(now())
+  org           Organization  @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  rule          StatutoryRule @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+
+  @@unique([orgId, ruleId])
+  @@index([ruleId])
+  @@map("statutory_rule_checks")
+}
+
+// The company's own numbers: PF code, ESI code, TAN, Professional Tax and labour welfare fund
+model StatutoryRegistration {
+  id        String            @id @default(cuid())
+  orgId     String
+  kind      String
+  state     String            @default("") // empty: all of India
+  sealed    String // encrypted, like EmployeePayment
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  org       Organization      @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  filings   StatutoryFiling[]
+
+  @@unique([orgId, id])
+  @@unique([orgId, kind, state])
+  @@map("statutory_registrations")
+}
+
+model PayrollPeriod {
+  id         String              @id @default(cuid())
+  orgId      String
+  payGroupId String
+  month      DateTime            @db.Date // the first day of the month
+  cutoffDate DateTime            @db.Date
+  payDate    DateTime            @db.Date
+  status     PayrollPeriodStatus @default(OPEN)
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+  payGroup   PayGroup            @relation(fields: [orgId, payGroupId], references: [orgId, id], onDelete: Restrict)
+  inputs     PayrollInput[]
+  runs       PayrollRun[]
+
+  @@unique([orgId, id])
+  @@unique([payGroupId, month])
+  @@index([orgId, month])
+  @@map("payroll_periods")
+}
+
+// Something that changes one person's pay in one month
+model PayrollInput {
+  id           String             @id @default(cuid())
+  orgId        String
+  periodId     String
+  employeeId   String
+  componentId  String
+  amount       Decimal?           @db.Decimal(14, 2)
+  units        Decimal?           @db.Decimal(9, 2) // hours or days, the run turns them into an amount
+  source       PayrollInputSource @default(MANUAL)
+  sourceId     String? // the record it comes from. One record can be active in only one month
+  status       PayrollInputStatus @default(ACTIVE)
+  note         String?
+  cancelReason String?
+  createdById  String
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  period       PayrollPeriod      @relation(fields: [orgId, periodId], references: [orgId, id], onDelete: Restrict)
+  employee     Employee           @relation(fields: [orgId, employeeId], references: [orgId, id], onDelete: Restrict)
+  component    SalaryComponent    @relation(fields: [orgId, componentId], references: [orgId, id], onDelete: Restrict)
+  lines        PayrollRunLine[]
+
+  @@unique([orgId, id])
+  @@index([periodId, employeeId])
+  @@index([orgId, employeeId])
+  @@index([orgId, componentId])
+  @@map("payroll_inputs")
+}
+
+model PayrollRun {
+  id                String               @id @default(cuid())
+  orgId             String
+  periodId          String
+  type              PayrollRunType       @default(REGULAR)
+  status            PayrollRunStatus     @default(DRAFT)
+  revision          Int                  @default(1) // raised by every change, so two people cannot decide on different states
+  inputHash         String? // of all inputs when it was calculated
+  preparedById      String
+  submittedAt       DateTime?
+  approvedById      String?
+  approvedAt        DateTime?
+  onePersonApproved Boolean              @default(false)
+  lockedById        String?
+  lockedAt          DateTime?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  period            PayrollPeriod        @relation(fields: [orgId, periodId], references: [orgId, id], onDelete: Restrict)
+  people            PayrollRunEmployee[]
+  issues            PayrollRunIssue[]
+  events            PayrollRunEvent[]
+  jobs              PayrollJob[]
+  settlements       FinalSettlement[]
+  payouts           PayoutBatch[]
+  journals          JournalBatch[]
+  filings           StatutoryFiling[]
+
+  @@unique([orgId, id])
+  @@index([orgId, status])
+  @@index([periodId, type])
+  @@map("payroll_runs")
+}
+
+// The result of one person. inputCopy holds everything the calculation used
+model PayrollRunEmployee {
+  id             String           @id @default(cuid())
+  orgId          String
+  runId          String
+  employeeId     String
+  inputCopy      Json
+  daysInMonth    Decimal          @db.Decimal(5, 2)
+  paidDays       Decimal          @db.Decimal(5, 2)
+  unpaidDays     Decimal          @default(0) @db.Decimal(5, 2)
+  gross          Decimal          @default(0) @db.Decimal(14, 2)
+  deductions     Decimal          @default(0) @db.Decimal(14, 2)
+  reimbursements Decimal          @default(0) @db.Decimal(14, 2)
+  net            Decimal          @default(0) @db.Decimal(14, 2)
+  employerCost   Decimal          @default(0) @db.Decimal(14, 2)
+  resultHash     String?
+  calculatedAt   DateTime?
+  run            PayrollRun       @relation(fields: [orgId, runId], references: [orgId, id], onDelete: Restrict)
+  employee       Employee         @relation(fields: [orgId, employeeId], references: [orgId, id], onDelete: Restrict)
+  lines          PayrollRunLine[]
+  payslip        Payslip?
+  hold           SalaryHold?
+  payouts        PayoutItem[]
+  taxLedger      TaxLedger?
+
+  @@unique([orgId, id])
+  @@unique([runId, employeeId])
+  @@index([orgId, employeeId])
+  @@map("payroll_run_employees")
+}
+
+model PayrollRunLine {
+  id               String              @id @default(cuid())
+  orgId            String
+  runEmployeeId    String
+  componentCode    String // a copy, so a renamed component does not change an old payslip
+  name             String
+  kind             SalaryComponentKind
+  amount           Decimal             @db.Decimal(14, 2)
+  forMonth         DateTime            @db.Date // an earlier month for arrears
+  trace            Json // formula, values and rounding
+  ruleId           String?
+  inputId          String?
+  loanInstalmentId String?
+  position         Int                 @default(0)
+  runEmployee      PayrollRunEmployee  @relation(fields: [orgId, runEmployeeId], references: [orgId, id], onDelete: Cascade)
+  rule             StatutoryRule?      @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+  input            PayrollInput?       @relation(fields: [orgId, inputId], references: [orgId, id], onDelete: Restrict)
+  loanInstalment   LoanInstalment?     @relation(fields: [orgId, loanInstalmentId], references: [orgId, id], onDelete: Restrict)
+
+  @@index([runEmployeeId, position])
+  @@index([orgId, forMonth])
+  @@index([ruleId])
+  @@index([orgId, inputId])
+  @@index([orgId, loanInstalmentId])
+  @@map("payroll_run_lines")
+}
+
+model PayrollRunIssue {
+  id           String            @id @default(cuid())
+  orgId        String
+  runId        String
+  employeeId   String?
+  level        PayrollIssueLevel
+  code         String // for example NO_PAN
+  message      String
+  acceptedById String? // only a warning can be accepted
+  acceptReason String?
+  acceptedAt   DateTime?
+  createdAt    DateTime          @default(now())
+  run          PayrollRun        @relation(fields: [orgId, runId], references: [orgId, id], onDelete: Cascade)
+  employee     Employee?         @relation(fields: [orgId, employeeId], references: [orgId, id], onDelete: Restrict)
+
+  @@index([runId, level])
+  @@index([orgId, employeeId])
+  @@map("payroll_run_issues")
+}
+
+// The history of a run. Rows are only added
+model PayrollRunEvent {
+  id         String            @id @default(cuid())
+  orgId      String
+  runId      String
+  fromStatus PayrollRunStatus?
+  toStatus   PayrollRunStatus
+  revision   Int
+  byId       String
+  reason     String?
+  createdAt  DateTime          @default(now())
+  run        PayrollRun        @relation(fields: [orgId, runId], references: [orgId, id], onDelete: Restrict)
+
+  @@index([runId, createdAt])
+  @@map("payroll_run_events")
+}
+
+// Long work in small pieces. A worker takes a job for a short time and can be replaced
+model PayrollJob {
+  id          String           @id @default(cuid())
+  orgId       String
+  runId       String?
+  kind        String // for example CALCULATE or PAYSLIPS
+  payload     Json
+  status      PayrollJobStatus @default(WAITING)
+  tries       Int              @default(0)
+  lockedUntil DateTime?
+  error       String? // the kind of error, never names or amounts
+  createdById String
+  createdAt   DateTime         @default(now())
+  finishedAt  DateTime?
+  org         Organization     @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  run         PayrollRun?      @relation(fields: [orgId, runId], references: [orgId, id], onDelete: Restrict)
+
+  @@index([status, lockedUntil])
+  @@index([orgId, runId])
+  @@map("payroll_jobs")
+}
+
+model Payslip {
+  id            String             @id @default(cuid())
+  orgId         String
+  runEmployeeId String
+  fileUrl       String? // a reference of lib/storage
+  fileHash      String?
+  publishedAt   DateTime?
+  publishedById String?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  runEmployee   PayrollRunEmployee @relation(fields: [orgId, runEmployeeId], references: [orgId, id], onDelete: Restrict)
+
+  @@unique([orgId, runEmployeeId])
+  @@index([orgId, publishedAt])
+  @@map("payslips")
+}
+
+// Income and tax of one month of a tax year. "2026-27" starts in April 2026
+model TaxLedger {
+  id            String              @id @default(cuid())
+  orgId         String
+  employeeId    String
+  taxYear       String
+  month         DateTime            @db.Date
+  source        TaxLedgerSource     @default(RUN)
+  runEmployeeId String?
+  taxableIncome Decimal             @db.Decimal(14, 2)
+  taxDeducted   Decimal             @db.Decimal(14, 2)
+  createdAt     DateTime            @default(now())
+  employee      Employee            @relation(fields: [orgId, employeeId], references: [orgId, id], onDelete: Restrict)
+  runEmployee   PayrollRunEmployee? @relation(fields: [orgId, runEmployeeId], references: [orgId, id], onDelete: Restrict)
+
+  @@unique([orgId, runEmployeeId])
+  @@index([employeeId, taxYear])
+  @@index([orgId, taxYear])
+  @@map("tax_ledgers")
+}
+
+model TaxDeclaration {
+  id          String               @id @default(cuid())
+  orgId       String
+  employeeId  String
+  taxYear     String
+  regime      TaxRegime            @default(NEW)
+  status      DeclarationStatus    @default(OPEN)
+  submittedAt DateTime?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  employee    Employee             @relation(fields: [orgId, employeeId], references: [orgId, id], onDelete: Restrict)
+  items       TaxDeclarationItem[]
+
+  @@unique([orgId, id])
+  @@unique([employeeId, taxYear])
+  @@index([orgId, taxYear, status])
+  @@map("tax_declarations")
+}
+
+model TaxDeclarationItem {
+  id            String                @id @default(cuid())
+  orgId         String
+  declarationId String
+  sectionCode   String // our own code, the legal section changes with the law
+  details       Json                  @default("{}")
+  declared      Decimal               @db.Decimal(14, 2)
+  accepted      Decimal?              @db.Decimal(14, 2)
+  status        DeclarationItemStatus @default(DECLARED)
+  decidedById   String?
+  decidedAt     DateTime?
+  reason        String?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  declaration   TaxDeclaration        @relation(fields: [orgId, declarationId], references: [orgId, id], onDelete: Restrict)
+  proofs        TaxProof[]
+
+  @@unique([orgId, id])
+  @@index([declarationId])
+  @@map("tax_declaration_items")
+}
+
+model TaxProof {
+  id           String             @id @default(cuid())
+  orgId        String
+  itemId       String
+  fileUrl      String // a reference of lib/storage
+  fileName     String
+  contentType  String
+  fileSize     Int
+  uploadedById String
+  createdAt    DateTime           @default(now())
+  item         TaxDeclarationItem @relation(fields: [orgId, itemId], references: [orgId, id], onDelete: Restrict)
+
+  @@index([itemId])
+  @@map("tax_proofs")
+}
+
+model PreviousEmployerIncome {
+  id              String   @id @default(cuid())
+  orgId           String
+  employeeId      String
+  taxYear         String
+  employerName    String
+  taxableIncome   Decimal  @db.Decimal(14, 2)
+  taxDeducted     Decimal  @db.Decimal(14, 2)
+  professionalTax Decimal  @default(0) @db.Decimal(14, 2)
+  providentFund   Decimal  @default(0) @db.Decimal(14, 2)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  employee        Employee @relation(fields: [orgId, employeeId], references: [orgId, id], onDelete: Restrict)
+
+  @@index([employeeId, taxYear])
+  @@index([orgId])
+  @@map("previous_employer_incomes")
+}
+
+// Claims that are not travel. Travel claims stay in TravelExpense
+model ReimbursementClaim {
+  id           String      @id @default(cuid())
+  orgId        String
+  employeeId   String
+  type         String // the code of a component of the kind REIMBURSEMENT
+  spentOn      DateTime    @db.Date
+  amount       Decimal     @db.Decimal(14, 2)
+  approved     Decimal?    @db.Decimal(14, 2)
+  note         String?
+  billUrl      String? // a reference of lib/storage
+  billName     String?
+  billType     String?
+  status       ClaimStatus @default(PENDING)
+  decidedById  String?
+  decidedAt    DateTime?
+  decisionNote String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  employee     Employee    @relation(fields: [orgId, employeeId], references: [orgId, id], onDelete: Restrict)
+
+  @@index([orgId, status])
+  @@index([employeeId])
+  @@map("reimbursement_claims")
+}
+
+model EmployeeLoan {
+  id           String           @id @default(cuid())
+  orgId        String
+  employeeId   String
+  kind         LoanKind         @default(LOAN)
+  principal    Decimal          @db.Decimal(14, 2)
+  interestRate Decimal          @default(0) @db.Decimal(9, 6) // a year, 0.09 is 9%
+  instalmentNo Int // how many instalments
+  startMonth   DateTime?        @db.Date
+  balance      Decimal          @default(0) @db.Decimal(14, 2)
+  status       LoanStatus       @default(REQUESTED)
+  reason       String?
+  requestedBy  String
+  decidedById  String?
+  decidedAt    DateTime?
+  decisionNote String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  employee     Employee         @relation(fields: [orgId, employeeId], references: [orgId, id], onDelete: Restrict)
+  instalments  LoanInstalment[]
+
+  @@unique([orgId, id])
+  @@index([orgId, status])
+  @@index([employeeId])
+  @@map("employee_loans")
+}
+
+model LoanInstalment {
+  id        String           @id @default(cuid())
+  orgId     String
+  loanId    String
+  dueMonth  DateTime         @db.Date
+  principal Decimal          @db.Decimal(14, 2)
+  interest  Decimal          @default(0) @db.Decimal(14, 2)
+  recovered Decimal          @default(0) @db.Decimal(14, 2)
+  loan      EmployeeLoan     @relation(fields: [orgId, loanId], references: [orgId, id], onDelete: Restrict)
+  lines     PayrollRunLine[]
+
+  @@unique([orgId, id])
+  @@unique([loanId, dueMonth])
+  @@index([orgId, dueMonth])
+  @@map("loan_instalments")
+}
+
+model ArrearBatch {
+  id           String            @id @default(cuid())
+  orgId        String
+  assignmentId String? // the revision that caused it
+  fromMonth    DateTime          @db.Date
+  status       ArrearStatus      @default(DRAFT)
+  reason       String
+  createdById  String
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  org          Organization      @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  assignment   SalaryAssignment? @relation(fields: [orgId, assignmentId], references: [orgId, id], onDelete: Restrict)
+  lines        ArrearLine[]
+
+  @@unique([orgId, id])
+  @@index([orgId, status])
+  @@index([orgId, assignmentId])
+  @@map("arrear_batches")
+}
+
+model ArrearLine {
+  id            String      @id @default(cuid())
+  orgId         String
+  batchId       String
+  employeeId    String
+  forMonth      DateTime    @db.Date
+  componentCode String
+  oldAmount     Decimal     @db.Decimal(14, 2)
+  newAmount     Decimal     @db.Decimal(14, 2)
+  batch         ArrearBatch @relation(fields: [orgId, batchId], references: [orgId, id], onDelete: Cascade)
+  employee      Employee    @relation(fields: [orgId, employeeId], references: [orgId, id], onDelete: Restrict)
+
+  @@unique([batchId, employeeId, forMonth, componentCode])
+  @@index([orgId, employeeId])
+  @@map("arrear_lines")
+}
+
+model FinalSettlement {
+  id          String                @id @default(cuid())
+  orgId       String
+  employeeId  String
+  clearanceId String?
+  runId       String?
+  lastDay     DateTime              @db.Date
+  dueDate     DateTime              @db.Date
+  noticeDays  Decimal               @default(0) @db.Decimal(5, 2) // not served. Below 0: paid by the company
+  leaveDays   Decimal               @default(0) @db.Decimal(5, 2) // paid out
+  net         Decimal               @default(0) @db.Decimal(14, 2)
+  entered     Json                  @default("{}") // what HR filled in, to open the form again
+  status      SettlementStatus      @default(DRAFT)
+  createdById String
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  employee    Employee              @relation(fields: [orgId, employeeId], references: [orgId, id], onDelete: Restrict)
+  clearance   Clearance?            @relation(fields: [orgId, clearanceId], references: [orgId, id], onDelete: Restrict)
+  run         PayrollRun?           @relation(fields: [orgId, runId], references: [orgId, id], onDelete: Restrict)
+  lines       FinalSettlementLine[]
+
+  @@unique([orgId, id])
+  @@index([orgId, status])
+  @@index([employeeId])
+  @@index([orgId, runId])
+  @@index([orgId, clearanceId])
+  @@map("final_settlements")
+}
+
+model FinalSettlementLine {
+  id           String              @id @default(cuid())
+  orgId        String
+  settlementId String
+  code         String
+  name         String
+  kind         SalaryComponentKind
+  amount       Decimal             @db.Decimal(14, 2)
+  trace        Json                @default("{}")
+  position     Int                 @default(0)
+  settlement   FinalSettlement     @relation(fields: [orgId, settlementId], references: [orgId, id], onDelete: Cascade)
+
+  @@index([settlementId, position])
+  @@map("final_settlement_lines")
+}
+
+model CompanyBankAccount {
+  id           String        @id @default(cuid())
+  orgId        String
+  name         String
+  sealed       String // encrypted, like EmployeePayment
+  accountLast4 String
+  fileFormat   String // which bank file to make
+  active       Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  org          Organization  @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  payouts      PayoutBatch[]
+
+  @@unique([orgId, id])
+  @@unique([orgId, name])
+  @@map("company_bank_accounts")
+}
+
+model PayoutBatch {
+  id                String             @id @default(cuid())
+  orgId             String
+  runId             String
+  bankAccountId     String
+  status            PayoutBatchStatus  @default(DRAFT)
+  itemCount         Int                @default(0)
+  total             Decimal            @default(0) @db.Decimal(14, 2)
+  fileHash          String? // the file itself is not stored
+  createdById       String
+  releasedById      String?
+  releasedAt        DateTime?
+  onePersonApproved Boolean            @default(false)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  run               PayrollRun         @relation(fields: [orgId, runId], references: [orgId, id], onDelete: Restrict)
+  bankAccount       CompanyBankAccount @relation(fields: [orgId, bankAccountId], references: [orgId, id], onDelete: Restrict)
+  items             PayoutItem[]
+
+  @@unique([orgId, id])
+  @@index([orgId, status])
+  @@index([orgId, runId])
+  @@index([orgId, bankAccountId])
+  @@map("payout_batches")
+}
+
+model PayoutItem {
+  id            String             @id @default(cuid())
+  orgId         String
+  batchId       String
+  runEmployeeId String
+  amount        Decimal            @db.Decimal(14, 2)
+  accountLast4  String
+  accountMark   String? // HMAC of the account and IFSC code
+  status        PayoutItemStatus   @default(PENDING)
+  bankReference String?
+  failReason    String?
+  updatedAt     DateTime           @updatedAt
+  batch         PayoutBatch        @relation(fields: [orgId, batchId], references: [orgId, id], onDelete: Restrict)
+  runEmployee   PayrollRunEmployee @relation(fields: [orgId, runEmployeeId], references: [orgId, id], onDelete: Restrict)
+
+  @@index([batchId])
+  @@index([orgId, runEmployeeId])
+  @@map("payout_items")
+}
+
+model SalaryHold {
+  id            String             @id @default(cuid())
+  orgId         String
+  runEmployeeId String
+  reason        String
+  heldById      String
+  heldAt        DateTime           @default(now())
+  releasedById  String?
+  releasedAt    DateTime?
+  runEmployee   PayrollRunEmployee @relation(fields: [orgId, runEmployeeId], references: [orgId, id], onDelete: Restrict)
+
+  @@unique([orgId, runEmployeeId])
+  @@map("salary_holds")
+}
+
+model LedgerAccount {
+  id        String             @id @default(cuid())
+  orgId     String
+  code      String
+  name      String
+  active    Boolean            @default(true)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+  org       Organization       @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  debits    ComponentAccount[] @relation("DebitAccount")
+  credits   ComponentAccount[] @relation("CreditAccount")
+  lines     JournalLine[]
+
+  @@unique([orgId, id])
+  @@unique([orgId, code])
+  @@map("ledger_accounts")
+}
+
+model ComponentAccount {
+  id              String         @id @default(cuid())
+  orgId           String
+  componentCode   String // of a component, or of a line that payroll makes, such as PF_EMPLOYEE
+  debitAccountId  String? // empty: the account "salaries to pay"
+  creditAccountId String?
+  perDepartment   Boolean        @default(false)
+  updatedAt       DateTime       @updatedAt
+  debitAccount    LedgerAccount? @relation("DebitAccount", fields: [orgId, debitAccountId], references: [orgId, id], onDelete: Restrict)
+  creditAccount   LedgerAccount? @relation("CreditAccount", fields: [orgId, creditAccountId], references: [orgId, id], onDelete: Restrict)
+
+  @@unique([orgId, componentCode])
+  @@index([orgId, debitAccountId])
+  @@index([orgId, creditAccountId])
+  @@map("component_accounts")
+}
+
+model JournalBatch {
+  id          String        @id @default(cuid())
+  orgId       String
+  runId       String
+  status      JournalStatus @default(DRAFT)
+  createdById String
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  run         PayrollRun    @relation(fields: [orgId, runId], references: [orgId, id], onDelete: Restrict)
+  lines       JournalLine[]
+
+  @@unique([orgId, id])
+  @@index([orgId, runId])
+  @@map("journal_batches")
+}
+
+model JournalLine {
+  id           String        @id @default(cuid())
+  orgId        String
+  journalId    String
+  accountId    String
+  departmentId String?
+  text         String
+  debit        Decimal       @default(0) @db.Decimal(14, 2)
+  credit       Decimal       @default(0) @db.Decimal(14, 2)
+  position     Int           @default(0)
+  journal      JournalBatch  @relation(fields: [orgId, journalId], references: [orgId, id], onDelete: Restrict)
+  account      LedgerAccount @relation(fields: [orgId, accountId], references: [orgId, id], onDelete: Restrict)
+
+  @@index([journalId, position])
+  @@index([orgId, accountId])
+  @@map("journal_lines")
+}
+
+// A return to a government office and its due date
+model StatutoryFiling {
+  id             String                 @id @default(cuid())
+  orgId          String
+  registrationId String?
+  runId          String?
+  kind           String
+  periodStart    DateTime               @db.Date
+  periodEnd      DateTime               @db.Date
+  dueDate        DateTime               @db.Date
+  amount         Decimal                @default(0) @db.Decimal(14, 2)
+  status         FilingStatus           @default(DUE)
+  receiptNumber  String?
+  filedOn        DateTime?              @db.Date
+  filedById      String?
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+  org            Organization           @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  registration   StatutoryRegistration? @relation(fields: [orgId, registrationId], references: [orgId, id], onDelete: Restrict)
+  run            PayrollRun?            @relation(fields: [orgId, runId], references: [orgId, id], onDelete: Restrict)
+
+  @@unique([orgId, kind, periodStart])
+  @@index([orgId, status, dueDate])
+  @@index([orgId, registrationId])
+  @@index([orgId, runId])
+  @@map("statutory_filings")
+}
+
+// Who downloaded which report. Rows are only added
+model ReportExport {
+  id        String       @id @default(cuid())
+  orgId     String
+  kind      String
+  filters   Json         @default("{}")
+  rowCount  Int
+  byId      String
+  createdAt DateTime     @default(now())
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@index([orgId, createdAt])
+  @@map("report_exports")
 }

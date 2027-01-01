@@ -1,0 +1,16 @@
+-- Legal rules for payroll, the same rows as lib/payroll/rule-data.ts. A company cannot use one
+-- before its payroll adviser has confirmed it (statutory_rule_checks).
+-- Never change a row here: a new rate is a new row in a new migration, and the old row gets its last day.
+-- Missing on purpose: labour welfare fund amounts (not confirmed) and income tax after March 2027 (not decided yet).
+
+INSERT INTO "statutory_rules" ("id", "code", "state", "effectiveFrom", "effectiveTo", "value", "sourceName", "sourceUrl", "readOn", "official") VALUES
+  ('EPF:2026-04-01', 'EPF', NULL, '2026-04-01', '2026-09-16', '{"ceiling":"15000","employeeRate":"0.12","employerRate":"0.12","pensionRate":"0.0833","insuranceRate":"0.005","adminRate":"0.005"}',
+   'Ceiling before the gazette S.O. 5109(E). Rates: IndianHRM', 'https://www.indianhrm.com/payroll-compliance-updates/sc-epfo-pf-ceiling', '2026-12-31', false),
+  ('EPF:2026-09-17', 'EPF', NULL, '2026-09-17', NULL, '{"ceiling":"25000","employeeRate":"0.12","employerRate":"0.12","pensionRate":"0.0833","insuranceRate":"0.005","adminRate":"0.005"}',
+   'Ceiling: gazette S.O. 5109(E), read in a copy on a private website. Rates: IndianHRM', 'https://lexbuddy.com/admin/attachments/documents/PF_Wage_Ceiling_25000_Gazette_Notification.pdf', '2026-12-31', false),
+  ('ESI:2026-04-01', 'ESI', NULL, '2026-04-01', NULL, '{"employeeRate":"0.0075","employerRate":"0.0325","wageLimit":"21000","wageLimitDisability":"25000","noEmployeeShareUpToDaily":"176"}',
+   'Rates and daily limit: ESIC. Wage limits: Incorpx, not official', 'https://www.esic.gov.in/contribution', '2026-12-31', false),
+  ('PT:MH:2023-04-01', 'PT', 'MH', '2023-04-01', NULL, '{"male":[{"upTo":"7500","amount":"0"},{"upTo":"10000","amount":"175"},{"upTo":null,"amount":"200","february":"300"}],"female":[{"upTo":"25000","amount":"0"},{"upTo":null,"amount":"200","february":"300"}]}',
+   'Maharashtra GST department, rate schedule from 1 April 2023', 'https://www.mahagst.gov.in/public/uploads/mvatservices/1761635685PT%20Rate%20Schedule%20updated_0%20(01.04.2023)_0.pdf', '2026-12-31', true),
+  ('TDS:2026-27', 'TDS', NULL, '2026-04-01', '2027-03-31', '{"new":{"slabs":[{"upTo":"400000","rate":"0"},{"upTo":"800000","rate":"0.05"},{"upTo":"1200000","rate":"0.10"},{"upTo":"1600000","rate":"0.15"},{"upTo":"2000000","rate":"0.20"},{"upTo":"2400000","rate":"0.25"},{"upTo":null,"rate":"0.30"}],"standardDeduction":"75000","rebate":{"incomeUpTo":"1200000","most":"60000","nearLimit":true},"surcharge":[{"above":"5000000","rate":"0.10"},{"above":"10000000","rate":"0.15"},{"above":"20000000","rate":"0.25"}]},"old":{"slabs":[{"upTo":"250000","rate":"0"},{"upTo":"500000","rate":"0.05"},{"upTo":"1000000","rate":"0.20"},{"upTo":null,"rate":"0.30"}],"standardDeduction":"50000","rebate":{"incomeUpTo":"500000","most":"12500","nearLimit":false},"surcharge":[{"above":"5000000","rate":"0.10"},{"above":"10000000","rate":"0.15"},{"above":"20000000","rate":"0.25"},{"above":"50000000","rate":"0.37"}],"underAge":60},"cess":"0.04"}',
+   'Income Tax portal, page for the year before. No change in 2026-27: not official', 'https://www.incometax.gov.in/iec/foportal/help/individual/return-applicable-1', '2026-12-31', false);

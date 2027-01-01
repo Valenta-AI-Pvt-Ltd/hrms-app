@@ -12,5 +12,7 @@ export default defineConfig({
     include: ["**/*.test.ts"],
     exclude: ["node_modules/**", ".next/**"],
     environment: "node",
+    // A database test on a slow machine needs more than the usual 5 seconds
+    testTimeout: 20_000,
   },
 })

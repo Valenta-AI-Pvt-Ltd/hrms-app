@@ -70,12 +70,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
-        async jwt({ token, user }) {
+        async jwt({ token, user, account }) {
       const id = (user?.id ?? token.id ?? token.sub) as string | undefined
       if (!id) return token
 
       // From the row the password was checked against, so a reset at the same moment still ends this session
       if (user) token.sessionVersion = (user as { sessionVersion?: number }).sessionVersion ?? 0
+      // Only a password proves who is there: a sandbox ticket does not count as a new sign-in
+      if (user) token.signedInAt = account?.provider === "sandbox" ? undefined : Date.now()
       // Only a sandbox ticket sets these; any other sign-in clears them
       if (user) {
         const real = user as { sandboxRealUserId?: string; sandboxRealSessionVersion?: number }
@@ -114,6 +116,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         session.user.isActive = token.isActive as boolean
         session.user.orgId = token.orgId as string | null
         session.user.sessionVersion = (token.sessionVersion as number | undefined) ?? 0
+        session.user.signedInAt = token.signedInAt as number | undefined
         session.user.sandboxRealUserId = token.sandboxRealUserId as string | undefined
         session.user.sandboxRealSessionVersion = token.sandboxRealSessionVersion as number | undefined
       }
@@ -158,6 +161,8 @@ declare module "next-auth" {
       isActive: boolean
       orgId: string | null
       sessionVersion?: number
+      /** When the password was entered. Payments need a recent sign-in. */
+      signedInAt?: number
       /** Inside a sandbox: the real admin. See requireActor in lib/access.ts. */
       sandboxRealUserId?: string
       sandboxRealSessionVersion?: number

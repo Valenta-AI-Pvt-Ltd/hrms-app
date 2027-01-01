@@ -12,3 +12,9 @@ export function fileResponse(f: { name: string; contentType: string | null; size
     },
   })
 }
+
+/** A file that was just made. Always saved, never shown. */
+export function textFile(f: { name: string; type: string; body: string }) {
+  const bytes = new TextEncoder().encode(f.body)
+  return fileResponse({ name: f.name, contentType: f.type, size: bytes.byteLength, body: new Blob([bytes]).stream() }, true)
+}

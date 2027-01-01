@@ -19,7 +19,7 @@ import {
 import { MAX_ROWS } from "@/lib/profile-fields"
 import { saveDetails } from "@/server/profile-details"
 import { sendRequest } from "@/server/profile-requests"
-import { notifyHr } from "@/lib/notify"
+import { notifyEmployee, notifyHr } from "@/lib/notify"
 import { savePayment } from "@/server/payment-details"
 
 export type EditResult = { ok: boolean; message?: string }
@@ -160,6 +160,7 @@ export async function updateEmployee(orgSlug: string, employeeId: string, input:
 
     const orgId = actor.orgId
 
+    let bank = false
     const saved = await unscopedPrisma.$transaction(async (tx) => {
       const emp = await tx.employee.findFirst({ where: { id: id.data, orgId } })
       if (!emp) throw new UserError("Employee not found")
@@ -192,6 +193,7 @@ export async function updateEmployee(orgSlug: string, employeeId: string, input:
       const changed = diffFields(prev, next)
       const details = await saveDetails(tx, orgId, emp.id, d, "hr")
       const paid = await savePayment(tx, orgId, emp.id, d.payment ?? {})
+      bank = paid.some((k) => k === "accountNumber" || k === "ifsc")
       if (paid.length)
         await audit(tx, actor, { action: AUDIT_ACTIONS.paymentUpdated, entity: "employee", entityId: emp.id, after: { details: paid } })
       if (changed.length === 0 && !details) return paid.length > 0
@@ -251,6 +253,8 @@ export async function updateEmployee(orgSlug: string, employeeId: string, input:
       })
       return true
     })
+    // The person notices at once when somebody sends their salary to another account
+    if (bank) await notifyEmployee({ orgId, employeeId: id.data, type: "profile", title: "Your bank details were changed", body: "HR changed the account for your salary. If you did not ask for this, tell HR at once.", link: `/${actor.orgSlug}/people/${id.data}` })
 
     revalidatePath(`/${orgSlug}/people/${id.data}`)
     revalidatePath(`/${orgSlug}/people`, "layout")

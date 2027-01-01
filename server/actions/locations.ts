@@ -71,7 +71,7 @@ export async function updateLocation(orgSlug: string, locationId: string, input:
       })
       if (dup) throw new UserError(`A location called "${v.name}" already exists`)
 
-      const before = { name: loc.name, city: loc.city, country: loc.country, timezone: loc.timezone, latitude: loc.latitude, longitude: loc.longitude, radiusM: loc.radiusM }
+      const before = { name: loc.name, city: loc.city, country: loc.country, state: loc.state, timezone: loc.timezone, latitude: loc.latitude, longitude: loc.longitude, radiusM: loc.radiusM }
       const diff = changedFields(before, { ...v })
       if (!diff) return // nothing changed: no write, no audit entry
 
@@ -119,7 +119,7 @@ export async function deleteLocation(orgSlug: string, locationId: string): Promi
         action: AUDIT_ACTIONS.locationDeleted,
         entity: "location",
         entityId: loc.id,
-        before: { name: loc.name, city: loc.city, country: loc.country, timezone: loc.timezone },
+        before: { name: loc.name, city: loc.city, country: loc.country, state: loc.state, timezone: loc.timezone },
       })
     })
 

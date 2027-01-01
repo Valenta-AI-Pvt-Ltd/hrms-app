@@ -13,7 +13,7 @@ const plain = <T>(v: T) => JSON.parse(JSON.stringify(v)) as T
 export const CATEGORY_FIELDS = ["name", "description", "icon", "active", "order"] as const
 export const FAQ_FIELDS = ["question", "answer", "categoryId", "published", "order"] as const
 export const DEPARTMENT_FIELDS = ["name", "code"] as const
-export const LOCATION_FIELDS = ["name", "city", "country", "timezone", "latitude", "longitude", "radiusM"] as const
+export const LOCATION_FIELDS = ["name", "city", "country", "state", "timezone", "latitude", "longitude", "radiusM"] as const
 
 /** The one record of the onboarding access table; it has no id of its own. */
 export const ACCESS_ID = "policy"

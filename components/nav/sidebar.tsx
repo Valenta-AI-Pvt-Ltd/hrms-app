@@ -4,16 +4,16 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
   LayoutDashboard, Bot, Users, UserPlus, ClipboardList, DoorOpen,
-  CalendarOff, Timer, Clock, TrendingUp, DollarSign, GraduationCap,
+  CalendarOff, Timer, Clock, TrendingUp, Wallet, GraduationCap,
   Heart, Headphones, BarChart2, FileText, Settings,
-  Laptop, MessagesSquare, Building2, Plane, ChevronRight, X,
+  Laptop, MessagesSquare, Building2, Plane, ReceiptText, ChevronRight, X,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   LayoutDashboard, Bot, Users, UserPlus, ClipboardList, DoorOpen,
-  CalendarOff, Timer, Clock, TrendingUp, DollarSign, GraduationCap,
-  Heart, Headphones, BarChart2, FileText, Settings, Laptop, MessagesSquare, Building2, Plane,
+  CalendarOff, Timer, Clock, TrendingUp, Wallet, GraduationCap,
+  Heart, Headphones, BarChart2, FileText, Settings, Laptop, MessagesSquare, Building2, Plane, ReceiptText,
 }
 
 const ALL = ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER", "MANAGER", "EMPLOYEE"]
@@ -57,7 +57,13 @@ const NAV: { section: string; items: Item[] }[] = [
     section: "Performance",
     items: [
       { label: "Performance", href: "/performance", icon: "TrendingUp", roles: ALL },
-      { label: "Compensation", href: "/compensation", icon: "DollarSign", roles: HR },
+    ],
+  },
+  {
+    section: "Pay",
+    items: [
+      { label: "My pay", href: "/my-pay", icon: "ReceiptText", roles: ALL },
+      { label: "Payroll", href: "/payroll", icon: "Wallet", roles: ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"] },
     ],
   },
   {

@@ -42,7 +42,7 @@ const COMPANY_LABELS: Record<CompanyField, string> = { name: "Company name", dom
 const FIELD_LABELS: Record<string, string> = {
   value: "Value", name: "Name", code: "Code", description: "Description", daysAllowed: "Days a year", isPaid: "Paid", lopWhenShort: "Loss of pay when short",
   carryForward: "Carry forward", maxCarry: "Most days carried", accrual: "How days are given", lapseEachPeriod: "Unused first-half days lapse", color: "Colour", isActive: "Active",
-  city: "City", country: "Country", timezone: "Time zone", latitude: "Latitude", longitude: "Longitude", radiusM: "Office area (metres)",
+  city: "City", country: "Country", state: "State", timezone: "Time zone", latitude: "Latitude", longitude: "Longitude", radiusM: "Office area (metres)",
   date: "Date", locationId: "Applies to", icon: "Icon", active: "Shown on Ask Us", order: "Position", question: "Question", answer: "Answer", categoryId: "Category",
   published: "Published", enabled: "Switched on", roles: "Roles that can use it", prompts: "Suggested questions",
 }

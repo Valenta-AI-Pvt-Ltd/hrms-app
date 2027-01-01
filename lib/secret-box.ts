@@ -1,5 +1,5 @@
 import "server-only"
-import { createCipheriv, createDecipheriv, randomBytes } from "crypto"
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "crypto"
 
 // Encrypts text before it goes into the database (AES-256-GCM). The key is only in the
 // environment, so a copy of the database alone does not show the values.
@@ -42,3 +42,6 @@ export function unseal(sealed: string, context: string): string {
     throw new SecretBoxError("Could not be opened: wrong key, or the text was changed")
   }
 }
+
+/** Shows whether a secret text changed, without showing the text. The key makes guessing from a database copy impossible. */
+export const fingerprint = (text: string): string => createHmac("sha256", key()).update(text).digest("hex")

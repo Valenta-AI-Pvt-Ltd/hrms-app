@@ -1,3 +1,4 @@
+import type { Role } from "@prisma/client"
 import { mutable } from "@/lib/notice-types"
 import { unscopedPrisma } from "@/lib/prisma"
 
@@ -25,10 +26,10 @@ export function safeLink(link?: string | null): string | null {
 }
 
 /** Tells every active HR person in the workspace, except the one who did it. Best effort. */
-export async function notifyHr(n: Omit<Notice, "employeeId"> & { exceptUserId: string }) {
+export async function notifyHr(n: Omit<Notice, "employeeId"> & { exceptUserId: string; roles?: Role[] }) {
   try {
     const hr = await unscopedPrisma.user.findMany({
-      where: { orgId: n.orgId, isActive: true, role: { in: ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"] }, id: { not: n.exceptUserId } },
+      where: { orgId: n.orgId, isActive: true, role: { in: n.roles ?? ["SUPER_ADMIN", "HR_ADMIN", "HR_MANAGER"] }, id: { not: n.exceptUserId } },
       select: { id: true },
     })
     await unscopedPrisma.notification.createMany({
@@ -63,6 +64,16 @@ export async function notifyUser(n: Omit<Notice, "employeeId"> & { userId: strin
     await unscopedPrisma.notification.create({
       data: { orgId: n.orgId, userId: n.userId, title: n.title.slice(0, 120), body: n.body.slice(0, 500), type: n.type, link: safeLink(n.link) },
     })
+  } catch {
+    // ignore
+  }
+}
+
+/** The same notice for many people at once. Only for a kind that nobody can switch off. Best effort. */
+export async function notifyPeople(n: Omit<Notice, "employeeId"> & { employeeIds: string[] }) {
+  try {
+    const people = await unscopedPrisma.employee.findMany({ where: { orgId: n.orgId, id: { in: n.employeeIds } }, select: { userId: true } })
+    await unscopedPrisma.notification.createMany({ data: people.map((e) => ({ orgId: n.orgId, userId: e.userId, title: n.title.slice(0, 120), body: n.body.slice(0, 500), type: n.type, link: safeLink(n.link) })) })
   } catch {
     // ignore
   }

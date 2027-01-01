@@ -127,7 +127,8 @@ export function ExpenseList({ orgSlug, rows, total, page, pages, size, choices, 
                         })}
                       </ol>
                     )}
-                    {r.status === "PAID" && r.paidText && <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-emerald-700"><BadgeCheck className="h-3.5 w-3.5" aria-hidden /> Paid {r.paidText}</p>}
+                    {r.inPayroll && r.status === "APPROVED" && <p className="mt-2 text-xs font-medium text-muted">Will be paid with the salary</p>}
+                    {r.status === "PAID" && r.paidText && <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-emerald-700"><BadgeCheck className="h-3.5 w-3.5" aria-hidden /> Paid {r.inPayroll ? "with the salary " : ""}{r.paidText}</p>}
                   </div>
                 </div>
 

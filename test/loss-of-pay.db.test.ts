@@ -6,7 +6,7 @@ import { orgToday } from "@/lib/dates"
 
 const url = process.env.TEST_DATABASE_URL
 const enabled = Boolean(url) && process.env.DATABASE_URL === url
-const db = enabled ? new PrismaClient({ datasourceUrl: url }) : (null as unknown as PrismaClient)
+const db = (enabled ? (new PrismaClient({ datasourceUrl: url }) as unknown) : null) as PrismaClient
 
 const session = vi.hoisted(() => ({ actor: null as unknown }))
 vi.mock("@/lib/access", () => ({ requireActor: async () => session.actor, isAuthError: () => false }))
@@ -166,12 +166,14 @@ describe.skipIf(!enabled)("Loss of pay", () => {
     as("mgr")
     expect(await adjustLop(org.slug, { employeeId: emp, month, days: 1, reason: "Did not come" })).toMatchObject({ ok: false, message: /Only HR/ })
     as("hr")
+    expect(await adjustLop(org.slug, { employeeId: people.hr.employeeId, month, days: 1, reason: "My own days" })).toMatchObject({ ok: false, message: /your own/ })
     expect(await adjustLop(org.slug, { employeeId: emp, month, days: 1, reason: "x" })).toMatchObject({ ok: false, message: /reason/ })
     expect(await adjustLop(org.slug, { employeeId: emp, month, days: 0.3, reason: "Did not come" })).toMatchObject({ ok: false })
     expect(await adjustLop(org.slug, { employeeId: emp, month, days: 1, reason: "Did not come on Friday" })).toMatchObject({ ok: true })
     expect((await report("hr")).lines.find((l) => l.employeeId === emp)).toMatchObject({ adjusted: 1, lop: 3 })
     const notice = await db.notification.findFirst({ where: { orgId: org.id, title: { contains: "loss of pay added" } } })
     expect(notice?.body).toBe("Reason: Did not come on Friday")
+    expect(await db.auditLog.count({ where: { orgId: org.id, action: "loss_of_pay.adjusted" } })).toBe(1)
 
     as("hr")
     expect(await adjustLop(org.slug, { employeeId: emp, month, days: -4, reason: "Was on a client visit" })).toMatchObject({ ok: false, message: /at most/ })
