@@ -61,7 +61,7 @@ export function StructureList({ orgSlug, data, today }: { orgSlug: string; data:
             <h2 className="text-lg font-semibold text-ink">Components</h2>
             <button type="button" className={plainBtn} onClick={() => setComponent({})}><Plus aria-hidden /> Add component</button>
           </div>
-          <div className="overflow-x-auto rounded-2xl border border-line bg-white">
+          <div className="relative overflow-x-auto rounded-2xl border border-line bg-white">
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="border-b border-line bg-page text-[13px] text-muted"><tr>{["Name", "Type", "Taxable", "Counts as wages", "Less for unpaid days", ""].map((h) => <th key={h} className="px-4 py-3 font-semibold">{h || <span className="sr-only">Actions</span>}</th>)}</tr></thead>
               <tbody className="divide-y divide-line">

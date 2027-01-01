@@ -125,6 +125,11 @@ export async function lockRun(c: PayrollContext, d: Step): Promise<Done> {
   await secondPerson(c, run, settlement)
   if (run.status !== "APPROVED") throw new PayrollError("Only an approved payroll can be locked", 409)
   await finishedBefore(tx, orgId, p, month)
+  // What was approved must still be there. Otherwise a claim could be paid here and by Finance
+  const [gone] = await tx.$queryRaw<{ n: number }[]>`
+    SELECT COUNT(*)::int n FROM payroll_run_lines l JOIN payroll_run_employees e ON e.id = l."runEmployeeId" LEFT JOIN payroll_inputs i ON i.id = l."inputId"
+    WHERE e."orgId" = ${orgId} AND e."runId" = ${run.id} AND l."inputId" IS NOT NULL AND i.status IS DISTINCT FROM 'ACTIVE'`
+  if (gone.n) throw new PayrollError("An input of this payroll was removed after the approval. Take the approval back and calculate again", 409)
   await move(c, run, "LOCKED", { lockedById: actor.userId, lockedAt: new Date() }, { month })
   if (!settlement) await tx.payrollPeriod.update({ where: { id: p.id }, data: { status: "CLOSED" } })
   // The next months of the tax year start from here
@@ -164,8 +169,9 @@ export async function unlockRun(c: PayrollContext, d: Step & { reason: string })
   if (last) throw new PayrollError(`The final settlement of ${`${last.employee.firstName} ${last.employee.lastName}`.trim()} already uses this month. Open that one again first`, 409)
   const arrears = await tx.arrearLine.findFirst({ where: { orgId, employeeId: { in: people }, forMonth: p.month, batchId: { not: settlement?.id ?? "" }, batch: { status: { not: "CANCELLED" } } }, include: { employee: true } })
   if (arrears) throw new PayrollError(`Arrears of ${`${arrears.employee.firstName} ${arrears.employee.lastName}`.trim()} were calculated from this month. Remove them first, under Arrears or with the final settlement`, 409)
+  const held = await tx.salaryHold.count({ where: { orgId, releasedAt: null, runEmployee: { runId: run.id } } })
   await tx.salaryHold.deleteMany({ where: { orgId, runEmployee: { runId: run.id } } }) // the results they belong to are calculated again
-  await move(c, run, "REVIEW", BACK, { month, reason: d.reason, payslipsTakenBack: await tx.payslip.count({ where: { orgId, runEmployee: { runId: run.id } } }) })
+  await move(c, run, "REVIEW", BACK, { month, reason: d.reason, holdsRemoved: held, payslipsTakenBack: await tx.payslip.count({ where: { orgId, runEmployee: { runId: run.id } } }) })
   if (!settlement) await tx.payrollPeriod.update({ where: { id: p.id }, data: { status: "INPUTS_CLOSED" } })
   await tx.taxLedger.deleteMany({ where: { orgId, source: "RUN", runEmployee: { runId: run.id } } })
   await settleClaims(tx, orgId, run.id, null)
@@ -174,7 +180,7 @@ export async function unlockRun(c: PayrollContext, d: Step & { reason: string })
   await settleLoans(tx, orgId, run.id, false)
   // The salary may change, so nobody keeps a payslip of it
   const { count } = await tx.payslip.deleteMany({ where: { orgId, runEmployee: { runId: run.id } } })
-  return { message: `${settlement ? title : monthName(month)} is unlocked${count ? `, and ${count} ${count === 1 ? "payslip is" : "payslips are"} taken back` : ""}. Send it for approval again when it is right`, data }
+  return { message: `${settlement ? title : monthName(month)} is unlocked${count ? `, and ${count} ${count === 1 ? "payslip is" : "payslips are"} taken back` : ""}${held ? `. ${held} ${held === 1 ? "salary was" : "salaries were"} on hold: hold ${held === 1 ? "it" : "them"} again after the new lock` : ""}. Send it for approval again when it is right`, data }
 }
 
 /** In SQL, because it must not count as a change of the input (updatedAt). */

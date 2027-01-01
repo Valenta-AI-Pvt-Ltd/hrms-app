@@ -18,7 +18,7 @@ export async function saveSettings({ tx, actor, log }: PayrollContext, d: Payrol
     before: { onePersonApproval: old?.onePersonApproval ?? false, changeWarningPct: old?.changeWarningPct.toFixed(2) ?? "10.00", ...overtime(old) },
     after: { onePersonApproval: now.onePersonApproval, changeWarningPct: now.changeWarningPct.toFixed(2), ...overtime(now) },
   })
-  return { message: "Payroll settings saved" }
+  return { message: "Payroll settings saved", data: { onePerson: now.onePersonApproval, switched: (old?.onePersonApproval ?? false) !== now.onePersonApproval, orgId: actor.orgId, orgSlug: actor.orgSlug, userId: actor.userId } }
 }
 
 export type Window = { kind: "DECLARATION" | "PROOF"; opens: string; closes: string }

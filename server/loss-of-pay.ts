@@ -1,6 +1,7 @@
 import "server-only"
 import type { Actor } from "@/lib/access"
 import { attendanceDay } from "@/lib/attendance"
+import { audit, AUDIT_ACTIONS } from "@/lib/audit"
 import { DAY_MS, isoDay, orgToday } from "@/lib/dates"
 import { UserError } from "@/lib/employee-edit"
 import { contextFor, dayOff, loadCalendar } from "@/lib/holidays"
@@ -150,9 +151,12 @@ export async function lopDays(actor: Actor, employeeId: string, month: string): 
   return { line: p.line, days }
 }
 
+const OWN = () => new UserError("You cannot change your own loss of pay. Ask another HR person.")
+
 /** HR adds loss of pay days (above 0) or gives days back (below 0) for one person and month. */
 export async function addLopAdjustment(actor: Actor, v: { employeeId: string; month: string; days: number; reason: string }): Promise<string> {
   if (!isHr(actor)) throw new UserError("Only HR can change loss of pay")
+  if (v.employeeId === actor.employeeId) throw OWN()
   if (!v.days || Math.abs(v.days) > MAX_ADJUST) throw new UserError(`Enter between 0.5 and ${MAX_ADJUST} days, above or below 0`)
   const m = readMonth(v.month, v.month)
   if (m.month !== v.month) throw new UserError("Choose the month")
@@ -163,8 +167,9 @@ export async function addLopAdjustment(actor: Actor, v: { employeeId: string; mo
   const line = now.perPerson[0]?.line
   if (!line) throw new UserError(`${nameOf(person)} did not work here in this month`)
   if (line.lop + v.days < 0 && v.days < 0) throw new UserError(`${nameOf(person)} has ${dayCount(line.lop)} of loss of pay in ${now.monthText}, so you can give back at most that`)
-  await unscopedPrisma.lopAdjustment.create({
-    data: { orgId: actor.orgId, employeeId: person.id, month: m.from, days: v.days, reason: v.reason, createdById: actor.userId },
+  await unscopedPrisma.$transaction(async (tx) => {
+    const a = await tx.lopAdjustment.create({ data: { orgId: actor.orgId, employeeId: person.id, month: m.from, days: v.days, reason: v.reason, createdById: actor.userId } })
+    await audit(tx, actor, { action: AUDIT_ACTIONS.lossOfPayAdjusted, entity: "lop_adjustment", entityId: a.id, after: { employeeId: person.id, month: v.month, days: v.days, reason: v.reason } })
   })
   await notifyEmployee({
     orgId: actor.orgId, employeeId: person.id, type: "leave", link: `/${actor.orgSlug}/leave/loss-of-pay?month=${v.month}`,
@@ -178,11 +183,15 @@ export async function removeLopAdjustment(actor: Actor, id: string): Promise<str
   if (!isHr(actor)) throw new UserError("Only HR can change loss of pay")
   const adj = await unscopedPrisma.lopAdjustment.findFirst({
     where: { id, orgId: actor.orgId },
-    select: { id: true, employeeId: true, month: true, days: true },
+    select: { id: true, employeeId: true, month: true, days: true, reason: true },
   })
   if (!adj) throw new UserError("This change was already removed")
+  if (adj.employeeId === actor.employeeId) throw OWN()
   await checkLossOfPayOpen(actor.orgId, isoDay(adj.month).slice(0, 7))
-  await unscopedPrisma.lopAdjustment.delete({ where: { id: adj.id } })
+  await unscopedPrisma.$transaction(async (tx) => {
+    if (!(await tx.lopAdjustment.deleteMany({ where: { id: adj.id, orgId: actor.orgId } })).count) throw new UserError("This change was already removed")
+    await audit(tx, actor, { action: AUDIT_ACTIONS.lossOfPayRemoved, entity: "lop_adjustment", entityId: adj.id, before: { employeeId: adj.employeeId, month: isoDay(adj.month).slice(0, 7), days: adj.days, reason: adj.reason } })
+  })
   const monthText = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(adj.month)
   const monthIso = `${adj.month.getUTCFullYear()}-${String(adj.month.getUTCMonth() + 1).padStart(2, "0")}`
   // The employee was told when the change was made, so tell them it was taken back too

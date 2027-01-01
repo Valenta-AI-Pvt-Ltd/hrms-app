@@ -1,6 +1,7 @@
 import "server-only"
 import type { PayoutBatch, PayrollRun, Prisma } from "@prisma/client"
 import type { z } from "zod"
+import { AUDIT_ACTIONS } from "@/lib/audit"
 import { isoDay } from "@/lib/dates"
 import { BANK_FORMATS, type BankFile, type BankRow } from "@/lib/payroll/bank-files"
 import { monthOf } from "@/lib/payroll/dates"
@@ -76,6 +77,7 @@ async function fileOf(tx: PayrollTx, b: PayoutBatch, run: { type: string; period
   return { from, payDate: isoDay(run.period.payDate), reference: `Salary ${monthOf(isoDay(run.period.month))}`, rows }
 }
 /** The same people, accounts and amounts give the same mark. Names may change. */
+const accountMark = (p: { accountNumber?: string; ifsc?: string }) => secret(() => fingerprint(`${p.accountNumber}|${p.ifsc}`))
 const markOf = (f: BankFile) => secret(() => fingerprint(JSON.stringify([f.from.accountNumber, f.from.ifsc, f.rows.map((r) => [r.code, r.accountNumber, r.ifsc, text(r.amount)])])))
 
 export async function createBatch({ tx, actor, log }: PayrollContext, d: z.infer<typeof batchInput>) {
@@ -88,7 +90,7 @@ export async function createBatch({ tx, actor, log }: PayrollContext, d: z.infer
   if (!ready.length) throw new PayrollError(open.length ? "Nobody of these people can be paid now. The list says why" : "Nobody is left to pay", 409)
   const total = sum(ready.map((p) => p.amount))
   const batch = await tx.payoutBatch.create({ data: { orgId, runId: run.id, bankAccountId: d.bankAccountId, createdById: actor.userId } })
-  await tx.payoutItem.createMany({ data: ready.map((p) => ({ orgId, batchId: batch.id, runEmployeeId: p.runEmployeeId, amount: p.amount, accountLast4: p.last4! })) })
+  await tx.payoutItem.createMany({ data: ready.map((p) => ({ orgId, batchId: batch.id, runEmployeeId: p.runEmployeeId, amount: p.amount, accountLast4: p.last4!, accountMark: p.mark })) })
   const file = await fileOf(tx, batch, run)
   await tx.payoutBatch.update({ where: { id: batch.id }, data: { itemCount: ready.length, total, fileHash: file && markOf(file) } })
   await log({ entity: "payout_batch", entityId: batch.id, after: { runId: run.id, people: ready.length, total: text(total), leftOut: left } })
@@ -108,6 +110,8 @@ export async function removeBatch({ tx, actor, log }: PayrollContext, d: { batch
 export async function releaseBatch({ tx, actor, allow, log }: PayrollContext, d: { batchId: string }) {
   const orgId = actor.orgId, { batch: b, run } = await batchOf(tx, orgId, d.batchId), { onePerson } = await allow({ madeById: b.createdById })
   if (b.status !== "DRAFT") throw new PayrollError("This payment was already released", 409)
+  const mine = (await accountsOf(tx, orgId, [b.id], b.runId)).filter((x) => x.changedById === actor.userId)
+  if (mine.length && !(await tx.payrollSetting.findUnique({ where: { orgId } }))?.onePersonApproval) throw new PayrollError(`You changed the bank details of ${mine.slice(0, 3).map((x) => x.name).join(", ")}, so another admin must release this payment`, 403)
   const file = await fileOf(tx, b, run)
   if (!file || markOf(file) !== b.fileHash) throw new PayrollError("Bank details changed after this payment was made. Remove it and make a new one", 409)
   await tx.payoutBatch.update({ where: { id: b.id }, data: { status: "RELEASED", releasedById: actor.userId, releasedAt: new Date(), onePersonApproved: onePerson } })
@@ -119,6 +123,7 @@ export async function releaseBatch({ tx, actor, allow, log }: PayrollContext, d:
 export async function bankFile({ tx, actor, log }: PayrollContext, batchId: string) {
   const orgId = actor.orgId, { batch: b, run } = await batchOf(tx, orgId, batchId)
   if (b.status !== "RELEASED") throw new PayrollError(b.status === "DRAFT" ? "Another admin must release this payment first" : "The result of the bank is already recorded, so this file must not be used again", 409)
+  if (await tx.payoutItem.count({ where: { orgId, batchId: b.id, status: { not: "PENDING" } } })) throw new PayrollError("A result is already recorded, so this file must not be used again", 409)
   const file = await fileOf(tx, b, run)
   if (!file || markOf(file) !== b.fileHash) throw new PayrollError("Bank details changed after the release. Record this payment as failed, then make a new one", 409)
   const account = await tx.companyBankAccount.findFirstOrThrow({ where: { id: b.bankAccountId, orgId } }), format = BANK_FORMATS[account.fileFormat]
@@ -136,15 +141,17 @@ async function settleRun(tx: PayrollTx, run: PayrollRun, byId: string) {
   await tx.payrollRunEvent.create({ data: { orgId: run.orgId, runId: run.id, fromStatus: run.status, toStatus: status, revision, byId, ...(left ? { reason: "The bank sent a payment back" } : {}) } })
 }
 
-export async function recordResult({ tx, actor, log }: PayrollContext, d: z.infer<typeof resultInput>) {
+export async function recordResult({ tx, actor, allow, log }: PayrollContext, d: z.infer<typeof resultInput>) {
   const orgId = actor.orgId, { batch: b, run } = await batchOf(tx, orgId, d.batchId)
   if (b.status !== "RELEASED" && b.status !== "COMPLETED") throw new PayrollError("This payment was not released yet", 409)
-  const items = await tx.payoutItem.findMany({ where: { orgId, batchId: b.id } })
+  const items = await tx.payoutItem.findMany({ where: { orgId, batchId: b.id }, include: { runEmployee: { select: { employeeId: true } } } })
   let message: string
   if (d.kind === "ALL") {
     const waiting = items.filter((i) => i.status === "PENDING"), failed = new Map(d.failed.map((f) => [f.itemId, f.reason]))
     if (!waiting.length) throw new PayrollError("The result is already recorded. Reload the page", 409)
     if ([...failed.keys()].some((id) => !waiting.some((i) => i.id === id))) throw notFound()
+    await allow({}) // everybody at once. The own salary only as paid
+    for (const i of waiting) if (failed.has(i.id)) await allow({ employeeId: i.runEmployee.employeeId })
     for (const [id, failReason] of failed) await tx.payoutItem.update({ where: { id }, data: { status: "FAILED", failReason } })
     const { count } = await tx.payoutItem.updateMany({ where: { orgId, batchId: b.id, status: "PENDING" }, data: { status: "PAID", bankReference: d.reference } })
     await log({ entity: "payout_batch", entityId: b.id, after: { paid: count, failed: failed.size, reference: d.reference } })
@@ -152,6 +159,9 @@ export async function recordResult({ tx, actor, log }: PayrollContext, d: z.infe
   } else {
     const i = items.find((x) => x.id === d.itemId), status = d.kind
     if (!i) throw notFound()
+    await allow({ employeeId: i.runEmployee.employeeId })
+    // Before that, the file with this person can still be downloaded
+    if (b.status !== "COMPLETED") throw new PayrollError("First record the result of the whole payment", 409)
     if (i.status === status) throw new PayrollError("This is already recorded", 409)
     if (status === "PAID" && (await tx.payoutItem.count({ where: { orgId, runEmployeeId: i.runEmployeeId, id: { not: i.id }, status: ACTIVE } }))) throw new PayrollError("This person is already in another payment", 409)
     await tx.payoutItem.update({ where: { id: i.id }, data: d.kind === "PAID" ? { status, bankReference: d.reference, failReason: null } : { status, failReason: d.reason } })
@@ -182,6 +192,21 @@ export async function holdSalary({ tx, actor, allow, log }: PayrollContext, d: z
 
 // ---- Reading
 
+/** The accounts of some payments, compared with the last time each person was paid in another payroll */
+async function accountsOf(tx: PayrollTx, orgId: string, batchIds: string[], runId: string) {
+  const items = await tx.payoutItem.findMany({ where: { orgId, batchId: { in: batchIds } }, include: { runEmployee: { select: { employeeId: true, employee: WHO } } } }), staff = [...new Set(items.map((i) => i.runEmployee.employeeId))]
+  const earlier = await tx.payoutItem.findMany({ where: { orgId, status: "PAID", runEmployee: { employeeId: { in: staff }, runId: { not: runId } } }, orderBy: { updatedAt: "desc" }, distinct: ["runEmployeeId"], select: { accountMark: true, accountLast4: true, updatedAt: true, runEmployee: { select: { employeeId: true } } } })
+  const last = new Map<string, (typeof earlier)[number]>()
+  for (const e of earlier) if (!last.has(e.runEmployee.employeeId)) last.set(e.runEmployee.employeeId, e)
+  const edits = last.size ? await tx.auditLog.findMany({ where: { orgId, action: AUDIT_ACTIONS.paymentUpdated, entityId: { in: [...last.keys()] } }, orderBy: { createdAt: "desc" }, select: { entityId: true, userId: true, createdAt: true, after: true } }) : []
+  return items.map((i) => {
+    const employeeId = i.runEmployee.employeeId, before = last.get(employeeId)
+    const changed = !!before && (before.accountMark && i.accountMark ? before.accountMark !== i.accountMark : before.accountLast4 !== i.accountLast4)
+    const edit = changed ? edits.find((e) => e.entityId === employeeId && e.createdAt > before.updatedAt && /accountNumber|ifsc/.test(JSON.stringify(e.after))) : undefined
+    return { itemId: i.id, name: nameOf(i.runEmployee.employee), account: !before ? "FIRST" as const : changed ? "CHANGED" as const : "SAME" as const, changedById: edit?.userId ?? null }
+  })
+}
+
 /** Everybody of a payroll who is not in a payment. why: what stops the payment */
 async function openPeople(tx: PayrollTx, orgId: string, runId: string) {
   const rows = await tx.payrollRunEmployee.findMany({
@@ -191,7 +216,7 @@ async function openPeople(tx: PayrollTx, orgId: string, runId: string) {
   return rows.map((r) => {
     const p = openPayment("saved", orgId, r.employeeId, r.employee.payment?.sealed), held = r.hold && !r.hold.releasedAt ? r.hold.reason : null
     return {
-      runEmployeeId: r.id, employeeId: r.employeeId, name: nameOf(r.employee), code: r.employee.employeeCode, amount: r.net, last4: p.accountNumber?.slice(-4) ?? null, held, failed: r.payouts[0]?.failReason ?? null,
+      runEmployeeId: r.id, employeeId: r.employeeId, name: nameOf(r.employee), code: r.employee.employeeCode, amount: r.net, mark: p.accountNumber ? accountMark(p) : null, last4: p.accountNumber?.slice(-4) ?? null, held, failed: r.payouts[0]?.failReason ?? null,
       why: held !== null ? `On hold: ${held}` : !p.accountNumber ? "The bank account is missing" : !p.ifsc ? "The IFSC code is missing" : null,
     }
   })
@@ -227,17 +252,14 @@ export async function getPayment(c: PayrollContext, runId: string) {
   const run = await tx.payrollRun.findFirst({ where: { id: runId, orgId, status: FINISHED }, include: { period: true, settlements: { include: { employee: WHO } } } })
   if (!run) throw notFound()
   const batches = await tx.payoutBatch.findMany({ where: { orgId, runId }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], include: { bankAccount: true, items: { include: { runEmployee: { include: { employee: WHO } } } } } })
-  const ids = batches.map((b) => b.id), staff = [...new Set(batches.flatMap((b) => b.items.map((i) => i.runEmployee.employeeId)))]
-  const [open, accounts, setting, users, files, earlier] = await Promise.all([
+  const ids = batches.map((b) => b.id)
+  const [open, accounts, setting, users, files, compared] = await Promise.all([
     openPeople(tx, orgId, runId), tx.companyBankAccount.findMany({ where: { orgId, active: true }, orderBy: { name: "asc" } }), tx.payrollSetting.findUnique({ where: { orgId } }),
     tx.employee.findMany({ where: { orgId, userId: { in: batches.flatMap((b) => [b.createdById, b.releasedById ?? ""]) } }, select: { userId: true, firstName: true, lastName: true } }),
     tx.auditLog.groupBy({ by: ["entityId"], where: { orgId, action: "payroll.downloadBankFile", entityId: { in: ids } }, _count: true }),
-    // The account of the last payment of an earlier payroll. A new one is shown to the person who releases
-    tx.payoutItem.findMany({ where: { orgId, status: "PAID", runEmployee: { employeeId: { in: staff }, runId: { not: runId } } }, orderBy: { updatedAt: "desc" }, distinct: ["runEmployeeId"], select: { accountLast4: true, runEmployee: { select: { employeeId: true } } } }),
+    accountsOf(tx, orgId, ids, runId),
   ])
   const who = (id: string | null) => { const u = users.find((x) => x.userId === id); return u ? nameOf(u) : "An admin" }
-  const last = new Map<string, string>()
-  for (const e of earlier) if (!last.has(e.runEmployee.employeeId)) last.set(e.runEmployee.employeeId, e.accountLast4)
   const settled = run.settlements[0]?.employee
   return {
     runId, title: monthName(monthOf(isoDay(run.period.month))), settlement: settled ? nameOf(settled) : null, payDate: isoDay(run.settlements[0]?.dueDate ?? run.period.payDate), paid: run.status === "PAID", sandbox: !!actor.sandbox,
@@ -247,8 +269,8 @@ export async function getPayment(c: PayrollContext, runId: string) {
       id: b.id, status: b.status, people: b.itemCount, total: text(b.total), account: `${b.bankAccount.name}, ••••${b.bankAccount.accountLast4}`, createdBy: who(b.createdById), createdAt: b.createdAt.toISOString(), releasedBy: b.releasedById && who(b.releasedById), releasedAt: b.releasedAt?.toISOString() ?? null,
       onePerson: b.onePersonApproved, mayRelease: b.createdById !== actor.userId || !!setting?.onePersonApproval, downloads: files.find((f) => f.entityId === b.id)?._count ?? 0,
       items: b.items.map((i) => {
-        const before = last.get(i.runEmployee.employeeId)
-        return { id: i.id, name: nameOf(i.runEmployee.employee), code: i.runEmployee.employee.employeeCode, amount: text(i.amount), last4: i.accountLast4, status: i.status, reference: i.bankReference, reason: i.failReason, newAccount: before !== undefined && before !== i.accountLast4 }
+        const account = compared.find((x) => x.itemId === i.id)?.account ?? "FIRST"
+        return { id: i.id, name: nameOf(i.runEmployee.employee), code: i.runEmployee.employee.employeeCode, amount: text(i.amount), last4: i.accountLast4, status: i.status, reference: i.bankReference, reason: i.failReason, account }
       }).sort((x, y) => x.name.localeCompare(y.name)),
     })),
   }

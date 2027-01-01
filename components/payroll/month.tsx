@@ -75,7 +75,7 @@ export function PayrollMonth({ orgSlug, data, filter, admin }: { orgSlug: string
       </div>
       <RunMessage message={message} />
 
-      <div className="overflow-x-auto rounded-2xl border border-line bg-white">
+      <div className="relative overflow-x-auto rounded-2xl border border-line bg-white">
         <table className="w-full min-w-[820px] text-left text-sm">
           <thead className="border-b border-line bg-page text-[13px] text-muted"><tr><th className="px-4 py-3 font-semibold">Person</th><th className="px-3 py-3 font-semibold">One-time pay and deductions</th><th className="px-3 py-3 font-semibold">Loss of pay</th><th className="px-3 py-3 font-semibold">To know</th><th className="px-3 py-3"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody className="divide-y divide-line">

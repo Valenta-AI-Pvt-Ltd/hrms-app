@@ -1,6 +1,7 @@
 "use server"
 
 import { z } from "zod"
+import { notifyHr } from "@/lib/notify"
 import { payrollAction, type PayrollResult } from "@/server/payroll/guard"
 import * as service from "@/server/payroll/settings"
 
@@ -14,7 +15,14 @@ const window = z.object({ kind: z.enum(["DECLARATION", "PROOF"]), opens: z.iso.d
   .refine((w) => w.closes >= w.opens, { message: "The last day cannot be before the first day", path: ["closes"] })
 
 export async function savePayrollSettings(orgSlug: string, input: unknown): Promise<PayrollResult> {
-  return payrollAction(orgSlug, "saveSettings", settings, input, service.saveSettings)
+  const r = await payrollAction(orgSlug, "saveSettings", settings, input, service.saveSettings)
+  if (!r.ok) return r
+  if (r.data?.switched) {
+    const { onePerson, orgId, orgSlug: slug, userId } = r.data
+    // The rule protects the payments, so everybody who relies on it must know
+    await notifyHr({ orgId, exceptUserId: userId, roles: ["SUPER_ADMIN", "HR_ADMIN"], type: "payroll", title: onePerson ? "One person may now prepare and approve payroll" : "Payroll needs two people again", body: "A Super Admin changed this in the payroll settings.", link: `/${slug}/payroll/settings` })
+  }
+  return { ok: true, message: r.message }
 }
 
 export async function setDeclarationWindow(orgSlug: string, input: unknown): Promise<PayrollResult> {

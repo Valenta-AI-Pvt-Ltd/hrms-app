@@ -19,6 +19,9 @@ export async function calculatePayroll(orgSlug: string, d: unknown): Promise<Pay
 export async function openRunPerson(orgSlug: string, d: unknown): Promise<PayrollResult<runs.RunPerson>> {
   return payrollAction(orgSlug, "getRunPerson", input.runPersonInput, d, runs.getRunPerson)
 }
+export async function comparePayroll(orgSlug: string, d: unknown): Promise<PayrollResult<runs.Compared>> {
+  return payrollAction(orgSlug, "compareRun", input.compareInput, d, runs.compareRun, 20_000)
+}
 export async function acceptPayrollWarning(orgSlug: string, d: unknown): Promise<PayrollResult> {
   return payrollAction(orgSlug, "acceptWarning", input.acceptInput, d, runs.acceptWarning)
 }

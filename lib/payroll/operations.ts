@@ -37,7 +37,7 @@ const M = ["MANAGER"] as const
 export const OPERATIONS = {
   // Settings
   getSettings: { kind: "read", all: ADMIN },
-  saveSettings: { kind: "action", all: SA },
+  saveSettings: { kind: "action", all: SA, recent: true },
   setWindow: { kind: "action", all: ADMIN },
   // Overview
   getDashboard: { kind: "read", all: ADMIN },
@@ -70,8 +70,10 @@ export const OPERATIONS = {
   getRunProgress: { kind: "http", all: ADMIN, polled: true },
   getRun: { kind: "read", all: ADMIN },
   getRunPerson: { kind: "read", all: ADMIN, audited: "always" },
+  /** With the sheet of the payroll that the company uses today */
+  compareRun: { kind: "read", all: ADMIN, audited: "always" },
   listIssues: { kind: "read", all: HR, noAmounts: HM },
-  acceptWarning: { kind: "action", all: ADMIN },
+  acceptWarning: { kind: "action", all: ADMIN, notOwn: true },
   // Decisions about a run
   submitRun: { kind: "action", all: ADMIN },
   decideRun: { kind: "action", all: ADMIN, secondPerson: true },
@@ -114,7 +116,7 @@ export const OPERATIONS = {
   // Arrears
   previewArrears: { kind: "read", all: ADMIN },
   createArrears: { kind: "action", all: ADMIN, notOwn: true },
-  cancelArrears: { kind: "action", all: ADMIN },
+  cancelArrears: { kind: "action", all: ADMIN, notOwn: true },
   // Leavers
   listSettlements: { kind: "read", all: ADMIN },
   prepareSettlement: { kind: "action", all: ADMIN, notOwn: true },
@@ -127,7 +129,7 @@ export const OPERATIONS = {
   releaseBatch: { kind: "action", all: ADMIN, secondPerson: true, recent: true, realOnly: true },
   removeBatch: { kind: "action", all: ADMIN, realOnly: true },
   downloadBankFile: { kind: "http", all: ADMIN, recent: true, realOnly: true, audited: "always" },
-  recordResult: { kind: "action", all: ADMIN, realOnly: true },
+  recordResult: { kind: "action", all: ADMIN, notOwn: true, realOnly: true },
   holdSalary: { kind: "action", all: ADMIN, notOwn: true },
   // Reports and accounting
   getReport: { kind: "read", all: ADMIN },

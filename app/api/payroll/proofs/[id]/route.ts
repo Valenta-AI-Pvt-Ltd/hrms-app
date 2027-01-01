@@ -1,6 +1,7 @@
 import { requireActor } from "@/lib/access"
 import { MAX_DOCUMENT_BYTES, TOO_LARGE } from "@/lib/document-types"
 import { fileResponse } from "@/lib/file-response"
+import { allowCall } from "@/lib/rate-limit"
 import { removeFile } from "@/lib/storage"
 import { addProof, openProof, removeProof } from "@/server/payroll/declarations"
 import { payrollRoute } from "@/server/payroll/guard"
@@ -24,8 +25,11 @@ export async function POST(req: Request, { params }: Params) {
   if (foreign(req)) return say("Not allowed", 403)
   if (Number(req.headers.get("content-length") ?? 0) > MAX_DOCUMENT_BYTES + 100_000) return say(TOO_LARGE, 413)
   const { id } = await params
-  // The file is read before the transaction, so a slow upload does not hold a connection. Not for strangers.
-  try { await requireActor(new URL(req.url).searchParams.get("orgSlug") ?? undefined) } catch { return say("You do not have permission to do this", 403) }
+  // The file is read before the transaction, so a slow upload does not hold a connection. Not for strangers, and not without end.
+  try {
+    const { userId } = await requireActor(new URL(req.url).searchParams.get("orgSlug") ?? undefined)
+    if (!allowCall(`payroll-upload:${userId}`, 60, 60 * 60 * 1000)) return say("Too many uploads. Try again later.", 429)
+  } catch { return say("You do not have permission to do this", 403) }
   const file = (await req.formData().catch(() => null))?.get("file")
   if (!(file instanceof File)) return say("Choose a file", 400)
   if (file.size > MAX_DOCUMENT_BYTES) return say(TOO_LARGE, 413)

@@ -24,6 +24,8 @@ export const AUDIT_ACTIONS = {
   leaveTypeRestored: "leave_type.restored",
   leaveBalanceAdjusted: "leave_balance.adjusted",
   leaveGranted: "leave.granted",
+  lossOfPayAdjusted: "loss_of_pay.adjusted",
+  lossOfPayRemoved: "loss_of_pay.removed",
   compOffApproved: "comp_off.approved",
 
   holidayCreated: "holiday.created",

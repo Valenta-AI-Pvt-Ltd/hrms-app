@@ -40,7 +40,7 @@ export function TaxAdmin({ orgSlug, data: d, filter }: { orgSlug: string; data: 
         </form>
         <select aria-label="Which people" value={filter.show} onChange={(e) => router.push(go({ show: e.target.value }))} className={box}><option value="">Everybody</option><option value="WAITING">With entries to check</option><option value="SENT">Sent a declaration</option><option value="NONE">Not sent</option></select>
       </div>
-      <div className="overflow-x-auto rounded-2xl border border-line bg-white">
+      <div className="relative overflow-x-auto rounded-2xl border border-line bg-white">
         <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="border-b border-line bg-page text-[13px] text-muted"><tr><th className="px-4 py-3 font-semibold">Person</th><th className="px-3 py-3 font-semibold">Regime</th><th className="px-3 py-3 font-semibold">Declaration</th><th className="px-3 py-3 text-right font-semibold">Declared</th><th className="px-3 py-3 text-right font-semibold">Accepted</th><th className="px-3 py-3"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody className="divide-y divide-line">

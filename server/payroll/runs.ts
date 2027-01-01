@@ -1,6 +1,7 @@
 import "server-only"
 import type { PayrollRun, Prisma } from "@prisma/client"
 import { isoDay } from "@/lib/dates"
+import { compareWithOld } from "@/lib/payroll/compare"
 import { addMonths, firstDay, monthOf } from "@/lib/payroll/dates"
 import { D, text } from "@/lib/payroll/money"
 import { notFound, PayrollError, type PayrollContext } from "@/server/payroll/guard"
@@ -138,12 +139,12 @@ async function changesSince(tx: PayrollTx, orgId: string, periodId: string, at: 
   return all.some((n) => n > 0)
 }
 
-/** Also for an HR manager: a problem never contains an amount. */
-export async function listIssues({ tx, actor }: PayrollContext, month: string) {
+/** Also for an HR manager, who sees no amounts: not how much a salary changed, and not the reasons that admins write. */
+export async function listIssues({ tx, actor, amounts }: PayrollContext, month: string) {
   const orgId = actor.orgId, { run } = await runOf(tx, orgId, month)
   if (!run) return { status: null, runId: null, issues: [] }
   const issues = await tx.payrollRunIssue.findMany({ where: { orgId, runId: run.id }, orderBy: [{ level: "asc" }, { code: "asc" }, { employee: { firstName: "asc" } }, { id: "asc" }], include: { employee: { select: { firstName: true, lastName: true } } } })
-  return { status: run.status, runId: run.id, issues: issues.map((i) => ({ id: i.id, level: i.level, code: i.code, message: i.message, employeeId: i.employeeId, name: i.employee && nameOf(i.employee), accepted: i.acceptReason })) }
+  return { status: run.status, runId: run.id, issues: issues.map((i) => ({ id: i.id, level: i.level, code: i.code, message: !amounts && i.code === "NET_CHANGED" ? "The net salary changed a lot against last month" : i.message, employeeId: i.employeeId, name: i.employee && nameOf(i.employee), accepted: amounts ? i.acceptReason : i.acceptReason && "Accepted" })) }
 }
 export type Issues = Awaited<ReturnType<typeof listIssues>>
 
@@ -173,10 +174,24 @@ export async function getRunPerson({ tx, actor, allow, log }: PayrollContext, d:
 }
 export type RunPerson = Awaited<ReturnType<typeof getRunPerson>>["data"]
 
+/** The parallel run: the same month in the payroll that the company uses today. Also before the approval. */
+export async function compareRun({ tx, actor, log }: PayrollContext, d: { runId: string; rows: Record<string, string>[] }) {
+  const orgId = actor.orgId, run = await tx.payrollRun.findFirst({ where: { id: d.runId, orgId }, include: { period: true } })
+  if (!run) throw notFound()
+  if (run.status === "CALCULATING") throw new PayrollError("Wait until the calculation is ready", 409)
+  const own = await tx.payrollRunEmployee.findMany({ where: { orgId, runId: run.id }, orderBy: [{ employee: { firstName: "asc" } }, { employeeId: "asc" }], include: { lines: { orderBy: { position: "asc" } }, employee: { select: { firstName: true, lastName: true, employeeCode: true } } } })
+  const r = compareWithOld(d.rows, own.map((e) => ({ code: e.employee.employeeCode, name: nameOf(e.employee), ok: !!e.resultHash, gross: e.gross, deductions: e.deductions, net: e.net, lines: e.lines.map((l) => ({ code: l.componentCode, name: l.name, amount: l.amount })) })))
+  const wrong = "errors" in r
+  await log({ entity: "payroll_run", entityId: run.id, after: { month: monthOf(isoDay(run.period.month)), rows: d.rows.length, ...(wrong ? { mistakes: r.errors.length } : { same: r.same, different: r.different.length, onlyHere: r.onlyHere.length, onlyFile: r.onlyFile.length, waiting: r.waiting.length }) } })
+  return { message: wrong ? "The file has mistakes. Nothing was compared" : "Compared", data: wrong ? { errors: r.errors.slice(0, 100) } : r }
+}
+export type Compared = Awaited<ReturnType<typeof compareRun>>["data"]
+
 /** Somebody looked at a warning and says why it is right. A blocking problem must be solved instead. */
-export async function acceptWarning({ tx, actor, log }: PayrollContext, d: { issueId: string; reason: string }) {
+export async function acceptWarning({ tx, actor, allow, log }: PayrollContext, d: { issueId: string; reason: string }) {
   const orgId = actor.orgId, i = await tx.payrollRunIssue.findFirst({ where: { id: d.issueId, orgId } })
   if (!i) throw new PayrollError("The payroll was calculated again. Reload the page.", 409)
+  await allow({ employeeId: i.employeeId })
   if (i.level !== "WARNING") throw new PayrollError("This must be solved. It cannot be accepted")
   await lock(tx, `payroll-run:${i.runId}`)
   const run = await tx.payrollRun.findFirstOrThrow({ where: { id: i.runId, orgId } })

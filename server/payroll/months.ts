@@ -180,7 +180,9 @@ export async function removeInput({ tx, actor, allow, log }: PayrollContext, d: 
   const orgId = actor.orgId, i = await tx.payrollInput.findFirst({ where: { id: d.inputId, orgId }, include: { component: true, employee: true } })
   if (!i) throw notFound()
   await allow({ employeeId: i.employeeId })
-  await openMonth(tx, orgId, i.periodId)
+  const p = await openMonth(tx, orgId, i.periodId)
+  // An approved final settlement can be in a month that is still open
+  if (!(await tx.employee.count({ where: { AND: [{ id: i.employeeId, orgId }, settledIn(p.month, { in: ["IN_PAYROLL", "PAID"] })] } }))) throw new PayrollError("This is in a final settlement that waits for approval or is paid", 409)
   const claim = FROM_CLAIM.in.some((s) => s === i.source) // it can then be paid in another month, or by Finance
   const count = claim ? await releaseClaims(tx, orgId, { id: i.id }, d.reason) : (await tx.payrollInput.updateMany({ where: { id: i.id, orgId, status: "ACTIVE", source: TYPED }, data: { status: "CANCELLED", cancelReason: d.reason } })).count
   if (!count) throw new PayrollError("This was already removed or paid. Reload the page.", 409)

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { AlertTriangle, Calculator, Check, CircleX, Search } from "lucide-react"
+import { AlertTriangle, Calculator, Check, CircleX, Scale, Search } from "lucide-react"
 import { mainBtn, plainBtn } from "@/components/it-assets/panel"
 import { useDisplay } from "@/components/display-provider"
 import { RunMessage } from "@/components/ui/run-message"
@@ -12,6 +12,7 @@ import { rupees } from "@/lib/payroll/format"
 import { acceptPayrollWarning, calculatePayroll } from "@/server/actions/payroll/runs"
 import type { Issues, Run } from "@/server/payroll/runs"
 import { ApprovalBox } from "./approval"
+import { CompareOld } from "./compare-old"
 import { MonthTabs, RUN_STATUS } from "./months"
 import { PublishBox } from "./payslip-view"
 import { RunPersonPanel } from "./run-person"
@@ -23,7 +24,7 @@ const box = "h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm text-i
 /** run is null for an HR manager, who sees only the problems, and before the first calculation. */
 export function PayrollRunView({ orgSlug, month, superAdmin, periodId, inputsOpen, run: r, issues, filter, admin }: { orgSlug: string; month: string; superAdmin: boolean; periodId: string | null; inputsOpen: boolean; run: Run | null; issues: Issues; filter: Filter; admin: boolean }) {
   const router = useRouter(), show = useDisplay(), { pending, message, run } = useRun()
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpen] = useState<string | null>(null), [compare, setCompare] = useState(false)
   const base = `/${orgSlug}/payroll/months/${month}/run`, running = issues.status === "CALCULATING", may = admin && !running && [null, "DRAFT", "FAILED", "REVIEW"].includes(issues.status)
   const go = (change: Partial<Filter & { page: string }>) => { const q = new URLSearchParams(Object.entries({ ...filter, ...change }).filter(([, v]) => v)); return `${base}${q.size ? `?${q}` : ""}` }
   const calculate = (employeeIds?: string[]) => run(() => calculatePayroll(orgSlug, { periodId, employeeIds }), () => { setOpen(null); router.refresh() })
@@ -69,8 +70,9 @@ export function PayrollRunView({ orgSlug, month, superAdmin, periodId, inputsOpe
               <input name="q" key={filter.q} defaultValue={filter.q} aria-label="Search by name or code" placeholder="Name or code, then Enter" className={`${box} w-full pl-9`} />
             </form>
             <select aria-label="Which people" value={filter.show} onChange={(e) => router.push(go({ show: e.target.value }))} className={box}><option value="">Everybody</option><option value="BLOCKING">With a problem to solve</option><option value="WARNING">With a warning</option></select>
+            {r.people > 0 && <button type="button" className={`${plainBtn} sm:ml-auto`} onClick={() => setCompare(true)}><Scale aria-hidden /> Compare with the old payroll</button>}
           </div>
-          <div className="overflow-x-auto rounded-2xl border border-line bg-white">
+          <div className="relative overflow-x-auto rounded-2xl border border-line bg-white">
             <table className="w-full min-w-[880px] text-left text-sm">
               <thead className="border-b border-line bg-page text-[13px] text-muted"><tr><th className="px-4 py-3 font-semibold">Person</th><th className="px-3 py-3 text-right font-semibold">Paid days</th><th className="px-3 py-3 text-right font-semibold">Gross salary</th><th className="px-3 py-3 text-right font-semibold">Deductions</th><th className="px-3 py-3 text-right font-semibold">Net salary</th><th className="px-3 py-3 text-right font-semibold">Last month</th><th className="px-3 py-3"><span className="sr-only">Actions</span></th></tr></thead>
               <tbody className="divide-y divide-line">
@@ -95,6 +97,7 @@ export function PayrollRunView({ orgSlug, month, superAdmin, periodId, inputsOpe
           </div>
         </>
       )}
+      {compare && r && <CompareOld orgSlug={orgSlug} runId={r.id} onClose={() => setCompare(false)} />}
       {open && issues.runId && <RunPersonPanel orgSlug={orgSlug} runId={issues.runId} employeeId={open} pending={pending} onAgain={may && issues.status === "REVIEW" ? () => calculate([open]) : undefined} onClose={() => setOpen(null)} />}
     </div>
   )

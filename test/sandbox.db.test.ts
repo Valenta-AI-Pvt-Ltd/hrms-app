@@ -1,6 +1,7 @@
 // Runs only when TEST_DATABASE_URL is set and DATABASE_URL points at the same disposable database.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { PrismaClient, type Role } from "@prisma/client"
+import { orgToday } from "@/lib/dates"
 import type { ShownChange } from "@/lib/sandbox"
 
 const url = process.env.TEST_DATABASE_URL
@@ -98,9 +99,9 @@ describe.skipIf(!enabled)("Sandbox", () => {
     ids.cl = (await db.leaveType.create({ data: { orgId, name: "Casual Leave", code: "CL", daysAllowed: 12 } })).id
     ids.cat = (await db.helpDeskCategory.create({ data: { orgId, name: "IT Support", description: "Laptops", icon: "Laptop", createdById: users.owner } })).id
     ids.faq = (await db.helpDeskFaq.create({ data: { orgId, question: "How do I get a laptop?", answer: "Ask the IT team.", categoryId: ids.cat, createdById: users.owner } })).id
-    ids.hol = (await db.holiday.create({ data: { orgId, name: "Goa Day", date: new Date(Date.UTC(new Date().getUTCFullYear(), 11, 19)), locationId: ids.goa } })).id
+    ids.hol = (await db.holiday.create({ data: { orgId, name: "Goa Day", date: new Date(Date.UTC(orgToday("Asia/Kolkata").getUTCFullYear(), 11, 19)), locationId: ids.goa } })).id
     await db.employee.update({ where: { id: ids.emp }, data: { departmentId: ids.dept } })
-    await db.leaveBalance.create({ data: { orgId, employeeId: ids.emp, leaveTypeId: ids.cl, year: new Date().getUTCFullYear(), allocated: 12, used: 10 } })
+    await db.leaveBalance.create({ data: { orgId, employeeId: ids.emp, leaveTypeId: ids.cl, year: orgToday("Asia/Kolkata").getUTCFullYear(), allocated: 12, used: 10 } })
   })
   afterAll(async () => {
     await db.sandbox.deleteMany({ where: { orgId } })
@@ -225,7 +226,7 @@ describe.skipIf(!enabled)("Sandbox", () => {
       expect(await (await import("@/server/actions/departments")).deleteDepartment(inside, await inCopy("department", ids.spare))).toMatchObject({ ok: true })
       expect(await (await import("@/server/actions/locations")).createLocation(inside, { name: "Pune", city: "Pune", country: "India", timezone: "Asia/Kolkata" })).toMatchObject({ ok: true })
       const pune = await db.location.findFirstOrThrow({ where: { orgId: c.id, name: "Pune" } })
-      expect(await (await import("@/server/actions/holidays")).addHoliday(inside, { date: `${new Date().getUTCFullYear()}-08-15`, name: "Pune Day", locationId: pune.id })).toMatchObject({ ok: true })
+      expect(await (await import("@/server/actions/holidays")).addHoliday(inside, { date: `${orgToday("Asia/Kolkata").getUTCFullYear()}-08-15`, name: "Pune Day", locationId: pune.id })).toMatchObject({ ok: true })
       expect(await (await import("@/server/actions/approval-settings")).saveApprovalSettings(inside, { leaveApprover: "hr", timesheetApprover: "manager", approvalReminderDays: 5 })).toMatchObject({ ok: true })
       const { saveCategoryAction } = await import("@/server/actions/helpdesk-cases")
       expect(await saveCategoryAction(inside, { name: "IT Support", description: "Laptops and phones", icon: "Laptop", active: true }, await inCopy("helpdeskCategory", ids.cat))).toMatchObject({ ok: true })
@@ -296,7 +297,7 @@ describe.skipIf(!enabled)("Sandbox", () => {
       await signedInAs("hr")
       const p = await page()
       expect(p.changes.map((c) => `${c.kind} ${c.name}`).sort()).toEqual([
-        "CREATED Pune", `CREATED Pune Day (${new Date().getUTCFullYear()}-08-15)`, "CREATED Research", "DELETED Spare",
+        "CREATED Pune", `CREATED Pune Day (${orgToday("Asia/Kolkata").getUTCFullYear()}-08-15)`, "CREATED Research", "DELETED Spare",
         "MODIFIED Casual Leave", "MODIFIED IT Support", "MODIFIED Who approves leave",
       ].sort())
       const get = (n: string) => p.changes.find((c) => c.name.startsWith(n))!
@@ -460,7 +461,7 @@ describe.skipIf(!enabled)("Sandbox", () => {
       await signedInAs("owner")
       expect(await publish(pick((await page()).changes, "Study Leave"))).toMatchObject({ ok: true })
       const stu = await db.leaveType.findFirstOrThrow({ where: { orgId, code: "STU" } })
-      await db.leaveBalance.create({ data: { orgId, employeeId: ids.emp, leaveTypeId: stu.id, year: new Date().getUTCFullYear(), allocated: 3 } })
+      await db.leaveBalance.create({ data: { orgId, employeeId: ids.emp, leaveTypeId: stu.id, year: orgToday("Asia/Kolkata").getUTCFullYear(), allocated: 3 } })
       const d = await db.sandboxDeployment.findFirstOrThrow({ where: { orgId, kind: "PUBLISH", status: "SUCCEEDED" }, orderBy: { createdAt: "desc" } })
       const a = await actions()
       const p = (await a.previewUndoAction(slug, d.id)).data!
@@ -472,7 +473,7 @@ describe.skipIf(!enabled)("Sandbox", () => {
     it("brings newer production work into the sandbox", async () => {
       await signedInAs("hr")
       const kochi = await db.location.create({ data: { orgId, name: "Kochi", city: "Kochi" } })
-      await db.holiday.create({ data: { orgId, name: "Onam", date: new Date(Date.UTC(new Date().getUTCFullYear(), 8, 5)), locationId: kochi.id } })
+      await db.holiday.create({ data: { orgId, name: "Onam", date: new Date(Date.UTC(orgToday("Asia/Kolkata").getUTCFullYear(), 8, 5)), locationId: kochi.id } })
       const before = await everythingInProduction()
       expect((await page()).productionOnly.map((c) => c.name)).toEqual(expect.arrayContaining(["Kochi"]))
       expect(await (await actions()).updateFromProductionAction(slug)).toMatchObject({ ok: true })
@@ -485,7 +486,7 @@ describe.skipIf(!enabled)("Sandbox", () => {
   })
 
   describe("undoing a leave allowance people already used", () => {
-    const year = new Date().getUTCFullYear()
+    const year = orgToday("Asia/Kolkata").getUTCFullYear()
     /** A type in both companies, published with a higher allowance, of which the employee then used `used` days. */
     async function published(name: string, code: string, accrual: "YEARLY" | "MONTHLY", from: number, to: number, used: number) {
       const t = await db.leaveType.create({ data: { orgId, name, code, daysAllowed: from, accrual } })
@@ -523,7 +524,7 @@ describe.skipIf(!enabled)("Sandbox", () => {
     })
 
     it("does not offer the undo when days are given in parts", async () => {
-      const { t, d } = await published("Monthly Leave", "MON", "MONTHLY", 12, 24, 2 * (new Date().getUTCMonth() + 1))
+      const { t, d } = await published("Monthly Leave", "MON", "MONTHLY", 12, 24, 2 * (orgToday("Asia/Kolkata").getUTCMonth() + 1))
       const p = (await (await actions()).previewUndoAction(slug, d.id)).data!
       expect(p.steps).toEqual([expect.objectContaining({ can: false, people: ["Realname emp"], note: expect.stringContaining("already used or asked for more") })])
       expect((await db.leaveType.findUniqueOrThrow({ where: { id: t.id } })).daysAllowed).toBe(24)

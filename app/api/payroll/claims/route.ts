@@ -3,6 +3,7 @@ import { MAX_DOCUMENT_BYTES, TOO_LARGE } from "@/lib/document-types"
 import { notifyHr, notifyUser } from "@/lib/notify"
 import { claimInput } from "@/lib/payroll/inputs"
 import { unscopedPrisma } from "@/lib/prisma"
+import { allowCall } from "@/lib/rate-limit"
 import { removeFile } from "@/lib/storage"
 import { submitClaim } from "@/server/payroll/claims"
 import { parse, payrollRoute } from "@/server/payroll/guard"
@@ -16,8 +17,11 @@ export async function POST(req: Request) {
   const from = req.headers.get("sec-fetch-site")
   if (from && from !== "same-origin") return say("Not allowed", 403)
   if (Number(req.headers.get("content-length") ?? 0) > MAX_DOCUMENT_BYTES + 100_000) return say(TOO_LARGE, 413)
-  // The file is read before the transaction, so a slow upload does not hold a connection. Not for strangers.
-  try { await requireActor(new URL(req.url).searchParams.get("orgSlug") ?? undefined) } catch { return say("You do not have permission to do this", 403) }
+  // The file is read before the transaction, so a slow upload does not hold a connection. Not for strangers, and not without end.
+  try {
+    const { userId } = await requireActor(new URL(req.url).searchParams.get("orgSlug") ?? undefined)
+    if (!allowCall(`payroll-upload:${userId}`, 60, 60 * 60 * 1000)) return say("Too many uploads. Try again later.", 429)
+  } catch { return say("You do not have permission to do this", 403) }
   const form = await req.formData().catch(() => null), file = form?.get("file")
   if (!form || !(file instanceof File) || !file.size) return say("Add the bill", 400)
   if (file.size > MAX_DOCUMENT_BYTES) return say(TOO_LARGE, 413)

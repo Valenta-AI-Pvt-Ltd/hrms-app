@@ -3619,6 +3619,7 @@ model PayoutItem {
   runEmployeeId String
   amount        Decimal            @db.Decimal(14, 2)
   accountLast4  String
+  accountMark   String? // HMAC of the account and IFSC code
   status        PayoutItemStatus   @default(PENDING)
   bankReference String?
   failReason    String?

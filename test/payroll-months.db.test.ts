@@ -100,7 +100,7 @@ describe.skipIf(!enabled)("Payroll months", () => {
     expect(await save("ben", "BONUS", { hours: "3" })).toMatchObject({ ok: false, message: expect.stringContaining("Only Overtime") })
     expect(await save("ben", "OVERTIME", { hours: "3" })).toMatchObject({ ok: false, message: expect.stringContaining("First set the overtime values") })
     const { savePayrollSettings } = await import("@/server/actions/payroll/settings"), base = { onePersonApproval: false, changeWarningPct: "10" }
-    as("boss")
+    as("boss"); state.actor = { ...people.boss, signedInAt: Date.now() }
     expect((await savePayrollSettings(slug, { ...base, overtimeHours: "8", overtimeTimes: null })).ok).toBe(false)
     expect((await savePayrollSettings(slug, { ...base, overtimeHours: "8", overtimeTimes: "2" })).ok).toBe(true)
     as("admin")
@@ -125,7 +125,7 @@ describe.skipIf(!enabled)("Payroll months", () => {
     const v = await view(), all = JSON.stringify(v)
     expect(v.totals).toMatchObject({ earnings: null, deductions: null, reimbursements: null })
     expect(v.rows.find((r) => r.id === people.asha.employeeId)!.inputs).toMatchObject([{ name: "Other deduction", amount: null, note: null }])
-    expect(all).not.toContain("1000")
+    expect(all).not.toMatch(/"1000(\.00)?"/) // an id can contain 1000
     as("asha")
     await expect(view()).rejects.toThrow(NO)
   })

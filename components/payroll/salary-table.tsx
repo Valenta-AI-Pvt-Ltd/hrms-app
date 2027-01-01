@@ -72,7 +72,7 @@ export function SalaryTable({ orgSlug, list, filter, structures, today }: { orgS
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-2xl border border-line bg-white">
+      <div className="relative overflow-x-auto rounded-2xl border border-line bg-white">
         <table className="w-full min-w-[860px] text-left text-sm">
           <thead className="border-b border-line bg-page text-[13px] text-muted">
             <tr>

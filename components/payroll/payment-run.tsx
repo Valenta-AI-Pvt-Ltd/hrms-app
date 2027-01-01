@@ -69,7 +69,7 @@ const ITEM = { PENDING: ["plain", "Open"], PAID: ["good", "Paid"], FAILED: ["bad
 
 function BatchCard({ orgSlug, b, n }: { orgSlug: string; b: Batch; n: number }) {
   const router = useRouter(), show = useDisplay(), { pending, message, run } = useRun(), file = useDownload(), [open, setOpen] = useState<"release" | "remove" | "result" | null>(null), [change, setChange] = useState<Item | null>(null)
-  const fresh = b.items.filter((i) => i.newAccount).length, close = () => setOpen(null)
+  const fresh = b.items.filter((i) => i.account === "CHANGED").length, first = b.items.filter((i) => i.account === "FIRST").length, close = () => setOpen(null)
   return (
     <section className={card} aria-label={`Payment ${n}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -85,6 +85,7 @@ function BatchCard({ orgSlug, b, n }: { orgSlug: string; b: Batch; n: number }) 
       </div>
       {b.status === "DRAFT" && !b.mayRelease && <p className="mt-3 text-muted">Another admin must release it, because you made it.</p>}
       {b.status === "DRAFT" && fresh > 0 && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-amber-900">{count(fresh)} {fresh === 1 ? "has" : "have"} another bank account than last time. Ask {fresh === 1 ? "this person" : "them"} by phone before you release.</p>}
+      {b.status === "DRAFT" && first > 0 && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-amber-900">{first === 1 ? "One person is" : `${first} people are`} paid from here for the first time. Compare the account numbers with a document of the bank before you release.</p>}
       {b.status === "RELEASED" && b.downloads > 0 && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-amber-900">The file was downloaded {b.downloads === 1 ? "once" : `${b.downloads} times`}. Give it to the bank only once.</p>}
       {b.onePerson && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-amber-900">One person made and released this payment. The payroll settings allow this.</p>}
       <RunMessage message={file.error ? { ok: false, text: file.error } : b.status === "COMPLETED" && message?.ok ? null : message} />
@@ -92,7 +93,7 @@ function BatchCard({ orgSlug, b, n }: { orgSlug: string; b: Batch; n: number }) 
         <summary className="cursor-pointer font-semibold text-ink">People</summary>
         <ul className="mt-1 divide-y divide-line">{b.items.map((i) => (
           <li key={i.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2.5">
-            <div className="min-w-0"><p className="flex flex-wrap items-center gap-2 text-ink">{i.name} <span className="text-muted">{i.code}, ••••{i.last4}</span>{i.newAccount && <Pill tone="wait">New account</Pill>}{b.status !== "DRAFT" && <Pill tone={ITEM[i.status][0]}>{ITEM[i.status][1]}</Pill>}</p>
+            <div className="min-w-0"><p className="flex flex-wrap items-center gap-2 text-ink">{i.name} <span className="text-muted">{i.code}, ••••{i.last4}</span>{i.account === "CHANGED" && <Pill tone="wait">New account</Pill>}{i.account === "FIRST" && b.status === "DRAFT" && <Pill tone="plain">First payment</Pill>}{b.status !== "DRAFT" && <Pill tone={ITEM[i.status][0]}>{ITEM[i.status][1]}</Pill>}</p>
               {(i.status === "PAID" ? i.reference : i.reason) && <p className="text-muted">{i.status === "PAID" ? `Reference ${i.reference}` : i.reason}</p>}</div>
             <div className="flex items-center gap-3"><span className="tabular-nums text-ink">{rupees(i.amount)}</span>{b.status === "COMPLETED" && <button type="button" className={plainBtn} aria-label={`Correct the result of ${i.name}`} onClick={() => setChange(i)}>Correct</button>}</div>
           </li>

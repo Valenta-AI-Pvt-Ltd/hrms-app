@@ -122,6 +122,7 @@ describe.skipIf(!enabled)("Arrears and final settlements", () => {
 
   it("can be taken out before the approval, not after", async () => {
     const [b] = await batches("admin")
+    as("admin"); expect((await (await A()).cancelArrears(slug, { batchId: b.id, reason: "I do not like it" })).message).toBe(SELF)
     as("boss"); await ok((await A()).cancelArrears(slug, { batchId: b.id, reason: "Wrong person" }))
     expect((await (await A()).cancelArrears(slug, { batchId: b.id, reason: "Wrong person" })).message).toContain("removed or paid already")
     expect(await preview()).toMatchObject([{ name: "admin Test", total: "10000.00" }])
@@ -172,7 +173,12 @@ describe.skipIf(!enabled)("Arrears and final settlements", () => {
   })
 
   it("is final on any day, also before the month, and closes the loan", async () => {
-    as("boss"); await ok((await runs()).decidePayroll(slug, { ...(await settlement("dev")).step, approve: true })); await ok((await runs()).lockPayroll(slug, (await settlement("dev")).step))
+    as("boss"); await ok((await runs()).decidePayroll(slug, { ...(await settlement("dev")).step, approve: true }))
+    // What was approved stays in it, also while the month is still open: otherwise Finance could pay a claim again
+    const input = await db.payrollInput.findFirstOrThrow({ where: { orgId, employeeId: people.dev.employeeId, componentId: bonus, status: "ACTIVE" } }), set = (status: "ACTIVE" | "CANCELLED") => db.payrollInput.update({ where: { id: input.id }, data: { status } })
+    expect((await (await import("@/server/actions/payroll/months")).removePayrollInput(slug, { inputId: input.id, reason: "Take it out" })).message).toContain("final settlement that waits for approval")
+    await set("CANCELLED"); expect((await (await runs()).lockPayroll(slug, (await settlement("dev")).step)).message).toContain("removed after the approval"); await set("ACTIVE")
+    await ok((await runs()).lockPayroll(slug, (await settlement("dev")).step))
     expect(await settlement("dev")).toMatchObject({ status: "PAID" })
     const loan = await db.employeeLoan.findFirstOrThrow({ where: { orgId, employeeId: people.dev.employeeId } })
     expect([loan.status, loan.balance.toFixed(2)]).toEqual(["CLOSED", "0.00"])

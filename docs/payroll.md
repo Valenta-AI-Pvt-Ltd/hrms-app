@@ -18,14 +18,14 @@ The full design, with the greytHR research, the legal sources and the open quest
 | 11 | Claims, loans, advances | Done |
 | 12 | Arrears and leavers | Done |
 | 13 | Bank file, reports, returns and journal | Built with a general CSV. Open until the bank has accepted a test file |
-| 14 | Full test and parallel run | Next |
+| 14 | Full test, security review, parallel run | Tests and review done. Open until two trial months match the present payroll: docs/payroll-go-live.md |
 
 The screens are Payroll > Months, Salaries, Claims, Loans, Arrears, Leavers, Payments, Returns, Reports, Accounts, Structures, Tax and Settings, for Super Admin and HR Admin. An HR manager sees only Months, without amounts and reasons. Everybody with an employee record has My pay. The app never sends money: it makes a file for the bank.
 
 ## Decisions
 
 - First state: Maharashtra. First month: April 2027.
-- HR Admin prepares, Super Admin approves. One person may do both only with `PayrollSetting.onePersonApproval`, and the run shows it.
+- One admin prepares, another one approves: a Super Admin or an HR Admin. One person may do both only with `PayrollSetting.onePersonApproval`, and the run shows it.
 - HR Managers do not see salaries.
 - PF up to the wage ceiling, with an option for each person.
 - Contractors are not paid here.
@@ -95,6 +95,10 @@ The scheduler route comes with phase 8. It has no signed-in person, so it is not
 
 Not there yet: only regular payrolls. April 2027 cannot be calculated until the rule of income tax for 2027-28 is added.
 
+## Comparison with another payroll
+
+`compareRun` and `lib/payroll/compare.ts`, on the page Calculated salaries. It reads the salary sheet of the payroll that the company uses today and shows each difference from one rupee, before or after the approval. Columns are found by the name or the code of a component. Nothing of the file is stored.
+
 ## Approval and lock
 
 `server/payroll/decisions.ts`, on the page Calculated salaries. The order is Ready to check > Waits for approval > Approved > Locked.
@@ -103,7 +107,7 @@ Not there yet: only regular payrolls. April 2027 cannot be calculated until the 
 - **Compare.** Before it is sent and before it is approved, `changedPeople()` calculates everybody again without saving. If one result or input is different, it is refused and the people are named. So a leave that changes while a payroll waits means: send back, calculate again.
 - **Two people.** Neither the person who sent it nor the one who started the last calculation may approve, send back or lock. They can only take it back while it waits. With "One person may approve" they may, and the page shows it.
 - **Lock.** Closes the month, writes one row for each person in `tax_ledgers` (the next months of the tax year start from it), and marks the inputs as paid.
-- **Unlock.** Super Admin only, with a reason and a sign-in of the last 30 minutes. Refused when a later month was sent, approved or locked, or when a bank payment exists. It removes the tax rows and needs a new approval.
+- **Unlock.** Super Admin only, with a reason and a sign-in of the last 30 minutes. Refused when a later month was sent, approved or locked, or when a bank payment exists. It removes the tax rows and the salary holds, says how many holds there were, and needs a new approval.
 - **Old pages.** Each decision sends the `revision` of the run. An older one is refused.
 - **Notices.** Admins hear about a payroll that waits and about an unlock. The preparer hears about the decision. Notices never contain an amount.
 
@@ -196,9 +200,10 @@ Code: `server/payroll/payments.ts`, `lib/payroll/bank-files.ts`. Page: Payroll >
 
 - **Order.** Locked payroll > an admin makes a payment (`PayoutBatch`) > another admin releases it > the file is downloaded > somebody records what the bank did. Release, download and a new bank account need a sign-in of the last 30 minutes. None of it works in a sandbox.
 - **Who is in it.** Everybody with a net salary above zero who is not in a payment, not on hold, and has an account number and an IFSC code. The page says why somebody is left out.
-- **Changed bank details.** The payment keeps a mark of all accounts and amounts (`fileHash`, an HMAC). The release and the download compare it. A person whose account is not the one of the last payment has the note "New account".
+- **Changed bank details.** The payment keeps a mark of all accounts and amounts (`fileHash`, an HMAC). The release and the download compare it. Each payment also keeps a mark of its own account and IFSC code. The person who releases sees "First payment" or "New account".
+- **Who changed it.** A person whose bank details HR changed gets a notice. The admin who changed the account of somebody since the last payment cannot release the payment with that person, unless one person may approve.
 - **The file** is made at each download and not stored. After the result is recorded it cannot be downloaded any more.
-- **Result.** Paid with the reference of the bank, or failed with a reason. A failed person can be in a new payment. A result can be corrected, also when money comes back later.
+- **Result.** Paid with the reference of the bank, or failed with a reason. A failed person can be in a new payment. The first result is for the whole payment, because until then its file can be downloaded. After that one person can be corrected, also when money comes back later. Nobody records their own salary as failed.
 - **Paid.** The payroll becomes `PAID` when everybody is paid, and `LOCKED` again when a payment comes back. After a release it can never be unlocked: pay a difference as arrears.
 - **A bank's own format** is one more entry in `BANK_FORMATS`. The form for a new account always uses `CSV` now, so add a choice there too.
 
@@ -275,5 +280,7 @@ The migration makes the extension `btree_gist` and the role `payroll_app`. The d
 ```
 set TEST_DATABASE_URL=postgresql://...   (a disposable local database)
 set DATABASE_URL=%TEST_DATABASE_URL%
-npx vitest run lib/payroll test/payroll
+npx vitest run lib/payroll test/payroll --no-file-parallelism
 ```
+
+GitHub runs every test of the project for each pull request, on an empty PostgreSQL database (`.github/workflows/ci.yml`). A company day is a day in India: take it from `orgToday()` in tests too, because UTC has another date until 5:30 in the morning.

@@ -51,6 +51,12 @@ export const profileInput = z.object({
   workState: z.string().max(3).nullable(), ptTable: z.enum(["male", "female"]).nullable(), payrollStopped: z.boolean(), stopReason: z.string().trim().max(300).nullable(),
 }).refine((d) => !d.payrollStopped || (d.stopReason ?? "").length >= 3, { message: "Write why payroll is stopped", path: ["stopReason"] })
 
+/** The sheet of another payroll: the names of its columns are not known before */
+export const compareInput = z.object({
+  runId: id,
+  rows: z.array(z.record(z.string().max(100), z.string().max(2000)).refine((r) => Object.keys(r).length <= 100, "The file has more than 100 columns")).min(1, "The file has no rows").max(1000, "Compare up to 1000 rows at a time"),
+})
+
 // ---- Months and their inputs
 
 export const periodInput = z.object({ month, cutoffDate: date, payDate: date, change: z.boolean() })

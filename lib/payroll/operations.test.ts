@@ -6,7 +6,7 @@ import { isRecent, OPERATIONS, RECENT_MS, refusalFor, rule, scopeOf, seesAmounts
 // Order: Super Admin, HR Admin, HR Manager, Manager, Employee. A all, T team, O own, - no
 const EXPECTED: Record<string, string> = {
   "A----": "saveSettings unlockRun checkRule saveBankAccount",
-  "AA---": "getSettings setWindow getDashboard listStructures saveComponent saveStructureVersion previewStructure retireStructure listSalaries assignSalary importRevisions decideSalary savePayrollProfile saveInput savePreviousIncome importInputs syncInputs removeInput openPeriod closeInputs createRun calculateRun getRunProgress getRun getRunPerson acceptWarning submitRun decideRun lockRun listRules saveRegistration listFilings downloadFiling markFiled listDeclarations decideItem publishPayslips sendToPayroll decideLoan changeLoan decideAdvance previewArrears createArrears cancelArrears listSettlements prepareSettlement cancelSettlement listPayments removeBatch listJournals createBatch releaseBatch downloadBankFile recordResult holdSalary getReport exportReport saveMapping createJournal downloadJournal",
+  "AA---": "getSettings setWindow getDashboard listStructures saveComponent saveStructureVersion previewStructure retireStructure listSalaries assignSalary importRevisions decideSalary savePayrollProfile saveInput savePreviousIncome importInputs syncInputs removeInput openPeriod closeInputs createRun calculateRun getRunProgress getRun getRunPerson compareRun acceptWarning submitRun decideRun lockRun listRules saveRegistration listFilings downloadFiling markFiled listDeclarations decideItem publishPayslips sendToPayroll decideLoan changeLoan decideAdvance previewArrears createArrears cancelArrears listSettlements prepareSettlement cancelSettlement listPayments removeBatch listJournals createBatch releaseBatch downloadBankFile recordResult holdSalary getReport exportReport saveMapping createJournal downloadJournal",
   "AAA--": "listInputs listPeriods listIssues",
   "AAOOO": "getSalaryHistory openProof downloadPayslip listLoans",
   "AAOTO": "listClaims openBill",
@@ -70,7 +70,7 @@ describe("payroll permissions", () => {
 
   it("protects payments and downloads", () => {
     const having = (f: "recent" | "realOnly" | "audited") => ops.filter((o) => rule(o)[f]).sort()
-    expect(having("recent")).toEqual(["downloadBankFile", "releaseBatch", "saveBankAccount", "unlockRun"])
+    expect(having("recent")).toEqual(["downloadBankFile", "releaseBatch", "saveBankAccount", "saveSettings", "unlockRun"])
     expect(having("realOnly")).toEqual(["createBatch", "downloadBankFile", "downloadFiling", "recordResult", "releaseBatch", "removeBatch", "saveBankAccount"])
     for (const op of ops) if (rule(op).kind === "http" && op !== "getRunProgress") expect(rule(op).audited).toBeTruthy()
   })

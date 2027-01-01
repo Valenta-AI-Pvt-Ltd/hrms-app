@@ -93,6 +93,7 @@ describe.skipIf(!enabled)("bank and ID details", () => {
     expect((await hrSave("hr", "asha", { accountNumber: "5010 0012 345678", pan: PAN, bankName: "HDFC" })).ok).toBe(true)
     expect(await everything()).not.toMatch(/50100012345678|ABCDE1234F|HDFC/)
     expect((await logs()).map((l) => l.action)).toEqual(["payment.updated"])
+    expect(await db!.notification.count({ where: { userId: people.asha.userId, title: "Your bank details were changed" } })).toBe(1)
     expect((await hrSave("hr", "asha", { pan: PAN })).message).toBe("Nothing was changed")
     const { maskedPayment } = await import("@/server/payment-details")
     expect((await maskedPayment(db!, people.hr.orgId, people.asha.employeeId)).values).toEqual({ accountNumber: "••••5678", pan: "••••234F", bankName: "HDFC" })

@@ -1,6 +1,7 @@
 // Runs only when TEST_DATABASE_URL is set and DATABASE_URL points at the same disposable database,
 // because server/approvals.ts uses the app's own database client.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { orgToday } from "@/lib/dates"
 import { PrismaClient, type Role } from "@prisma/client"
 
 const url = process.env.TEST_DATABASE_URL
@@ -20,10 +21,8 @@ const DAY = 86400000
 let orgId = "", slug = "", typeCL = ""
 const people: Record<string, { user: string; emp: string; role: Role }> = {}
 const who = (k: string) => ({ userId: people[k].user, orgId, orgSlug: slug, role: people[k].role, employeeId: people[k].emp })
-const today = () => {
-  const n = new Date()
-  return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate()))
-}
+// The day of the company, not of UTC: after midnight in India they differ
+const today = () => orgToday("Asia/Kolkata")
 
 async function person(k: string, role: Role, manager: string | null) {
   const u = await db.user.create({ data: { orgId, email: `${k}-${stamp}@example.test`, name: k, role, isActive: true } })

@@ -132,9 +132,10 @@ export async function createArrears(c: PayrollContext, d: z.infer<typeof arrears
 }
 
 /** Takes arrears out of a month that is still open */
-export async function cancelArrears({ tx, actor, log }: PayrollContext, d: z.infer<typeof cancelArrearsInput>) {
+export async function cancelArrears({ tx, actor, allow, log }: PayrollContext, d: z.infer<typeof cancelArrearsInput>) {
   const orgId = actor.orgId, b = await tx.arrearBatch.findFirst({ where: { id: d.batchId, orgId }, include: { lines: { include: { employee: true } } } })
   if (!b) throw notFound()
+  for (const l of b.lines) await allow({ employeeId: l.employeeId })
   if (await tx.finalSettlement.count({ where: { id: b.id, orgId } })) throw new PayrollError("These belong to a final settlement. Change or remove that one", 409)
   const inputs = { orgId, source: "ARREARS" as const, sourceId: { in: b.lines.map((l) => l.id) }, status: "ACTIVE" as const }, first = await tx.payrollInput.findFirst({ where: inputs })
   if (!first) throw new PayrollError("They are removed or paid already. Reload the page.", 409)

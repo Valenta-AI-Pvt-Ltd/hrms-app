@@ -136,7 +136,12 @@ describe.skipIf(!enabled)("Payment, returns, reports and journal", () => {
 
   it("records what the bank did, and pays a failed payment again", async () => {
     as("admin"); const b = (await payment()).batches[0], hrm = b.items.find((i) => i.name.startsWith("hrm"))!
+    expect(b.items.map((i) => i.account)).toEqual(["FIRST", "FIRST", "FIRST"])
+    // One person alone would leave a file that can still be used for this person
+    expect((await result(b.id, { kind: "FAILED", itemId: hrm.id, reason: "Account closed" })).message).toContain("result of the whole payment")
+    expect((await result(b.id, { kind: "ALL", reference: "UTR-100", failed: [{ itemId: b.items.find((i) => i.name.startsWith("admin"))!.id, reason: "Pay me again" }] })).message).toContain("yourself")
     await ok(result(b.id, { kind: "ALL", reference: "UTR-100", failed: [{ itemId: hrm.id, reason: "Account closed" }] }))
+    expect((await result(b.id, { kind: "FAILED", itemId: b.items.find((i) => i.name.startsWith("admin"))!.id, reason: "Pay me again" })).message).toContain("yourself")
     expect((await result(b.id, { kind: "ALL", reference: "UTR-100", failed: [] })).ok).toBe(false)
     expect((await file(b.id)).body).toContain("must not be used again")
     expect((await run(january)).status).toBe("LOCKED")
@@ -220,11 +225,23 @@ describe.skipIf(!enabled)("Payment, returns, reports and journal", () => {
     await lockIt(february); as("admin"); const r = await run(february), journal = async () => (await A()).createJournal(slug, { runId: r.id })
     await ok(journal()); await ok((await A()).holdSalary(slug, { hold: true, runEmployeeId: (await payment(february)).open.find((p) => p.name.startsWith("asha"))!.runEmployeeId, reason: "Wait" }))
     await ok(make(february, ["ben"])); as("boss"); expect((await unlock(february)).ok).toBe(false); await ok((await A()).removeBatch(slug, { batchId: (await payment(february)).batches[0].id }))
-    await ok(unlock(february)); expect(await db.salaryHold.count({ where: { orgId, releasedAt: null } })).toBe(0)
+    expect((await ok(unlock(february))).message).toContain("1 salary was on hold"); expect(await db.salaryHold.count({ where: { orgId, releasedAt: null } })).toBe(0)
     await lockIt(february); as("admin"); await ok(journal())
     const { listJournals } = await import("@/server/payroll/accounts"), l = await (read("listJournals", listJournals as never) as Promise<Awaited<ReturnType<typeof listJournals>>>)
     expect(l.runs[0].journals.map((j) => j.old)).toEqual([false, true])
   }, 30_000)
+
+  it("shows a changed account, and stops the person who changed it", async () => {
+    as("admin"); await setBank("hrm", { accountNumber: "999988887777", ifsc: "SBIN0000009" }) // the same last digits
+    await db.auditLog.create({ data: { orgId, userId: people.boss.userId, action: "payment.updated", entity: "employee", entityId: people.hrm.employeeId, after: { details: ["ifsc"] } } })
+    await ok(make(february, ["hrm", "ben"])); const b = (await payment(february)).batches[0], release = async () => (await A()).releaseBatch(slug, { batchId: b.id })
+    expect(Object.fromEntries(b.items.map((i) => [i.name, i.account]))).toEqual({ "ben Test": "SAME", "hrm Test": "CHANGED" })
+    as("boss"); expect((await release()).message).toContain("You changed the bank details of hrm Test")
+    const { savePayrollSettings } = await import("@/server/actions/payroll/settings"), one = { onePersonApproval: true, changeWarningPct: "10" }
+    state.actor = { ...people.boss, signedInAt: Date.now() - 31 * 60000 }; expect((await savePayrollSettings(slug, one)).message).toContain("Sign out")
+    as("boss"); await ok(savePayrollSettings(slug, one)); await ok(release())
+    expect(await db.notification.findFirst({ where: { orgId, userId: people.admin.userId, title: "One person may now prepare and approve payroll" } })).not.toBeNull()
+  })
 
   it("sees nothing of another company", async () => {
     const other = await db.organization.create({ data: { name: "Other", slug: `${slug}-other` } }), b = await db.payoutBatch.findFirstOrThrow({ where: { orgId } }), j = await db.journalBatch.findFirstOrThrow({ where: { orgId } })

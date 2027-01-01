@@ -134,6 +134,8 @@ describe.skipIf(!enabled)("Payroll runs", () => {
     expect((await accept(slug, { issueId: (await find("NO_PAN", "nopan")).id, reason: "It is fine" })).ok).toBe(false)
     const id = (await find("NO_EARLIER_INCOME", "half")).id
     expect((await accept(slug, { issueId: id, reason: "" })).ok).toBe(false)
+    state.actor = { ...people.admin, employeeId: people.half.employeeId } // the own salary
+    expect((await accept(slug, { issueId: id, reason: "It is fine" })).message).toContain("yourself"); as("admin")
     expect((await accept(slug, { issueId: id, reason: "First job" })).ok).toBe(true)
     expect((await accept(slug, { issueId: id, reason: "First job" })).ok).toBe(false)
     await all()
@@ -145,6 +147,7 @@ describe.skipIf(!enabled)("Payroll runs", () => {
     const list = await issues()
     expect(list.issues.length).toBeGreaterThan(3)
     expect(list.issues.map((i) => i.message).join()).not.toMatch(/₹|\d\.\d\d|\d{5,}/)
+    expect(list.issues.filter((i) => i.accepted).map((i) => i.accepted)).toEqual(["Accepted"]) // not the reason
     await expect(view()).rejects.toThrow(NO)
     const { openRunPerson } = await act(), open = (k: string) => openRunPerson(slug, { runId: list.runId, employeeId: people[k].employeeId })
     expect(await open("asha")).toEqual({ ok: false, message: NO })
@@ -152,6 +155,16 @@ describe.skipIf(!enabled)("Payroll runs", () => {
     const r = await open("asha")
     expect(r.ok && r.data!.lines.length).toBeGreaterThan(5)
     expect(await db.auditLog.count({ where: { orgId, action: "payroll.getRunPerson" } })).toBe(1)
+  })
+
+  it("compares with the old payroll, for admins only, and logs no amount", async () => {
+    const { comparePayroll } = await act(), { id: runId } = await run(), code = (k: string) => `${k}-${stamp}`
+    const own = (await db.payrollRunEmployee.findMany({ where: { orgId, runId }, include: { employee: true } })).filter((r) => r.resultHash), rows = own.map((r) => ({ employeecode: r.employee.employeeCode.toUpperCase(), netsalary: r.net.toFixed(2) }))
+    const r = await comparePayroll(slug, { runId, rows: rows.map((x) => (x.employeecode === code("asha").toUpperCase() ? { ...x, netsalary: "777123" } : x)) })
+    expect(r.ok && r.data).toMatchObject({ same: own.length - 1, different: [{ code: code("asha"), cells: [{ old: "777123.00" }] }], onlyFile: [] })
+    expect(await comparePayroll(slug, { runId, rows: [{ netsalary: "1" }] })).toMatchObject({ ok: true, data: { errors: [expect.stringContaining("Employee code")] } })
+    expect(JSON.stringify(await db.auditLog.findMany({ where: { orgId, action: "payroll.compareRun" } }))).toMatch(/^(?!.*777123).*"different":1/)
+    as("hrm"); expect(await comparePayroll(slug, { runId, rows })).toEqual({ ok: false, message: NO })
   })
 
   it("starts once when two people click together, and not while it runs", async () => {
