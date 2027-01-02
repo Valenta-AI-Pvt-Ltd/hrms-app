@@ -98,6 +98,8 @@ export const AUDIT_ACTIONS = {
   announcementDeleted: "announcement.deleted",
 
   exportCreated: "export.created",
+  payAnalyticsViewed: "analytics.pay_viewed",
+  forecastStarted: "forecast.started",
 
   helpdeskCategoryChanged: "helpdesk_category.changed",
   helpdeskFaqChanged: "helpdesk_faq.changed",

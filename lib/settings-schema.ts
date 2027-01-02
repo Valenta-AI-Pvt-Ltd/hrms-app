@@ -28,6 +28,8 @@ export type OrgSettings = {
   leaveApprover: ApproverMode
   timesheetApprover: ApproverMode
   approvalReminderDays: number // a request waiting longer than this reminds its approver once
+  lateAfterMinutes: number // Analytics: a check-in this many minutes after the shift starts counts as late
+  historyStart: string // Analytics: everyone who left since this day is in the system (YYYY-MM-DD); empty: not confirmed
   geofence: GeofenceMode // check-in at the office from outside its area: allowed, allowed with a reason, or blocked
   ai: {
     enabled: boolean
@@ -50,6 +52,8 @@ export function defaultSettings(): OrgSettings {
     leaveApprover: "manager",
     timesheetApprover: "manager",
     approvalReminderDays: 3,
+    lateAfterMinutes: 15,
+    historyStart: "",
     geofence: "off", // location is asked for only after an admin turns the rule on
     ai: {
       enabled: true,
@@ -87,6 +91,8 @@ const FIELDS = {
   leaveApprover: z.enum(APPROVER_MODES),
   timesheetApprover: z.enum(APPROVER_MODES),
   approvalReminderDays: z.number().int().min(1).max(30),
+  lateAfterMinutes: z.number().int().min(0).max(240),
+  historyStart: z.string().refine((s) => s === "" || (/^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))), "Choose a valid date"),
   geofence: z.enum(GEOFENCE_MODES),
 }
 

@@ -2643,3 +2643,78 @@ model EmailImage {
   @@index([orgId])
   @@map("email_images")
 }
+
+// ---------------- Analytics ----------------
+
+// How many people there were on one day, per group. No people in it. Written every night, because departments,
+// locations and statuses keep no history of their own. See server/analytics/snapshot.ts.
+model WorkforceSnapshot {
+  id             String         @id @default(cuid())
+  orgId          String
+  day            DateTime       @db.Date
+  departmentId   String?
+  locationId     String?
+  employmentType EmploymentType
+  headcount      Int
+  joined         Int
+  left           Int
+  expected       Float // days of work expected that day, half days as 0.5
+  present        Float
+  absent         Float
+  onLeave        Float
+
+  @@index([orgId, day])
+  @@map("workforce_snapshots")
+}
+
+/// One time that all forecasts of a company were made: by the schedule or by a person.
+model ForecastRun {
+  id          String     @id @default(cuid())
+  orgId       String
+  activeKey   String?    @unique // the same as orgId while waiting or running: allows one at a time
+  status      String     @default("WAITING") // WAITING, RUNNING, READY or FAILED
+  startedById String? // empty: the schedule
+  message     String?
+  createdAt   DateTime   @default(now())
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  forecasts   Forecast[]
+
+  @@index([orgId, createdAt])
+  @@map("forecast_runs")
+}
+
+/// One forecast. Holds counts per month, week or day, never people.
+model Forecast {
+  id        String      @id @default(cuid())
+  runId     String
+  orgId     String
+  metric    String // headcount, attrition, attendance or leave
+  scope     String // "company", "dept:<id>" or "team:<employee id of the manager>"
+  status    String // READY, NOT_ENOUGH (data) or CONFIRM (HR must first say since when the records are complete)
+  message   String?
+  method    String?
+  accuracy  String? // good, fair or low
+  result    Json? // StoredForecast in lib/forecast/types.ts
+  createdAt DateTime    @default(now())
+  run       ForecastRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, scope, metric, createdAt])
+  @@index([runId])
+  @@map("forecasts")
+}
+
+/// A saved "what if". Keeps the forecast it was based on.
+model ForecastScenario {
+  id          String   @id @default(cuid())
+  orgId       String
+  scope       String
+  name        String
+  assumptions Json
+  base        Json // { days, forecast, left } at that moment
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([orgId, scope])
+  @@map("forecast_scenarios")
+}
